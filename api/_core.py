@@ -560,11 +560,12 @@ def handle_api_get(route: str, qs: dict, headers):
     if route.startswith("teacher/"):
         deps = {
             "get_storage_mode": get_storage_mode,
+            "get_active_subscription": _get_active_subscription,
             "get_pg_conn": get_pg_conn,
             "get_sqlite_db": get_sqlite_db,
             "ephemeral_error": _ephemeral_error,
         }
-        return handle_teacher_get(route, qs, deps)
+        return handle_teacher_get(route, qs, headers, deps)
 
     if route.startswith("exam/"):
         deps = {
@@ -787,11 +788,12 @@ def handle_api_post(route: str, headers, body: dict):
     if route.startswith("teacher/"):
         deps = {
             "get_storage_mode": get_storage_mode,
+            "get_active_subscription": _get_active_subscription,
             "get_pg_conn": get_pg_conn,
             "get_sqlite_db": get_sqlite_db,
             "ephemeral_error": _ephemeral_error,
         }
-        return handle_teacher_post(route, body, deps)
+        return handle_teacher_post(route, headers, body, deps)
 
     if route.startswith("exam/"):
         deps = {

@@ -17,6 +17,10 @@
       </div>
     </div>
     <div class="topbar-actions">
+      <div id="subscription-pill" class="student-pill hidden" style="background:rgba(16,185,129,0.2);border-color:rgba(52,211,153,0.45);">
+        <span id="subscription-pill-text">💎 Lisensi Aktif</span>
+        <button id="btn-sub-logout" type="button" class="btn-ghost-sm" title="Keluar dari Lisensi">Keluar Lisensi</button>
+      </div>
       <div id="teacher-key-pill" class="student-pill hidden" style="background:rgba(59,130,246,0.2);border-color:rgba(96,165,250,0.45);">
         <span id="teacher-key-pill-text">🔑 Kode Panel: -</span>
         <button id="btn-sync-teacher-key" type="button" class="btn-ghost-sm" title="Sinkronkan atau ganti kode panel guru antar perangkat">Ganti / Sinkron</button>
@@ -28,7 +32,111 @@
   </header>
 
   <main class="container">
-    <!-- 1. VIEW PORTAL GURU / PENGAWAS (TAMPILAN UTAMA SAAT APLIKASI DIBUKA) -->
+    <!-- 0. VIEW PAYWALL / PENJELASAN APLIKASI & PEMBAYARAN SEKOLAH -->
+    <section id="view-paywall" class="view-section">
+      <div class="paywall-grid">
+        <div class="paywall-pitch card">
+          <span class="pill-badge">AKSES PREMIUM BERLANGGANAN SEKOLAH</span>
+          <h2>Aplikasi Ujian Anti-Curang — Pegangan Sekolah &amp; Guru</h2>
+          <div class="price-tag-box">
+            <strong id="paywall-price-text">Rp 100.000 / bulan</strong>
+            <span>Masa aktif 30 hari penuh • Tanpa batas jumlah guru &amp; siswa</span>
+          </div>
+          <p class="muted">
+            Setelah melakukan pembayaran dan aktivasi lisensi sekolah, Anda langsung masuk ke Panel Guru/Pengawas untuk mengatur jadwal ujian, memasukkan nama guru &amp; kelas, menyusun soal mandiri, membagikan link akses siswa anti-curang, dan memantau rekapitulasi hasil siswa.
+          </p>
+          <ul class="feature-list">
+            <li><span>✍️</span><div><strong>Buat &amp; Ubah Soal Mandiri:</strong> Masukkan nama guru, mata pelajaran, kelas, jadwal tanggal ujian, serta kelola soal pilihan ganda kapan saja.</div></li>
+            <li><span>🔗</span><div><strong>Link Akses Siswa Anti-Curang:</strong> Terbitkan ujian untuk mendapatkan link khusus siswa dengan pengawasan kamera AI, fullscreen, alarm sirine, dan batas keluar auto-submit.</div></li>
+            <li><span>📊</span><div><strong>Rekapitulasi &amp; Lembar Jawaban Otomatis:</strong> Nilai, jawaban detail per soal, catatan pelanggaran, dan bukti kamera siswa langsung masuk ke panel guru.</div></li>
+          </ul>
+        </div>
+
+        <div class="card paywall-action-card">
+          <div id="paywall-reason-box" class="alert-banner warning hidden" style="margin-bottom:14px;">
+            <span id="paywall-reason-text">Masa langganan Anda belum aktif.</span>
+          </div>
+
+          <div class="paywall-tabs">
+            <button id="tab-btn-subscribe" type="button" class="paywall-tab active">💳 Berlangganan (100rb/Bln)</button>
+            <button id="tab-btn-activate" type="button" class="paywall-tab">🔑 Sudah Punya Kode Lisensi</button>
+          </div>
+
+          <!-- TAB 1: ORDER & PEMBAYARAN -->
+          <div id="tab-pane-subscribe">
+            <form id="subscription-order-form">
+              <div class="form-group">
+                <label for="sub-customer-name">Nama Lengkap / Nama Sekolah</label>
+                <input id="sub-customer-name" type="text" placeholder="Contoh: SMP Negeri 1 / Ibu Sari" required minlength="2" />
+              </div>
+              <div class="form-group">
+                <label for="sub-customer-email">Email Aktif</label>
+                <input id="sub-customer-email" type="email" placeholder="contoh@sekolah.sch.id" required />
+              </div>
+              <div class="form-group">
+                <label for="sub-customer-phone">No. WhatsApp</label>
+                <input id="sub-customer-phone" type="text" placeholder="081234567890" required />
+              </div>
+              <div class="form-group">
+                <label for="sub-payment-method">Metode Pembayaran (Rp 100.000/bulan)</label>
+                <select id="sub-payment-method" class="select-full">
+                  <option value="QRIS / E-Wallet">QRIS / DANA / GoPay / OVO</option>
+                  <option value="Transfer Bank BCA/BRI/Mandiri">Transfer Bank (BCA / BRI / Mandiri)</option>
+                </select>
+              </div>
+              <button type="submit" class="btn btn-primary btn-block">Buat Tagihan Pembayaran Rp 100.000 →</button>
+            </form>
+
+            <!-- Kotak Instruksi Tagihan -->
+            <div id="invoice-payment-box" class="hidden">
+              <div class="invoice-summary-box">
+                <div class="detail-row"><span>Nomor Tagihan</span><strong id="inv-id-display">-</strong></div>
+                <div class="detail-row"><span>Nominal Tagihan</span><strong id="inv-amount-display" style="color:#2563eb;">Rp 100.000</strong></div>
+                <div class="detail-row"><span>Metode</span><strong id="inv-method-display">-</strong></div>
+                <div class="detail-row"><span>Status</span><span id="inv-status-badge" class="inv-badge waiting">Menunggu Pembayaran</span></div>
+              </div>
+              <div id="inv-destination-info" class="inv-dest-box"></div>
+
+              <form id="inv-proof-form" style="margin-top:12px;">
+                <div class="form-group">
+                  <label for="inv-proof-note">Konfirmasi Pembayaran (Nama Pengirim / No. Referensi Transfer)</label>
+                  <input id="inv-proof-note" type="text" placeholder="Contoh: Transfer a.n. Budi 100.000 Ref 88291" required minlength="3" />
+                </div>
+                <div class="preexam-cam-btns">
+                  <button type="submit" class="btn btn-success" style="flex:1;">✅ Saya Sudah Bayar (Kirim Konfirmasi)</button>
+                  <a id="inv-wa-link" href="#" target="_blank" class="btn btn-outline">💬 Konfirmasi via WA</a>
+                </div>
+              </form>
+
+              <div class="preexam-cam-btns" style="margin-top:10px;">
+                <button id="btn-check-invoice-paid" type="button" class="btn btn-primary" style="flex:1;">🔄 Cek Status &amp; Buka Akses</button>
+                <button id="btn-new-order" type="button" class="btn btn-secondary">Buat Tagihan Baru</button>
+              </div>
+              <p id="inv-feedback" class="cam-feedback"></p>
+            </div>
+          </div>
+
+          <!-- TAB 2: AKTIVASI KODE LISENSI -->
+          <div id="tab-pane-activate" class="hidden">
+            <form id="license-activate-form">
+              <p class="muted" style="margin-bottom:12px;">Masukkan kode lisensi bulanan yang diberikan oleh pemilik aplikasi setelah pembayaran Rp 100.000 terverifikasi.</p>
+              <div class="form-group">
+                <label for="act-license-key">Kode Lisensi</label>
+                <input id="act-license-key" type="text" placeholder="Contoh: SAS-ABCD-EFGH-JKLM" required style="text-transform:uppercase;" />
+              </div>
+              <div class="form-group">
+                <label for="act-email">Email Terdaftar (Opsional)</label>
+                <input id="act-email" type="email" placeholder="contoh@sekolah.sch.id" />
+              </div>
+              <button type="submit" class="btn btn-success btn-block">🔓 Aktifkan &amp; Masuk ke Panel Guru</button>
+              <p id="act-feedback" class="cam-feedback"></p>
+            </form>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 1. VIEW PORTAL GURU / PENGAWAS (TERBUKA SETELAH PEMBAYARAN AKTIF) -->
     <section id="view-teacher-portal" class="view-section">
       <div class="admin-tabs">
         <button type="button" class="admin-tab active" data-t-tab="editor">✍️ Buat / Ubah Ujian &amp; Soal</button>
@@ -572,6 +680,7 @@ Kunci: B"></textarea>
   <script src="js/alarm.js"></script>
   <script src="js/camera-proctor.js"></script>
   <script src="js/anti-cheat.js"></script>
+  <script src="js/billing.js"></script>
   <script src="js/teacher-portal.js"></script>
   <script src="js/student-exam.js"></script>
   <script src="js/main.js"></script>

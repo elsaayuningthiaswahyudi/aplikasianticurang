@@ -45,6 +45,7 @@
 
   let currentInvoiceId = localStorage.getItem('sas_pending_invoice_id') || null;
   let billingInfo = null;
+  let onUnlockedCallback = null;
 
   function formatRupiah(num) {
     return 'Rp ' + Number(num || 0).toLocaleString('id-ID');
@@ -68,7 +69,9 @@
       el.subPill.classList.remove('hidden');
       el.subPillText.textContent = `💎 Akun Sekolah: ${sub.customerName} (${sub.daysLeft} hari tersisa)`;
       localStorage.removeItem('sas_pending_invoice_id');
-      if (typeof window.SASAppInit === 'function') {
+      if (typeof onUnlockedCallback === 'function') {
+        await onUnlockedCallback(sub);
+      } else if (typeof window.SASAppInit === 'function') {
         await window.SASAppInit(sub);
       }
     } catch (err) {
@@ -310,6 +313,10 @@
     location.reload();
   });
 
-  // Boot check
-  checkSubscriptionAndBoot();
+  window.BillingGate = {
+    boot: async function (onUnlocked) {
+      onUnlockedCallback = onUnlocked;
+      await checkSubscriptionAndBoot();
+    }
+  };
 })();

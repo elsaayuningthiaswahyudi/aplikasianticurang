@@ -219,10 +219,14 @@ def _validate_questions_list(raw_questions) -> list:
     return cleaned
 
 
-def handle_teacher_get(route: str, qs: dict, deps: dict):
+def handle_teacher_get(route: str, qs: dict, headers, deps: dict):
     mode = deps["get_storage_mode"]()
     if mode == "ephemeral":
         return deps["ephemeral_error"]()
+
+    sub, err = deps["get_active_subscription"](headers)
+    if err:
+        return 402, {"error": "Berlangganan sekolah diperlukan untuk membuka Panel Guru.", "reason": err}, None
 
     if route == "teacher/sample-questions":
         grade = (qs.get("grade") or ["7"])[0].strip()
@@ -236,9 +240,7 @@ def handle_teacher_get(route: str, qs: dict, deps: dict):
         q_list = (data.get(grade) or {}).get(subject_id) or []
         return 200, {"questions": q_list}, None
 
-    teacher_key = (qs.get("teacherKey") or [""])[0].strip()
-    if not teacher_key:
-        return 400, {"error": "Kode panel guru (teacherKey) wajib disertakan."}, None
+    teacher_key = (qs.get("teacherKey") or [""])[0].strip() or f"SUB-{sub['id']}"
 
     conn, should_close = _open_conn(mode, deps["get_pg_conn"], deps["get_sqlite_db"])
     try:
@@ -407,14 +409,16 @@ def handle_teacher_get(route: str, qs: dict, deps: dict):
             conn.close()
 
 
-def handle_teacher_post(route: str, body: dict, deps: dict):
+def handle_teacher_post(route: str, headers, body: dict, deps: dict):
     mode = deps["get_storage_mode"]()
     if mode == "ephemeral":
         return deps["ephemeral_error"]()
 
-    teacher_key = str(body.get("teacherKey") or "").strip()
-    if not teacher_key:
-        return 400, {"error": "Kode panel guru (teacherKey) wajib diisi."}, None
+    sub, err = deps["get_active_subscription"](headers)
+    if err:
+        return 402, {"error": "Berlangganan sekolah diperlukan untuk mengelola ujian.", "reason": err}, None
+
+    teacher_key = str(body.get("teacherKey") or "").strip() or f"SUB-{sub['id']}"
 
     conn, should_close = _open_conn(mode, deps["get_pg_conn"], deps["get_sqlite_db"])
     try:

@@ -584,7 +584,12 @@ window.TeacherPortal = (function () {
     URL.revokeObjectURL(url);
   }
 
-  function init() {
+  function init(sub) {
+    if (sub && sub.id) {
+      teacherKey = 'SUB-' + sub.id;
+      localStorage.setItem(TEACHER_KEY_STORAGE, teacherKey);
+    }
+
     document.querySelectorAll('.view-section').forEach(v => v.classList.remove('active'));
     el.viewTeacherPortal.classList.add('active');
     el.teacherKeyPill.classList.remove('hidden');
@@ -597,6 +602,7 @@ window.TeacherPortal = (function () {
       const prefs = JSON.parse(localStorage.getItem(TEACHER_PREFS_STORAGE) || '{}');
       if (prefs.teacherName) el.tTeacherName.value = prefs.teacherName;
       if (prefs.schoolName) el.tSchoolName.value = prefs.schoolName;
+      else if (sub && sub.customerName) el.tSchoolName.value = sub.customerName;
     } catch (e) {}
 
     try {
