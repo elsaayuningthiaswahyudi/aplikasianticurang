@@ -1,0 +1,22 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "functions": {
+    "api/app.py": {
+      "maxDuration": 30
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/api/billing/:action",
+      "destination": "/api/app?route=billing/:action"
+    },
+    {
+      "source": "/api/subscription/:action",
+      "destination": "/api/app?route=subscription/:action"
+    },
+    {
+      "source": "/api/questions/:file",
+      "destination": "/api/app?route=questions/:file"
+    }
+  ]
+}

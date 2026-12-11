@@ -1,0 +1,728 @@
+"""
+Logika bersama Aplikasi Pembeli SAS SMP Anti-Curang — mendukung
+Vercel Serverless (Postgres) dan server lokal (SQLite).
+Terhubung ke database billing yang sama dengan Panel Pemilik.
+"""
+import datetime
+import http.cookies
+import os
+import secrets
+import sqlite3
+import urllib.parse
+
+BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DATA_DIR = os.path.join(BASE_DIR, "data")
+DB_PATH = os.environ.get("SAS_BILLING_DB", os.path.join(DATA_DIR, "sas_billing.db"))
+QUESTIONS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "_questions")
+
+DEFAULT_PRICE_IDR = 100000
+DEFAULT_DURATION_DAYS = 30
+SESSION_COOKIE_NAME = "sas_session"
+
+DEFAULT_SETTINGS = {
+    "price_idr": str(DEFAULT_PRICE_IDR),
+    "duration_days": str(DEFAULT_DURATION_DAYS),
+    "bank_info": "Bank BCA 1234-567-890 a.n. Pengelola SAS SMP",
+    "ewallet_info": "QRIS / DANA / GoPay / OVO: 0812-0000-0000",
+    "whatsapp_admin": "6281200000000",
+}
+
+_PG_INITIALIZED = False
+
+
+def utc_now():
+    return datetime.datetime.now(datetime.timezone.utc)
+
+
+def utc_iso(dt=None):
+    if dt is None:
+        dt = utc_now()
+    return dt.replace(microsecond=0).isoformat()
+
+
+def parse_iso(val):
+    if not val:
+        return None
+    if isinstance(val, datetime.datetime):
+        return val if val.tzinfo else val.replace(tzinfo=datetime.timezone.utc)
+    try:
+        dt = datetime.datetime.fromisoformat(str(val))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=datetime.timezone.utc)
+        return dt
+    except Exception:
+        return None
+
+
+def generate_license_key():
+    alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+    parts = ["".join(secrets.choice(alphabet) for _ in range(4)) for _ in range(3)]
+    return "SAS-" + "-".join(parts)
+
+
+def generate_invoice_id():
+    stamp = utc_now().strftime("%Y%m%d")
+    suffix = "".join(secrets.choice("ABCDEFGHJKLMNPQRSTUVWXYZ23456789") for _ in range(5))
+    return f"INV-{stamp}-{suffix}"
+
+
+def get_postgres_dsn():
+    for key in (
+        "DATABASE_URL",
+        "POSTGRES_URL_POOLED",
+        "POSTGRES_URL",
+        "POSTGRES_PRISMA_URL",
+        "SUPABASE_DB_URL",
+    ):
+        val = (os.environ.get(key) or "").strip()
+        if val:
+            if val.startswith("postgres://"):
+                val = "postgresql://" + val[len("postgres://"):]
+            return val
+    return ""
+
+
+def get_storage_mode():
+    if get_postgres_dsn():
+        return "postgres"
+    if os.environ.get("VERCEL") or os.environ.get("VERCEL_ENV"):
+        return "ephemeral"
+    return "sqlite"
+
+
+def get_sqlite_db():
+    os.makedirs(DATA_DIR, exist_ok=True)
+    conn = sqlite3.connect(DB_PATH, timeout=10.0)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode=WAL")
+    return conn
+
+
+def get_pg_conn():
+    import psycopg
+    from psycopg.rows import dict_row
+
+    return psycopg.connect(get_postgres_dsn(), row_factory=dict_row, connect_timeout=5)
+
+
+def init_sqlite_db():
+    conn = get_sqlite_db()
+    cur = conn.cursor()
+    cur.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS settings (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS subscriptions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            customer_name TEXT NOT NULL,
+            email TEXT NOT NULL,
+            phone TEXT DEFAULT '',
+            license_key TEXT UNIQUE NOT NULL,
+            status TEXT NOT NULL,
+            price_idr INTEGER NOT NULL DEFAULT 100000,
+            starts_at TEXT,
+            expires_at TEXT,
+            created_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS invoices (
+            invoice_id TEXT PRIMARY KEY,
+            subscription_id INTEGER NOT NULL,
+            amount_idr INTEGER NOT NULL,
+            payment_method TEXT NOT NULL,
+            proof_note TEXT DEFAULT '',
+            status TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            verified_at TEXT,
+            FOREIGN KEY (subscription_id) REFERENCES subscriptions(id)
+        );
+
+        CREATE TABLE IF NOT EXISTS sessions (
+            token TEXT PRIMARY KEY,
+            subscription_id INTEGER NOT NULL,
+            created_at TEXT NOT NULL,
+            FOREIGN KEY (subscription_id) REFERENCES subscriptions(id)
+        );
+        """
+    )
+    cur.execute("DROP TABLE IF EXISTS owner_sessions")
+    cur.execute("DELETE FROM settings WHERE key = 'owner_password'")
+    for k, v in DEFAULT_SETTINGS.items():
+        cur.execute("INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)", (k, v))
+    conn.commit()
+    conn.close()
+
+
+def init_pg_db():
+    global _PG_INITIALIZED
+    if _PG_INITIALIZED:
+        return
+    with get_pg_conn() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                CREATE TABLE IF NOT EXISTS settings (
+                    key TEXT PRIMARY KEY,
+                    value TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS subscriptions (
+                    id SERIAL PRIMARY KEY,
+                    customer_name TEXT NOT NULL,
+                    email TEXT NOT NULL,
+                    phone TEXT DEFAULT '',
+                    license_key TEXT UNIQUE NOT NULL,
+                    status TEXT NOT NULL,
+                    price_idr INTEGER NOT NULL DEFAULT 100000,
+                    starts_at TEXT,
+                    expires_at TEXT,
+                    created_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS invoices (
+                    invoice_id TEXT PRIMARY KEY,
+                    subscription_id INTEGER NOT NULL REFERENCES subscriptions(id),
+                    amount_idr INTEGER NOT NULL,
+                    payment_method TEXT NOT NULL,
+                    proof_note TEXT DEFAULT '',
+                    status TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    verified_at TEXT
+                );
+                CREATE TABLE IF NOT EXISTS sessions (
+                    token TEXT PRIMARY KEY,
+                    subscription_id INTEGER NOT NULL REFERENCES subscriptions(id),
+                    created_at TEXT NOT NULL
+                );
+                """
+            )
+            for k, v in DEFAULT_SETTINGS.items():
+                cur.execute(
+                    "INSERT INTO settings (key, value) VALUES (%s, %s) ON CONFLICT (key) DO NOTHING",
+                    (k, v),
+                )
+        conn.commit()
+    _PG_INITIALIZED = True
+
+
+def init_db():
+    mode = get_storage_mode()
+    if mode == "sqlite":
+        init_sqlite_db()
+    elif mode == "postgres":
+        init_pg_db()
+
+
+def _get_settings_dict(rows):
+    return {r["key"]: r["value"] for r in rows}
+
+
+def _refresh_expiration_sqlite(conn, sub_row):
+    if not sub_row:
+        return None
+    sub = dict(sub_row)
+    if sub["status"] == "active" and sub["expires_at"]:
+        exp = parse_iso(sub["expires_at"])
+        if exp and exp <= utc_now():
+            conn.execute("UPDATE subscriptions SET status = 'expired' WHERE id = ?", (sub["id"],))
+            conn.commit()
+            sub["status"] = "expired"
+    return sub
+
+
+def _refresh_expiration_pg(conn, sub_row):
+    if not sub_row:
+        return None
+    sub = dict(sub_row)
+    if sub["status"] == "active" and sub["expires_at"]:
+        exp = parse_iso(sub["expires_at"])
+        if exp and exp <= utc_now():
+            conn.execute("UPDATE subscriptions SET status = 'expired' WHERE id = %s", (sub["id"],))
+            conn.commit()
+            sub["status"] = "expired"
+    return sub
+
+
+def format_sub_public(sub):
+    if not sub:
+        return None
+    days_left = 0
+    if sub["expires_at"]:
+        exp = parse_iso(sub["expires_at"])
+        if exp:
+            diff = exp - utc_now()
+            days_left = max(0, int((diff.total_seconds() + 86399) // 86400))
+    return {
+        "id": sub["id"],
+        "customerName": sub["customer_name"],
+        "email": sub["email"],
+        "phone": sub["phone"],
+        "licenseKey": sub["license_key"],
+        "status": sub["status"],
+        "priceIdr": sub["price_idr"],
+        "startsAt": sub["starts_at"],
+        "expiresAt": sub["expires_at"],
+        "daysLeft": days_left,
+    }
+
+
+def get_cookie_from_headers(headers, name):
+    raw_cookie = headers.get("Cookie", "")
+    if not raw_cookie:
+        return None
+    c = http.cookies.SimpleCookie()
+    try:
+        c.load(raw_cookie)
+    except Exception:
+        return None
+    return c[name].value if name in c else None
+
+
+def is_https_request(headers) -> bool:
+    proto = (headers.get("X-Forwarded-Proto") or "").split(",")[0].strip().lower()
+    return proto == "https" or bool(os.environ.get("VERCEL") or os.environ.get("VERCEL_ENV"))
+
+
+def build_cookie_header(value: str, max_age: int, secure: bool) -> str:
+    parts = [
+        f"{SESSION_COOKIE_NAME}={value}",
+        "HttpOnly",
+        "Path=/",
+        "SameSite=Lax",
+        f"Max-Age={max_age}",
+    ]
+    if secure:
+        parts.append("Secure")
+    return "; ".join(parts)
+
+
+def resolve_route(raw_path: str):
+    parsed = urllib.parse.urlparse(raw_path)
+    path = parsed.path.rstrip("/") or "/"
+    qs = urllib.parse.parse_qs(parsed.query)
+    if "route" in qs and qs["route"]:
+        return qs["route"][0].strip("/"), qs
+    prefix = "/api/"
+    if path.startswith(prefix):
+        return path[len(prefix):], qs
+    return None, qs
+
+
+def _get_active_subscription(headers):
+    token = get_cookie_from_headers(headers, SESSION_COOKIE_NAME) or headers.get("X-SAS-Session")
+    if not token:
+        return None, "Belum ada sesi langganan aktif."
+    mode = get_storage_mode()
+    if mode == "ephemeral":
+        return None, "Database cloud (Postgres) belum dihubungkan di Vercel."
+
+    if mode == "postgres":
+        init_pg_db()
+        with get_pg_conn() as conn:
+            row = conn.execute(
+                """
+                SELECT s.* FROM sessions sess
+                JOIN subscriptions s ON s.id = sess.subscription_id
+                WHERE sess.token = %s
+                """,
+                (token,),
+            ).fetchone()
+            if not row:
+                return None, "Sesi tidak ditemukan atau sudah keluar."
+            sub = _refresh_expiration_pg(conn, row)
+    else:
+        init_sqlite_db()
+        conn = get_sqlite_db()
+        row = conn.execute(
+            """
+            SELECT s.* FROM sessions sess
+            JOIN subscriptions s ON s.id = sess.subscription_id
+            WHERE sess.token = ?
+            """,
+            (token,),
+        ).fetchone()
+        if not row:
+            conn.close()
+            return None, "Sesi tidak ditemukan atau sudah keluar."
+        sub = _refresh_expiration_sqlite(conn, row)
+        conn.close()
+
+    if sub["status"] == "expired":
+        return sub, "Masa langganan 1 bulan (30 hari) telah habis. Silakan perpanjang Rp 100.000/bulan."
+    if sub["status"] == "suspended":
+        return sub, "Akses lisensi sedang dinonaktifkan oleh pengelola aplikasi."
+    if sub["status"] != "active":
+        return sub, "Pembayaran belum diverifikasi / status langganan belum aktif."
+    return sub, None
+
+
+def _ephemeral_error():
+    return (
+        503,
+        {
+            "error": (
+                "Database cloud (Postgres) belum dihubungkan di Vercel. "
+                "Tambahkan environment variable DATABASE_URL yang sama dengan Panel Pemilik agar pembelian langsung masuk ke Panel Pemilik."
+            )
+        },
+        None,
+    )
+
+
+def handle_api_get(route: str, qs: dict, headers):
+    mode = get_storage_mode()
+    secure = is_https_request(headers)
+
+    if route == "billing/info":
+        if mode == "ephemeral":
+            return (
+                200,
+                {
+                    "priceIdr": int(DEFAULT_SETTINGS["price_idr"]),
+                    "durationDays": int(DEFAULT_SETTINGS["duration_days"]),
+                    "bankInfo": DEFAULT_SETTINGS["bank_info"],
+                    "ewalletInfo": DEFAULT_SETTINGS["ewallet_info"],
+                    "whatsappAdmin": DEFAULT_SETTINGS["whatsapp_admin"],
+                    "storageMode": "ephemeral",
+                },
+                None,
+            )
+        if mode == "postgres":
+            init_pg_db()
+            with get_pg_conn() as conn:
+                settings = _get_settings_dict(conn.execute("SELECT key, value FROM settings").fetchall())
+        else:
+            init_sqlite_db()
+            conn = get_sqlite_db()
+            settings = _get_settings_dict(conn.execute("SELECT key, value FROM settings").fetchall())
+            conn.close()
+        return (
+            200,
+            {
+                "priceIdr": int(settings.get("price_idr", DEFAULT_PRICE_IDR)),
+                "durationDays": int(settings.get("duration_days", DEFAULT_DURATION_DAYS)),
+                "bankInfo": settings.get("bank_info", ""),
+                "ewalletInfo": settings.get("ewallet_info", ""),
+                "whatsappAdmin": settings.get("whatsapp_admin", ""),
+                "storageMode": mode,
+            },
+            None,
+        )
+
+    if route == "subscription/status":
+        if mode == "ephemeral":
+            return (
+                200,
+                {
+                    "subscribed": False,
+                    "reason": (
+                        "Database cloud (Postgres) belum dihubungkan di Vercel. "
+                        "Tambahkan DATABASE_URL yang sama dengan Panel Pemilik lalu Redeploy."
+                    ),
+                    "subscription": None,
+                },
+                None,
+            )
+        sub, err = _get_active_subscription(headers)
+        return (
+            200,
+            {
+                "subscribed": err is None,
+                "reason": err,
+                "subscription": format_sub_public(sub),
+            },
+            None,
+        )
+
+    if route == "billing/invoice-status":
+        if mode == "ephemeral":
+            return _ephemeral_error()
+        invoice_id = (qs.get("invoiceId") or [""])[0].strip()
+        if not invoice_id:
+            return 400, {"error": "invoiceId wajib diisi"}, None
+
+        extra_headers = []
+        if mode == "postgres":
+            init_pg_db()
+            with get_pg_conn() as conn:
+                inv = conn.execute(
+                    """
+                    SELECT i.*, s.customer_name, s.email, s.phone, s.license_key, s.status AS sub_status,
+                           s.starts_at, s.expires_at, s.price_idr
+                    FROM invoices i
+                    JOIN subscriptions s ON s.id = i.subscription_id
+                    WHERE i.invoice_id = %s
+                    """,
+                    (invoice_id,),
+                ).fetchone()
+                if not inv:
+                    return 404, {"error": "Tagihan tidak ditemukan"}, None
+                paid_active = inv["status"] == "paid" and inv["sub_status"] == "active"
+                if paid_active:
+                    exp = parse_iso(inv["expires_at"])
+                    if exp and exp > utc_now():
+                        sess_token = secrets.token_urlsafe(32)
+                        conn.execute(
+                            "INSERT INTO sessions (token, subscription_id, created_at) VALUES (%s, %s, %s)",
+                            (sess_token, inv["subscription_id"], utc_iso()),
+                        )
+                        conn.commit()
+                        extra_headers.append(
+                            ("Set-Cookie", build_cookie_header(sess_token, 30 * 24 * 3600, secure))
+                        )
+        else:
+            init_sqlite_db()
+            conn = get_sqlite_db()
+            inv = conn.execute(
+                """
+                SELECT i.*, s.customer_name, s.email, s.phone, s.license_key, s.status AS sub_status,
+                       s.starts_at, s.expires_at, s.price_idr
+                FROM invoices i
+                JOIN subscriptions s ON s.id = i.subscription_id
+                WHERE i.invoice_id = ?
+                """,
+                (invoice_id,),
+            ).fetchone()
+            if not inv:
+                conn.close()
+                return 404, {"error": "Tagihan tidak ditemukan"}, None
+            paid_active = inv["status"] == "paid" and inv["sub_status"] == "active"
+            if paid_active:
+                exp = parse_iso(inv["expires_at"])
+                if exp and exp > utc_now():
+                    sess_token = secrets.token_urlsafe(32)
+                    conn.execute(
+                        "INSERT INTO sessions (token, subscription_id, created_at) VALUES (?, ?, ?)",
+                        (sess_token, inv["subscription_id"], utc_iso()),
+                    )
+                    conn.commit()
+                    extra_headers.append(
+                        ("Set-Cookie", build_cookie_header(sess_token, 30 * 24 * 3600, secure))
+                    )
+            conn.close()
+
+        return (
+            200,
+            {
+                "invoiceId": inv["invoice_id"],
+                "invoiceStatus": inv["status"],
+                "amountIdr": inv["amount_idr"],
+                "paymentMethod": inv["payment_method"],
+                "paid": paid_active,
+                "licenseKey": inv["license_key"] if paid_active else None,
+                "expiresAt": inv["expires_at"] if paid_active else None,
+            },
+            extra_headers or None,
+        )
+
+    if route in ("questions/7.js", "questions/8.js", "questions/9.js"):
+        _, err = _get_active_subscription(headers)
+        if err:
+            return 402, {"error": "Berlangganan Rp 100.000/bulan diperlukan", "reason": err}, None
+        grade = route.split("/")[-1].replace(".js", "")
+        q_file = os.path.join(QUESTIONS_DIR, f"questions-{grade}.js")
+        if not os.path.isfile(q_file):
+            q_file = os.path.join(BASE_DIR, "js", f"questions-{grade}.js")
+        with open(q_file, "rb") as f:
+            return 200, f.read(), [("__raw_js__", "1")]
+
+    return 404, {"error": "Endpoint tidak ditemukan"}, None
+
+
+def handle_api_post(route: str, headers, body: dict):
+    mode = get_storage_mode()
+    secure = is_https_request(headers)
+
+    if route == "billing/logout":
+        token = get_cookie_from_headers(headers, SESSION_COOKIE_NAME)
+        if token and mode == "postgres":
+            init_pg_db()
+            with get_pg_conn() as conn:
+                conn.execute("DELETE FROM sessions WHERE token = %s", (token,))
+                conn.commit()
+        elif token and mode == "sqlite":
+            init_sqlite_db()
+            conn = get_sqlite_db()
+            conn.execute("DELETE FROM sessions WHERE token = ?", (token,))
+            conn.commit()
+            conn.close()
+        return 200, {"ok": True}, [("Set-Cookie", build_cookie_header("", 0, secure))]
+
+    if mode == "ephemeral":
+        return _ephemeral_error()
+
+    if route == "billing/create-invoice":
+        name = (body.get("customerName") or "").strip()
+        email = (body.get("email") or "").strip().lower()
+        phone = (body.get("phone") or "").strip()
+        method = (body.get("paymentMethod") or "QRIS").strip()
+        if len(name) < 2 or "@" not in email:
+            return 400, {"error": "Nama lengkap/sekolah dan email valid wajib diisi."}, None
+
+        license_key = generate_license_key()
+        invoice_id = generate_invoice_id()
+        now_str = utc_iso()
+
+        if mode == "postgres":
+            init_pg_db()
+            with get_pg_conn() as conn:
+                settings = _get_settings_dict(conn.execute("SELECT key, value FROM settings").fetchall())
+                price = int(settings.get("price_idr", DEFAULT_PRICE_IDR))
+                row = conn.execute(
+                    """
+                    INSERT INTO subscriptions (customer_name, email, phone, license_key, status, price_idr, created_at)
+                    VALUES (%s, %s, %s, %s, 'pending', %s, %s)
+                    RETURNING id
+                    """,
+                    (name, email, phone, license_key, price, now_str),
+                ).fetchone()
+                sub_id = row["id"]
+                conn.execute(
+                    """
+                    INSERT INTO invoices (invoice_id, subscription_id, amount_idr, payment_method, status, created_at)
+                    VALUES (%s, %s, %s, %s, 'waiting_payment', %s)
+                    """,
+                    (invoice_id, sub_id, price, method, now_str),
+                )
+                conn.commit()
+        else:
+            init_sqlite_db()
+            conn = get_sqlite_db()
+            settings = _get_settings_dict(conn.execute("SELECT key, value FROM settings").fetchall())
+            price = int(settings.get("price_idr", DEFAULT_PRICE_IDR))
+            cur = conn.cursor()
+            cur.execute(
+                """
+                INSERT INTO subscriptions (customer_name, email, phone, license_key, status, price_idr, created_at)
+                VALUES (?, ?, ?, ?, 'pending', ?, ?)
+                """,
+                (name, email, phone, license_key, price, now_str),
+            )
+            sub_id = cur.lastrowid
+            cur.execute(
+                """
+                INSERT INTO invoices (invoice_id, subscription_id, amount_idr, payment_method, status, created_at)
+                VALUES (?, ?, ?, ?, 'waiting_payment', ?)
+                """,
+                (invoice_id, sub_id, price, method, now_str),
+            )
+            conn.commit()
+            conn.close()
+
+        return (
+            200,
+            {
+                "invoiceId": invoice_id,
+                "amountIdr": price,
+                "durationDays": int(settings.get("duration_days", DEFAULT_DURATION_DAYS)),
+                "paymentMethod": method,
+                "bankInfo": settings.get("bank_info", ""),
+                "ewalletInfo": settings.get("ewallet_info", ""),
+                "whatsappAdmin": settings.get("whatsapp_admin", ""),
+            },
+            None,
+        )
+
+    if route == "billing/confirm-payment":
+        invoice_id = (body.get("invoiceId") or "").strip()
+        proof_note = (body.get("proofNote") or "").strip()
+        if not invoice_id or len(proof_note) < 3:
+            return 400, {"error": "Nomor tagihan dan catatan/referensi transfer wajib diisi."}, None
+
+        if mode == "postgres":
+            init_pg_db()
+            with get_pg_conn() as conn:
+                inv = conn.execute("SELECT * FROM invoices WHERE invoice_id = %s", (invoice_id,)).fetchone()
+                if not inv:
+                    return 404, {"error": "Tagihan tidak ditemukan."}, None
+                conn.execute(
+                    "UPDATE invoices SET proof_note = %s, status = 'waiting_verification' WHERE invoice_id = %s",
+                    (proof_note, invoice_id),
+                )
+                conn.commit()
+        else:
+            init_sqlite_db()
+            conn = get_sqlite_db()
+            inv = conn.execute("SELECT * FROM invoices WHERE invoice_id = ?", (invoice_id,)).fetchone()
+            if not inv:
+                conn.close()
+                return 404, {"error": "Tagihan tidak ditemukan."}, None
+            conn.execute(
+                "UPDATE invoices SET proof_note = ?, status = 'waiting_verification' WHERE invoice_id = ?",
+                (proof_note, invoice_id),
+            )
+            conn.commit()
+            conn.close()
+
+        return (
+            200,
+            {
+                "ok": True,
+                "invoiceId": invoice_id,
+                "status": "waiting_verification",
+                "message": "Konfirmasi pembayaran diterima. Menunggu verifikasi pengelola aplikasi di Panel Pemilik.",
+            },
+            None,
+        )
+
+    if route == "billing/activate":
+        license_key = (body.get("licenseKey") or "").strip().upper()
+        email = (body.get("email") or "").strip().lower()
+        if not license_key:
+            return 400, {"error": "Kode lisensi wajib diisi."}, None
+
+        sess_token = secrets.token_urlsafe(32)
+        if mode == "postgres":
+            init_pg_db()
+            with get_pg_conn() as conn:
+                row = conn.execute(
+                    "SELECT * FROM subscriptions WHERE UPPER(license_key) = %s", (license_key,)
+                ).fetchone()
+                if not row:
+                    return 404, {"error": "Kode lisensi tidak ditemukan."}, None
+                sub = _refresh_expiration_pg(conn, row)
+                if email and sub["email"].lower() != email:
+                    return 403, {"error": "Email tidak cocok dengan pemilik kode lisensi tersebut."}, None
+                if sub["status"] == "expired":
+                    return 402, {"error": "Masa aktif kode lisensi (1 bulan) sudah habis. Silakan perpanjang Rp 100.000/bulan."}, None
+                if sub["status"] != "active":
+                    return 402, {"error": f"Lisensi belum aktif (status: {sub['status']}). Selesaikan pembayaran Rp 100.000 terlebih dahulu."}, None
+                conn.execute(
+                    "INSERT INTO sessions (token, subscription_id, created_at) VALUES (%s, %s, %s)",
+                    (sess_token, sub["id"], utc_iso()),
+                )
+                conn.commit()
+        else:
+            init_sqlite_db()
+            conn = get_sqlite_db()
+            row = conn.execute(
+                "SELECT * FROM subscriptions WHERE UPPER(license_key) = ?", (license_key,)
+            ).fetchone()
+            if not row:
+                conn.close()
+                return 404, {"error": "Kode lisensi tidak ditemukan."}, None
+            sub = _refresh_expiration_sqlite(conn, row)
+            if email and sub["email"].lower() != email:
+                conn.close()
+                return 403, {"error": "Email tidak cocok dengan pemilik kode lisensi tersebut."}, None
+            if sub["status"] == "expired":
+                conn.close()
+                return 402, {"error": "Masa aktif kode lisensi (1 bulan) sudah habis. Silakan perpanjang Rp 100.000/bulan."}, None
+            if sub["status"] != "active":
+                conn.close()
+                return 402, {"error": f"Lisensi belum aktif (status: {sub['status']}). Selesaikan pembayaran Rp 100.000 terlebih dahulu."}, None
+            conn.execute(
+                "INSERT INTO sessions (token, subscription_id, created_at) VALUES (?, ?, ?)",
+                (sess_token, sub["id"], utc_iso()),
+            )
+            conn.commit()
+            conn.close()
+
+        return (
+            200,
+            {"ok": True, "subscription": format_sub_public(sub)},
+            [("Set-Cookie", build_cookie_header(sess_token, 30 * 24 * 3600, secure))],
+        )
+
+    return 404, {"error": "Endpoint tidak ditemukan"}, None

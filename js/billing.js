@@ -102,7 +102,8 @@
 
   async function fetchBillingInfo() {
     try {
-      const res = await fetch('/api/billing/info');
+      const res = await fetch('/api/billing/info', { credentials: 'same-origin' });
+      if (!res.ok) return;
       billingInfo = await res.json();
       el.paywallPriceText.textContent = `${formatRupiah(billingInfo.priceIdr)} / bulan`;
     } catch (e) {}
@@ -155,7 +156,7 @@
     el.invFeedback.textContent = 'Memeriksa status pembayaran ke server...';
     el.invFeedback.style.color = '#64748b';
     try {
-      const res = await fetch('/api/billing/invoice-status?invoiceId=' + encodeURIComponent(currentInvoiceId));
+      const res = await fetch('/api/billing/invoice-status?invoiceId=' + encodeURIComponent(currentInvoiceId), { credentials: 'same-origin' });
       const data = await res.json();
       if (!res.ok) {
         el.invFeedback.textContent = data.error || 'Gagal memeriksa tagihan.';
@@ -186,14 +187,18 @@
   async function checkSubscriptionAndBoot() {
     await fetchBillingInfo();
     try {
-      const res = await fetch('/api/subscription/status');
+      const res = await fetch('/api/subscription/status', { credentials: 'same-origin' });
       const data = await res.json();
+      if (!res.ok) {
+        showPaywall(data.error || data.reason || 'Server pembayaran belum siap.');
+        return;
+      }
       if (data.subscribed && data.subscription) {
         await unlockAppWithSubscription(data.subscription);
       } else {
         showPaywall(data.reason);
         if (currentInvoiceId) {
-          const invRes = await fetch('/api/billing/invoice-status?invoiceId=' + encodeURIComponent(currentInvoiceId));
+          const invRes = await fetch('/api/billing/invoice-status?invoiceId=' + encodeURIComponent(currentInvoiceId), { credentials: 'same-origin' });
           if (invRes.ok) {
             const invData = await invRes.json();
             if (invData.paid) {
@@ -208,7 +213,7 @@
         }
       }
     } catch (err) {
-      showPaywall('Aplikasi harus dijalankan melalui server Python (python3 server.py 8080) untuk verifikasi langganan.');
+      showPaywall('Aplikasi harus dijalankan melalui server Python (python3 server.py 8080) atau Vercel Functions untuk verifikasi langganan.');
     }
   }
 
@@ -239,6 +244,7 @@
     try {
       const res = await fetch('/api/billing/create-invoice', {
         method: 'POST',
+        credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
       });
@@ -263,6 +269,7 @@
     try {
       const res = await fetch('/api/billing/confirm-payment', {
         method: 'POST',
+        credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ invoiceId: currentInvoiceId, proofNote })
       });
@@ -299,6 +306,7 @@
     try {
       const res = await fetch('/api/billing/activate', {
         method: 'POST',
+        credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           licenseKey: el.actLicenseKey.value.trim(),
@@ -322,7 +330,7 @@
 
   el.btnSubLogout.addEventListener('click', async () => {
     if (!confirm('Keluar dari sesi lisensi berbayar di browser ini?')) return;
-    await fetch('/api/billing/logout', { method: 'POST' }).catch(() => {});
+    await fetch('/api/billing/logout', { method: 'POST', credentials: 'same-origin' }).catch(() => {});
     location.reload();
   });
 
