@@ -10,6 +10,21 @@ import secrets
 import sqlite3
 import urllib.parse
 
+from api._school import (
+    handle_school_get,
+    handle_school_post,
+    init_school_tables_pg,
+    init_school_tables_sqlite,
+)
+from api._teacher import (
+    handle_exam_get,
+    handle_exam_post,
+    handle_teacher_get,
+    handle_teacher_post,
+    init_teacher_tables_pg,
+    init_teacher_tables_sqlite,
+)
+
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA_DIR = os.path.join(BASE_DIR, "data")
 DB_PATH = os.environ.get("SAS_BILLING_DB", os.path.join(DATA_DIR, "sas_billing.db"))
@@ -150,6 +165,8 @@ def init_sqlite_db():
     )
     cur.execute("DROP TABLE IF EXISTS owner_sessions")
     cur.execute("DELETE FROM settings WHERE key = 'owner_password'")
+    init_school_tables_sqlite(conn)
+    init_teacher_tables_sqlite(conn)
     for k, v in DEFAULT_SETTINGS.items():
         cur.execute("INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)", (k, v))
     conn.commit()
@@ -197,6 +214,8 @@ def init_pg_db():
                 );
                 """
             )
+            init_school_tables_pg(cur)
+            init_teacher_tables_pg(cur)
             for k, v in DEFAULT_SETTINGS.items():
                 cur.execute(
                     "INSERT INTO settings (key, value) VALUES (%s, %s) ON CONFLICT (key) DO NOTHING",
@@ -527,6 +546,35 @@ def handle_api_get(route: str, qs: dict, headers):
         with open(q_file, "rb") as f:
             return 200, f.read(), [("__raw_js__", "1")]
 
+    if route.startswith("school/"):
+        deps = {
+            "get_storage_mode": get_storage_mode,
+            "get_active_subscription": _get_active_subscription,
+            "get_pg_conn": get_pg_conn,
+            "get_sqlite_db": get_sqlite_db,
+            "ephemeral_error": _ephemeral_error,
+            "is_https_request": is_https_request,
+        }
+        return handle_school_get(route, qs, headers, deps)
+
+    if route.startswith("teacher/"):
+        deps = {
+            "get_storage_mode": get_storage_mode,
+            "get_pg_conn": get_pg_conn,
+            "get_sqlite_db": get_sqlite_db,
+            "ephemeral_error": _ephemeral_error,
+        }
+        return handle_teacher_get(route, qs, deps)
+
+    if route.startswith("exam/"):
+        deps = {
+            "get_storage_mode": get_storage_mode,
+            "get_pg_conn": get_pg_conn,
+            "get_sqlite_db": get_sqlite_db,
+            "ephemeral_error": _ephemeral_error,
+        }
+        return handle_exam_get(route, qs, deps)
+
     return 404, {"error": "Endpoint tidak ditemukan"}, None
 
 
@@ -724,5 +772,34 @@ def handle_api_post(route: str, headers, body: dict):
             {"ok": True, "subscription": format_sub_public(sub)},
             [("Set-Cookie", build_cookie_header(sess_token, 30 * 24 * 3600, secure))],
         )
+
+    if route.startswith("school/"):
+        deps = {
+            "get_storage_mode": get_storage_mode,
+            "get_active_subscription": _get_active_subscription,
+            "get_pg_conn": get_pg_conn,
+            "get_sqlite_db": get_sqlite_db,
+            "ephemeral_error": _ephemeral_error,
+            "is_https_request": is_https_request,
+        }
+        return handle_school_post(route, headers, body, deps)
+
+    if route.startswith("teacher/"):
+        deps = {
+            "get_storage_mode": get_storage_mode,
+            "get_pg_conn": get_pg_conn,
+            "get_sqlite_db": get_sqlite_db,
+            "ephemeral_error": _ephemeral_error,
+        }
+        return handle_teacher_post(route, body, deps)
+
+    if route.startswith("exam/"):
+        deps = {
+            "get_storage_mode": get_storage_mode,
+            "get_pg_conn": get_pg_conn,
+            "get_sqlite_db": get_sqlite_db,
+            "ephemeral_error": _ephemeral_error,
+        }
+        return handle_exam_post(route, body, deps)
 
     return 404, {"error": "Endpoint tidak ditemukan"}, None

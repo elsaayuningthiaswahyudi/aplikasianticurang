@@ -45,32 +45,9 @@
 
   let currentInvoiceId = localStorage.getItem('sas_pending_invoice_id') || null;
   let billingInfo = null;
-  let questionsLoaded = false;
 
   function formatRupiah(num) {
     return 'Rp ' + Number(num || 0).toLocaleString('id-ID');
-  }
-
-  function loadScript(src) {
-    return new Promise((resolve, reject) => {
-      const s = document.createElement('script');
-      s.src = src + '?t=' + Date.now();
-      s.onload = () => resolve();
-      s.onerror = () => reject(new Error('Gagal memuat ' + src));
-      document.body.appendChild(s);
-    });
-  }
-
-  async function ensureProtectedQuestionsLoaded() {
-    if (questionsLoaded && window.SAS_QUESTIONS && window.SAS_QUESTIONS['7'] && window.SAS_QUESTIONS['8'] && window.SAS_QUESTIONS['9']) {
-      return;
-    }
-    await Promise.all([
-      loadScript('/api/questions/7.js'),
-      loadScript('/api/questions/8.js'),
-      loadScript('/api/questions/9.js')
-    ]);
-    questionsLoaded = true;
   }
 
   function showPaywall(reasonMsg) {
@@ -87,13 +64,12 @@
 
   async function unlockAppWithSubscription(sub) {
     try {
-      await ensureProtectedQuestionsLoaded();
       el.viewPaywall.classList.remove('active');
       el.subPill.classList.remove('hidden');
-      el.subPillText.textContent = `💎 Aktif: ${sub.customerName} (${sub.daysLeft} hari tersisa)`;
+      el.subPillText.textContent = `💎 Akun Sekolah: ${sub.customerName} (${sub.daysLeft} hari tersisa)`;
       localStorage.removeItem('sas_pending_invoice_id');
       if (typeof window.SASAppInit === 'function') {
-        window.SASAppInit(sub);
+        await window.SASAppInit(sub);
       }
     } catch (err) {
       showPaywall('Sesi tidak valid atau masa berlangganan telah berakhir. Silakan aktivasi ulang.');

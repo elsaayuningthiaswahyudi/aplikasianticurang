@@ -17,6 +17,18 @@
     {
       "source": "/api/questions/:file",
       "destination": "/api/app?route=questions/:file"
+    },
+    {
+      "source": "/api/school/:action",
+      "destination": "/api/app?route=school/:action"
+    },
+    {
+      "source": "/api/teacher/:action",
+      "destination": "/api/app?route=teacher/:action"
+    },
+    {
+      "source": "/api/exam/:action",
+      "destination": "/api/app?route=exam/:action"
     }
   ]
 }

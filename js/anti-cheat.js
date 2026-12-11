@@ -8,7 +8,7 @@
  *   -> Jawaban LANGSUNG TERSUBMIT otomatis!
  */
 window.AntiCheatGuard = (function () {
-  const MAX_ALLOWED_EXITS = 3;
+  let MAX_ALLOWED_EXITS = 3;
   const DEBOUNCE_MS = 1200;
 
   let active = false;
@@ -148,6 +148,9 @@ window.AntiCheatGuard = (function () {
       onBlockedAction: (opts && opts.onBlockedAction) || function () {}
     };
     exitCount = (opts && typeof opts.initialExitCount === 'number') ? opts.initialExitCount : 0;
+    MAX_ALLOWED_EXITS = (opts && typeof opts.maxAllowedExits === 'number' && opts.maxAllowedExits >= 1)
+      ? opts.maxAllowedExits
+      : 3;
     lastExitTimestamp = 0;
     ignoreBlurUntil = Date.now() + 1500;
     active = true;

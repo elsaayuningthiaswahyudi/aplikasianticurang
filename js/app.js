@@ -1,24 +1,31 @@
 /**
- * Aplikasi Utama SAS SMP Anti-Curang (Kelas 7, 8, 9 - Semua Mapel).
+ * Aplikasi Utama SAS SMP Anti-Curang — Mode Akun Sekolah (Pegangan Sekolah & Siswa).
  * Mengatur:
- * - Identitas siswa & kelas (7, 8, 9)
+ * - Sinkronisasi profil sekolah, jadwal ujian (tanggal tertentu / hari 1-6), dan bank soal dari server sekolah
+ * - Identitas siswa & kelas (7, 8, 9) + kode ruang opsional
  * - Penguncian mapel: hanya 1 ujian dapat aktif/dikerjakan, mapel lain terkunci hingga ujian aktif tersubmit
- * - Integrasi Kamera Anti-Curang, Alarm Keluar Web, Batas 3x Keluar -> Auto-Submit pada keluar ke-4
- * - Penyimpanan state & laporan pengawas (localStorage)
+ * - Integrasi Kamera Anti-Curang, Alarm Keluar Web, Batas Keluar -> Auto-Submit
+ * - Pengiriman & penyimpanan jawaban siswa secara mandiri ke database server sekolah
  */
 (function () {
-  const STORAGE_KEY = 'sas_smp_anticheat_state_v1';
-  const PROCTOR_PIN = '123456';
+  const STORAGE_KEY = 'sas_smp_anticheat_state_v2';
+  const PENDING_SYNC_KEY = 'sas_smp_pending_sync_v1';
 
   let state = loadState();
+  let schoolContext = null;
+  let serverCompletedMap = {};
+  let preExamLoadedPayload = null;
+  let lastFailedSyncPayload = null;
+
   let timerInterval = null;
   let preExamTargetSubjectId = null;
   let inlineAlertTimeout = null;
-  let proctorUnlocked = false;
 
   // DOM References
   const el = {
     globalHeader: document.getElementById('global-header'),
+    headerSchoolName: document.getElementById('header-school-name'),
+    headerSchoolSubtitle: document.getElementById('header-school-subtitle'),
     studentPill: document.getElementById('student-pill'),
     studentPillText: document.getElementById('student-pill-text'),
     btnLogout: document.getElementById('btn-logout'),
@@ -27,10 +34,17 @@
     viewDashboard: document.getElementById('view-dashboard'),
     viewExam: document.getElementById('view-exam'),
     viewResult: document.getElementById('view-result'),
+    viewSchoolAdmin: document.getElementById('view-school-admin'),
 
+    loginSchoolBadge: document.getElementById('login-school-badge'),
+    loginSchoolHeading: document.getElementById('login-school-heading'),
+    btnLoginTeacherPortal: document.getElementById('btn-login-teacher-portal'),
     loginForm: document.getElementById('login-form'),
     inputName: document.getElementById('input-name'),
     inputNisn: document.getElementById('input-nisn'),
+    inputAccessCodeWrap: document.getElementById('input-access-code-wrap'),
+    inputAccessCode: document.getElementById('input-access-code'),
+    loginErrorMsg: document.getElementById('login-error-msg'),
 
     dashGradeBadge: document.getElementById('dash-grade-badge'),
     dashWelcome: document.getElementById('dash-welcome'),
@@ -107,50 +121,29 @@
     resSubmitType: document.getElementById('res-submit-type'),
     resExitCount: document.getElementById('res-exit-count'),
     resCamCount: document.getElementById('res-cam-count'),
+    resServerSyncBox: document.getElementById('res-server-sync-box'),
+    resServerSyncText: document.getElementById('res-server-sync-text'),
+    btnRetrySyncResult: document.getElementById('btn-retry-sync-result'),
     resultLogsList: document.getElementById('result-logs-list'),
     btnBackDashboard: document.getElementById('btn-back-dashboard'),
 
-    // Proctor panel
-    btnOpenProctor: document.getElementById('btn-open-proctor'),
-    modalProctor: document.getElementById('modal-proctor'),
-    btnCloseProctor: document.getElementById('btn-close-proctor'),
-    proctorPinBox: document.getElementById('proctor-pin-box'),
-    inputProctorPin: document.getElementById('input-proctor-pin'),
-    btnVerifyPin: document.getElementById('btn-verify-pin'),
-    pinError: document.getElementById('pin-error'),
-    proctorContent: document.getElementById('proctor-content'),
-    proctorGradeFilter: document.getElementById('proctor-grade-filter'),
-    proctorScheduleMode: document.getElementById('proctor-schedule-mode'),
-    proctorManualDayWrap: document.getElementById('proctor-manual-day-wrap'),
-    proctorActiveDay: document.getElementById('proctor-active-day'),
-    proctorAllowMakeup: document.getElementById('proctor-allow-makeup'),
-    proctorSubjectDayGrid: document.getElementById('proctor-subject-day-grid'),
-    btnResetSchedule: document.getElementById('btn-reset-schedule'),
-    btnExportCsv: document.getElementById('btn-export-csv'),
-    btnResetAllData: document.getElementById('btn-reset-all-data'),
-    proctorTableBody: document.getElementById('proctor-table-body'),
-    proctorEvidenceGrid: document.getElementById('proctor-evidence-grid')
+    btnOpenProctor: document.getElementById('btn-open-proctor')
   };
 
-  function defaultSchedule() {
-    const subjectDays = {};
-    (window.SAS_SUBJECTS || []).forEach(s => {
-      subjectDays[s.id] = s.defaultDay || 1;
-    });
-    return {
-      mode: 'manual', // 'manual' | 'calendar'
-      activeDay: 1,   // 1 (Senin) s.d. 6 (Sabtu)
-      allowMakeup: false,
-      subjectDays
-    };
+  function escapeHtml(str) {
+    return String(str == null ? '' : str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
   }
 
   function defaultState() {
     return {
-      student: null, // { name, nisn, grade: '7'|'8'|'9' }
-      activeExamsByStudent: {}, // key: `${nisn}_${grade}` -> active exam object
-      results: [], // array of submitted exam reports
-      schedule: defaultSchedule()
+      student: null, // { name, nisn, grade, accessCode }
+      activeExamsByStudent: {},
+      localResultsFallback: []
     };
   }
 
@@ -158,10 +151,7 @@
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (!raw) return defaultState();
-      const parsed = JSON.parse(raw);
-      const merged = Object.assign(defaultState(), parsed);
-      merged.schedule = Object.assign(defaultSchedule(), parsed.schedule || {});
-      return merged;
+      return Object.assign(defaultState(), JSON.parse(raw));
     } catch (e) {
       return defaultState();
     }
@@ -195,8 +185,16 @@
     saveState();
   }
 
+  function getSubjects() {
+    if (schoolContext && schoolContext.schedule && Array.isArray(schoolContext.schedule.subjects)) {
+      return schoolContext.schedule.subjects.filter(s => s.enabled !== false);
+    }
+    return window.SAS_SUBJECTS || [];
+  }
+
   function getSubjectById(subjectId) {
-    return window.SAS_SUBJECTS.find(s => s.id === subjectId);
+    const list = (schoolContext && schoolContext.schedule && schoolContext.schedule.subjects) || window.SAS_SUBJECTS || [];
+    return list.find(s => s.id === subjectId);
   }
 
   function getDayInfo(dayNum) {
@@ -207,17 +205,49 @@
     };
   }
 
+  function getTodayDateStr() {
+    if (schoolContext && schoolContext.serverWibDate) return schoolContext.serverWibDate;
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }
+
+  function formatDateId(dateStr) {
+    if (!dateStr || dateStr.length !== 10) return dateStr || '-';
+    try {
+      const [y, m, d] = dateStr.split('-').map(Number);
+      const dt = new Date(Date.UTC(y, m - 1, d));
+      return dt.toLocaleDateString('id-ID', {
+        weekday: 'long',
+        day: 'numeric',
+        month: 'short',
+        year: 'numeric',
+        timeZone: 'UTC'
+      });
+    } catch (e) {
+      return dateStr;
+    }
+  }
+
+  function getScheduleObj() {
+    return (schoolContext && schoolContext.schedule) || {
+      mode: 'manual',
+      activeDay: 1,
+      allowMakeup: false,
+      subjectDays: {},
+      dateSchedules: {}
+    };
+  }
+
   function getEffectiveActiveDay() {
-    const sched = state.schedule || defaultSchedule();
+    const sched = getScheduleObj();
     if (sched.mode === 'calendar') {
-      const jsDay = new Date().getDay(); // 0=Minggu, 1=Senin..6=Sabtu
-      return jsDay; // 0 berarti hari Minggu (libur ujian)
+      return new Date().getDay();
     }
     return Number(sched.activeDay || 1);
   }
 
   function getSubjectDay(subjectId) {
-    const sched = state.schedule || defaultSchedule();
+    const sched = getScheduleObj();
     if (sched.subjectDays && sched.subjectDays[subjectId]) {
       return Number(sched.subjectDays[subjectId]);
     }
@@ -226,10 +256,48 @@
   }
 
   function getSubjectScheduleAccess(subjectId) {
+    const sched = getScheduleObj();
+    const allowMakeup = Boolean(sched.allowMakeup);
+
+    if (sched.mode === 'by_date') {
+      const todayStr = getTodayDateStr();
+      const dateSchedules = sched.dateSchedules || {};
+      const todayList = dateSchedules[todayStr] || [];
+      if (todayList.includes(subjectId)) {
+        return { allowed: true, relation: 'today', reason: '', dateStr: todayStr };
+      }
+      const pastDates = Object.keys(dateSchedules).filter(d => d < todayStr && (dateSchedules[d] || []).includes(subjectId)).sort();
+      if (pastDates.length > 0 && allowMakeup) {
+        return { allowed: true, relation: 'makeup', reason: '', dateStr: pastDates[pastDates.length - 1] };
+      }
+      const futureDates = Object.keys(dateSchedules).filter(d => d > todayStr && (dateSchedules[d] || []).includes(subjectId)).sort();
+      if (futureDates.length > 0) {
+        return {
+          allowed: false,
+          relation: 'future',
+          dateStr: futureDates[0],
+          reason: `Jadwal: ${formatDateId(futureDates[0])}`
+        };
+      }
+      if (pastDates.length > 0) {
+        return {
+          allowed: false,
+          relation: 'past',
+          dateStr: pastDates[pastDates.length - 1],
+          reason: `Jadwal ${formatDateId(pastDates[pastDates.length - 1])} sudah lewat`
+        };
+      }
+      return {
+        allowed: false,
+        relation: 'unscheduled',
+        dateStr: '',
+        reason: 'Belum dijadwalkan sekolah'
+      };
+    }
+
     const activeDay = getEffectiveActiveDay();
     const subjDay = getSubjectDay(subjectId);
     const dayInfo = getDayInfo(subjDay);
-    const allowMakeup = Boolean(state.schedule && state.schedule.allowMakeup);
 
     if (activeDay === 0) {
       return {
@@ -255,7 +323,7 @@
         relation: 'past',
         subjDay,
         dayInfo,
-        reason: `Jadwal ${dayInfo.shortLabel} sudah lewat (Hubungi pengawas untuk susulan)`
+        reason: `Jadwal ${dayInfo.shortLabel} sudah lewat (Hubungi pengawas)`
       };
     }
     return {
@@ -267,19 +335,57 @@
     };
   }
 
-  function getStudentCompletedMap() {
-    const map = {};
-    if (!state.student) return map;
-    state.results.forEach(r => {
-      if (r.nisn === state.student.nisn && r.grade === state.student.grade) {
-        map[r.subjectId] = r;
+  function applySchoolBranding() {
+    if (!schoolContext || !schoolContext.profile) return;
+    const p = schoolContext.profile;
+    el.headerSchoolName.textContent = p.schoolName || 'SAS SMP Anti-Curang';
+    const teacherPart = p.teacherName ? ` • Guru: ${p.teacherName}` : '';
+    el.headerSchoolSubtitle.textContent = `Akun Sekolah${teacherPart} • Ujian Anti-Curang Kelas 7, 8 & 9`;
+    el.loginSchoolBadge.textContent = `🏫 AKUN SEKOLAH: ${String(p.schoolName || '').toUpperCase()}`;
+    el.loginSchoolHeading.textContent = `Portal Ujian Anti-Curang — ${p.schoolName}`;
+    el.inputAccessCodeWrap.classList.toggle('hidden', !p.hasAccessCode);
+    el.inputAccessCode.required = Boolean(p.hasAccessCode);
+  }
+
+  async function refreshBootstrap() {
+    const res = await fetch('/api/school/bootstrap', { credentials: 'same-origin' });
+    if (!res.ok) throw new Error('Gagal memuat konfigurasi akun sekolah.');
+    schoolContext = await res.json();
+    if (schoolContext.schedule && Array.isArray(schoolContext.schedule.subjects)) {
+      window.SAS_SUBJECTS = schoolContext.schedule.subjects;
+    }
+    applySchoolBranding();
+    if (window.SchoolAdmin) {
+      window.SchoolAdmin.updateContext(schoolContext);
+    }
+  }
+
+  async function syncStudentHistory() {
+    serverCompletedMap = {};
+    if (!state.student) return;
+    try {
+      const url = `/api/school/student-history?nisn=${encodeURIComponent(state.student.nisn)}&grade=${encodeURIComponent(state.student.grade)}`;
+      const res = await fetch(url, { credentials: 'same-origin' });
+      if (res.ok) {
+        const data = await res.json();
+        (data.results || []).forEach(r => {
+          serverCompletedMap[r.subjectId] = r;
+        });
+      }
+    } catch (e) {}
+
+    // Gabungkan fallback lokal jika ada yang belum terkirim
+    (state.localResultsFallback || []).forEach(r => {
+      if (r.nisn === state.student.nisn && r.grade === state.student.grade && !serverCompletedMap[r.subjectId]) {
+        serverCompletedMap[r.subjectId] = r;
       }
     });
-    return map;
   }
 
   function switchView(viewName) {
-    [el.viewLogin, el.viewDashboard, el.viewExam, el.viewResult].forEach(v => v.classList.remove('active'));
+    [el.viewLogin, el.viewDashboard, el.viewExam, el.viewResult, el.viewSchoolAdmin].forEach(v => {
+      if (v) v.classList.remove('active');
+    });
     if (viewName === 'login') {
       el.viewLogin.classList.add('active');
       el.globalHeader.classList.remove('hidden');
@@ -308,28 +414,95 @@
     }
   }
 
+  function buildSubjectCard(subj, grade, scheduleLabel) {
+    const completedMap = serverCompletedMap;
+    const activeExam = getActiveExam();
+    const result = completedMap[subj.id];
+    const isCurrentActive = activeExam && activeExam.subjectId === subj.id;
+    const schedAccess = getSubjectScheduleAccess(subj.id);
+    const isLockedByOtherActive = Boolean(activeExam && !isCurrentActive && !result);
+    const qCounts = (schoolContext && schoolContext.questionCounts && schoolContext.questionCounts[grade]) || {};
+    const qCount = Number(qCounts[subj.id] || 0);
+
+    let statusClass = 'status-available';
+    let badgeClass = 'badge-available';
+    let badgeText = schedAccess.relation === 'makeup' ? 'Tersedia (Susulan)' : 'Tersedia Hari Ini';
+    let actionHtml = `<button class="btn btn-primary btn-block" data-action="start" data-id="${escapeHtml(subj.id)}">Pilih &amp; Kerjakan Ujian →</button>`;
+
+    if (result) {
+      statusClass = 'status-done';
+      badgeClass = 'badge-done';
+      badgeText = `Selesai • Nilai ${result.score}`;
+      actionHtml = `<button class="btn btn-outline btn-block" data-action="view-result" data-id="${escapeHtml(subj.id)}">✅ Lihat Hasil &amp; Log</button>`;
+    } else if (isCurrentActive) {
+      statusClass = 'status-active';
+      badgeClass = 'badge-active';
+      badgeText = 'Sedang Dikerjakan';
+      actionHtml = `<button class="btn btn-warning btn-block" data-action="resume" data-id="${escapeHtml(subj.id)}">▶ Lanjutkan Ujian Aktif</button>`;
+    } else if (!schedAccess.allowed) {
+      statusClass = 'status-locked';
+      badgeClass = 'badge-locked';
+      badgeText = '🔒 Belum Bisa Diakses';
+      actionHtml = `<button class="btn btn-secondary btn-block" disabled title="${escapeHtml(schedAccess.reason)}">🔒 ${escapeHtml(schedAccess.reason)}</button>`;
+    } else if (qCount === 0) {
+      statusClass = 'status-locked';
+      badgeClass = 'badge-locked';
+      badgeText = '⏳ Soal Belum Siap';
+      actionHtml = `<button class="btn btn-secondary btn-block" disabled>⏳ Soal belum diisi guru</button>`;
+    } else if (isLockedByOtherActive) {
+      const activeSubj = getSubjectById(activeExam.subjectId);
+      statusClass = 'status-locked';
+      badgeClass = 'badge-locked';
+      badgeText = '🔒 Terkunci';
+      actionHtml = `<button class="btn btn-secondary btn-block" disabled>🔒 Terkunci (Selesaikan ${escapeHtml(activeSubj ? activeSubj.shortName : 'Ujian Aktif')})</button>`;
+    }
+
+    const card = document.createElement('div');
+    card.className = `subject-card ${statusClass}`;
+    card.innerHTML = `
+      <div>
+        <div class="subject-card-top">
+          <div class="subject-icon" style="background:${escapeHtml(subj.color || '#2563eb')}">${escapeHtml(subj.icon || '📘')}</div>
+          <span class="status-badge ${badgeClass}">${badgeText}</span>
+        </div>
+        <div class="subject-info" style="margin-top:12px;">
+          <h4>${escapeHtml(subj.name)}</h4>
+          <p class="muted">${escapeHtml(subj.description || '')}</p>
+          <p class="subject-meta-line">Kelas ${escapeHtml(grade)} • ${escapeHtml(scheduleLabel)} • ${qCount} Soal • ${Number(subj.durationMinutes || 45)} Menit</p>
+        </div>
+      </div>
+      <div>${actionHtml}</div>
+    `;
+    return card;
+  }
+
   // ==================== DASHBOARD & SEQUENTIAL LOCKING ====================
-  function renderDashboard() {
+  async function renderDashboard() {
     if (!state.student) {
       switchView('login');
       return;
     }
 
+    try {
+      await refreshBootstrap();
+    } catch (e) {}
+    await syncStudentHistory();
+
     updateHeaderStudentPill();
     switchView('dashboard');
 
     const grade = state.student.grade;
-    const completedMap = getStudentCompletedMap();
+    const subjects = getSubjects();
     const activeExam = getActiveExam();
-    const totalSubjects = window.SAS_SUBJECTS.length;
-    const completedList = Object.values(completedMap);
+    const completedList = Object.values(serverCompletedMap);
 
-    el.dashGradeBadge.textContent = `SMP KELAS ${grade}`;
+    const schoolLabel = (schoolContext && schoolContext.profile && schoolContext.profile.schoolName) || 'SAS SMP';
+    el.dashGradeBadge.textContent = `${schoolLabel} • KELAS ${grade}`;
     el.dashWelcome.textContent = `Selamat Datang, ${state.student.name}`;
-    el.statCompleted.textContent = `${completedList.length} / ${totalSubjects}`;
+    el.statCompleted.textContent = `${completedList.length} / ${subjects.length}`;
 
     if (completedList.length > 0) {
-      const avg = Math.round(completedList.reduce((sum, r) => sum + r.score, 0) / completedList.length);
+      const avg = Math.round(completedList.reduce((sum, r) => sum + Number(r.score || 0), 0) / completedList.length);
       el.statAvg.textContent = avg;
     } else {
       el.statAvg.textContent = '-';
@@ -345,9 +518,80 @@
       el.activeLockBanner.classList.add('hidden');
     }
 
+    const sched = getScheduleObj();
+    el.subjectsGrid.innerHTML = '';
+
+    if (sched.mode === 'by_date') {
+      const todayStr = getTodayDateStr();
+      const dateSchedules = sched.dateSchedules || {};
+      const todayIds = dateSchedules[todayStr] || [];
+      const todaySubjs = subjects.filter(s => todayIds.includes(s.id));
+      const todayNames = todaySubjs.map(s => s.shortName).join(', ');
+
+      el.scheduleBannerTitle.textContent = `📅 Jadwal Ujian Hari Ini: ${formatDateId(todayStr)}`;
+      el.scheduleBannerDesc.textContent = todaySubjs.length > 0
+        ? `Mata pelajaran yang dibuka hari ini: ${todayNames}. Pelajaran di tanggal lain terkunci otomatis.`
+        : 'Belum ada mata pelajaran yang dijadwalkan sekolah untuk tanggal hari ini.';
+
+      // Kelompokkan berdasarkan tanggal terjadwal + mapel belum terjadwal
+      const dates = Object.keys(dateSchedules).sort();
+      const scheduledSet = new Set();
+
+      dates.forEach(dStr => {
+        const ids = dateSchedules[dStr] || [];
+        const list = subjects.filter(s => ids.includes(s.id));
+        if (list.length === 0) return;
+        list.forEach(s => scheduledSet.add(s.id));
+
+        const isToday = dStr === todayStr;
+        const isFuture = dStr > todayStr;
+        const daySection = document.createElement('div');
+        daySection.className = `day-section ${isToday ? 'day-current' : isFuture ? 'day-future' : 'day-past'}`;
+
+        let pillClass = 'future';
+        let pillText = '🔒 Belum Jadwalnya';
+        if (isToday) {
+          pillClass = 'today';
+          pillText = '✅ Jadwal Hari Ini — Terbuka';
+        } else if (!isFuture) {
+          pillClass = 'past';
+          pillText = sched.allowMakeup ? '⏳ Susulan Terbuka' : '🔒 Jadwal Sudah Lewat';
+        }
+
+        daySection.innerHTML = `
+          <div class="day-section-header">
+            <h4>📆 ${escapeHtml(formatDateId(dStr))}</h4>
+            <span class="day-pill ${pillClass}">${pillText}</span>
+          </div>
+          <div class="subjects-grid"></div>
+        `;
+        const innerGrid = daySection.querySelector('.subjects-grid');
+        list.forEach(subj => innerGrid.appendChild(buildSubjectCard(subj, grade, formatDateId(dStr))));
+        el.subjectsGrid.appendChild(daySection);
+      });
+
+      const unscheduled = subjects.filter(s => !scheduledSet.has(s.id));
+      if (unscheduled.length > 0) {
+        const sec = document.createElement('div');
+        sec.className = 'day-section day-future';
+        sec.innerHTML = `
+          <div class="day-section-header">
+            <h4>📋 Mata Pelajaran Belum Dijadwalkan</h4>
+            <span class="day-pill future">🔒 Menunggu Jadwal Guru</span>
+          </div>
+          <div class="subjects-grid"></div>
+        `;
+        const innerGrid = sec.querySelector('.subjects-grid');
+        unscheduled.forEach(subj => innerGrid.appendChild(buildSubjectCard(subj, grade, 'Belum dijadwalkan')));
+        el.subjectsGrid.appendChild(sec);
+      }
+      return;
+    }
+
+    // Mode manual atau calendar (Hari 1 s.d. Hari 6)
     const activeDay = getEffectiveActiveDay();
     const activeDayInfo = getDayInfo(activeDay);
-    const todaySubjects = window.SAS_SUBJECTS.filter(s => getSubjectDay(s.id) === activeDay);
+    const todaySubjects = subjects.filter(s => getSubjectDay(s.id) === activeDay);
     const todayNames = todaySubjects.map(s => s.shortName).join(' & ');
 
     if (activeDay === 0) {
@@ -355,19 +599,16 @@
       el.scheduleBannerDesc.textContent = 'Tidak ada ujian yang dijadwalkan hari ini. Semua mata pelajaran terkunci.';
     } else {
       el.scheduleBannerTitle.textContent = `📅 Jadwal SAS Aktif: ${activeDayInfo.label} (${todayNames || 'Tidak ada mapel'})`;
-      el.scheduleBannerDesc.textContent = `Pada ${activeDayInfo.shortLabel}, hanya mata pelajaran jadwal hari ini yang dapat dikerjakan. Pelajaran hari berikutnya belum bisa diakses / terkunci.`;
+      el.scheduleBannerDesc.textContent = `Pada ${activeDayInfo.shortLabel}, hanya mata pelajaran jadwal hari ini yang dapat dikerjakan. Pelajaran hari berikutnya terkunci.`;
     }
 
-    // Render 11 Mapel SMP dikelompokkan berdasarkan Hari Jadwal SAS (Hari 1 s.d. Hari 6)
-    el.subjectsGrid.innerHTML = '';
     (window.SAS_DAYS || []).forEach(dayObj => {
-      const daySubjects = window.SAS_SUBJECTS.filter(s => getSubjectDay(s.id) === dayObj.day);
+      const daySubjects = subjects.filter(s => getSubjectDay(s.id) === dayObj.day);
       if (daySubjects.length === 0) return;
 
       const isToday = dayObj.day === activeDay;
       const isFuture = activeDay === 0 || dayObj.day > activeDay;
       const isPast = activeDay > 0 && dayObj.day < activeDay;
-      const allowMakeup = Boolean(state.schedule && state.schedule.allowMakeup);
 
       const daySection = document.createElement('div');
       daySection.className = `day-section ${isToday ? 'day-current' : isFuture ? 'day-future' : 'day-past'}`;
@@ -379,100 +620,62 @@
         dayPillText = '✅ Jadwal Hari Ini — Terbuka';
       } else if (isPast) {
         dayPillClass = 'past';
-        dayPillText = allowMakeup ? '⏳ Hari Sebelumnya (Susulan Terbuka)' : '🔒 Jadwal Sudah Lewat';
+        dayPillText = sched.allowMakeup ? '⏳ Hari Sebelumnya (Susulan Terbuka)' : '🔒 Jadwal Sudah Lewat';
       }
 
       daySection.innerHTML = `
         <div class="day-section-header">
-          <h4>📅 ${dayObj.label}</h4>
+          <h4>📅 ${escapeHtml(dayObj.label)}</h4>
           <span class="day-pill ${dayPillClass}">${dayPillText}</span>
         </div>
         <div class="subjects-grid"></div>
       `;
-
       const innerGrid = daySection.querySelector('.subjects-grid');
-
-      daySubjects.forEach(subj => {
-        const result = completedMap[subj.id];
-        const isCurrentActive = activeExam && activeExam.subjectId === subj.id;
-        const schedAccess = getSubjectScheduleAccess(subj.id);
-        const isLockedByOtherActive = Boolean(activeExam && !isCurrentActive && !result);
-
-        let statusClass = 'status-available';
-        let badgeClass = 'badge-available';
-        let badgeText = schedAccess.relation === 'makeup' ? 'Tersedia (Susulan)' : 'Tersedia Hari Ini';
-        let actionHtml = `<button class="btn btn-primary btn-block" data-action="start" data-id="${subj.id}">Pilih &amp; Kerjakan Ujian →</button>`;
-
-        if (result) {
-          statusClass = 'status-done';
-          badgeClass = 'badge-done';
-          badgeText = `Selesai • Nilai ${result.score}`;
-          actionHtml = `<button class="btn btn-outline btn-block" data-action="view-result" data-id="${subj.id}">✅ Lihat Hasil &amp; Log</button>`;
-        } else if (isCurrentActive) {
-          statusClass = 'status-active';
-          badgeClass = 'badge-active';
-          badgeText = 'Sedang Dikerjakan';
-          actionHtml = `<button class="btn btn-warning btn-block" data-action="resume" data-id="${subj.id}">▶ Lanjutkan Ujian Aktif</button>`;
-        } else if (!schedAccess.allowed) {
-          statusClass = 'status-locked';
-          badgeClass = 'badge-locked';
-          badgeText = '🔒 Belum Bisa Diakses';
-          actionHtml = `<button class="btn btn-secondary btn-block" disabled title="${schedAccess.reason}">🔒 ${schedAccess.reason}</button>`;
-        } else if (isLockedByOtherActive) {
-          const activeSubj = getSubjectById(activeExam.subjectId);
-          statusClass = 'status-locked';
-          badgeClass = 'badge-locked';
-          badgeText = '🔒 Terkunci';
-          actionHtml = `<button class="btn btn-secondary btn-block" disabled title="Selesaikan ujian ${activeSubj.name} terlebih dahulu">🔒 Terkunci (Selesaikan ${activeSubj.shortName})</button>`;
-        }
-
-        const questions = (window.SAS_QUESTIONS[grade] && window.SAS_QUESTIONS[grade][subj.id]) || [];
-
-        const card = document.createElement('div');
-        card.className = `subject-card ${statusClass}`;
-        card.innerHTML = `
-          <div>
-            <div class="subject-card-top">
-              <div class="subject-icon" style="background:${subj.color}">${subj.icon}</div>
-              <span class="status-badge ${badgeClass}">${badgeText}</span>
-            </div>
-            <div class="subject-info" style="margin-top:12px;">
-              <h4>${subj.name}</h4>
-              <p class="muted">${subj.description}</p>
-              <p class="subject-meta-line">Kelas ${grade} • Jadwal: ${dayObj.shortLabel} • ${questions.length} Soal • ${subj.durationMinutes} Menit</p>
-            </div>
-          </div>
-          <div>${actionHtml}</div>
-        `;
-        innerGrid.appendChild(card);
-      });
-
+      daySubjects.forEach(subj => innerGrid.appendChild(buildSubjectCard(subj, grade, `Jadwal: ${dayObj.shortLabel}`)));
       el.subjectsGrid.appendChild(daySection);
     });
   }
 
   // ==================== PRE-EXAM CAMERA & RULES MODAL ====================
-  function openPreExamModal(subjectId) {
+  async function openPreExamModal(subjectId) {
     const activeExam = getActiveExam();
     if (activeExam && activeExam.subjectId !== subjectId) {
       alert('Anda masih memiliki ujian aktif yang belum disubmit. Selesaikan ujian pertama terlebih dahulu!');
       return;
     }
 
-    const schedAccess = getSubjectScheduleAccess(subjectId);
-    if (!schedAccess.allowed && !(activeExam && activeExam.subjectId === subjectId)) {
-      alert(`Ujian ini belum dapat diakses: ${schedAccess.reason}`);
-      return;
+    const grade = state.student.grade;
+    const subj = getSubjectById(subjectId);
+    if (!subj) return;
+
+    preExamLoadedPayload = null;
+    if (activeExam && activeExam.subjectId === subjectId && Array.isArray(activeExam.questions) && activeExam.questions.length > 0) {
+      preExamLoadedPayload = {
+        subject: subj,
+        maxExits: activeExam.maxExits || (schoolContext && schoolContext.profile && schoolContext.profile.maxExits) || 3,
+        questions: activeExam.questions
+      };
+    } else {
+      try {
+        const url = `/api/school/student-exam?grade=${encodeURIComponent(grade)}&subjectId=${encodeURIComponent(subjectId)}&nisn=${encodeURIComponent(state.student.nisn)}&accessCode=${encodeURIComponent(state.student.accessCode || '')}&clientDate=${encodeURIComponent(getTodayDateStr())}`;
+        const res = await fetch(url, { credentials: 'same-origin' });
+        const data = await res.json();
+        if (!res.ok) {
+          alert(data.error || 'Gagal memuat soal ujian dari server sekolah.');
+          return;
+        }
+        preExamLoadedPayload = data;
+      } catch (err) {
+        alert('Tidak dapat terhubung ke server sekolah untuk mengambil soal ujian.');
+        return;
+      }
     }
 
-    const subj = getSubjectById(subjectId);
-    const grade = state.student.grade;
-    const questions = window.SAS_QUESTIONS[grade][subjectId] || [];
-
     preExamTargetSubjectId = subjectId;
+    const qLen = (preExamLoadedPayload.questions || []).length;
     el.preGradeBadge.textContent = `SMP KELAS ${grade}`;
     el.preSubjectName.textContent = subj.name;
-    el.preSubjectMeta.textContent = `${questions.length} Soal Pilihan Ganda • Durasi ${subj.durationMinutes} Menit`;
+    el.preSubjectMeta.textContent = `${qLen} Soal Pilihan Ganda • Durasi ${subj.durationMinutes} Menit`;
 
     el.btnStartExamConfirmed.disabled = true;
     el.preexamCamMsg.textContent = 'Klik "Aktifkan Kamera Pengawas" untuk mengizinkan akses kamera sebelum memulai ujian.';
@@ -524,10 +727,15 @@
   // ==================== EXAM EXECUTION ====================
   async function beginOrResumeExam(subjectId) {
     const grade = state.student.grade;
-    const subj = getSubjectById(subjectId);
-    const questions = window.SAS_QUESTIONS[grade][subjectId] || [];
+    const payload = preExamLoadedPayload;
+    if (!payload || !payload.questions || payload.questions.length === 0) {
+      alert('Soal tidak tersedia.');
+      return;
+    }
+    const subj = payload.subject || getSubjectById(subjectId);
+    const questions = payload.questions;
+    const maxExits = Number(payload.maxExits || 3);
 
-    // Unlock Web Audio untuk alarm sirine
     window.AlarmSystem.unlock();
 
     let exam = getActiveExam();
@@ -535,8 +743,10 @@
       exam = {
         subjectId,
         grade,
+        maxExits,
+        questions,
         startedAt: new Date().toISOString(),
-        remainingSeconds: subj.durationMinutes * 60,
+        remainingSeconds: Number(subj.durationMinutes || 45) * 60,
         currentIndex: 0,
         answers: Array(questions.length).fill(null),
         flagged: Array(questions.length).fill(false),
@@ -553,6 +763,7 @@
       };
       setActiveExam(exam);
     } else {
+      exam.maxExits = maxExits;
       exam.logs.unshift({
         time: formatClock(new Date()),
         level: 'warn',
@@ -564,30 +775,27 @@
     closePreExamModal();
     switchView('exam');
 
-    // Masuk mode Fullscreen
     await window.AntiCheatGuard.enterFullscreen();
 
-    // Render UI ujian
     el.examGradeTag.textContent = `KELAS ${grade}`;
     el.examSubjectTitle.textContent = subj.name;
     el.examStudentMeta.textContent = `${state.student.name} • NISN: ${state.student.nisn}`;
 
-    renderExitChip(exam.exitCount);
+    renderExitChip(exam.exitCount, maxExits);
     el.camViolationCount.textContent = exam.cameraViolations;
     renderLiveLogs(exam.logs);
     renderQuestion();
     renderQuestionNav();
     startExamTimer();
 
-    // Mulai Pengawas Browser (3x exit limit + alarm)
     window.AntiCheatGuard.start({
       initialExitCount: exam.exitCount,
+      maxAllowedExits: maxExits,
       onExitViolation: handleExitViolation,
       onAutoSubmit: handleAutoSubmitDueToExit,
       onBlockedAction: showInlineAlert
     });
 
-    // Mulai Kamera Pengawas AI
     window.CameraProctor.startMonitoring({
       videoEl: el.examVideo,
       overlayCanvas: el.examOverlayCanvas,
@@ -631,8 +839,8 @@
     }, 1000);
   }
 
-  function renderExitChip(exitCount) {
-    const max = window.AntiCheatGuard.getMaxExits();
+  function renderExitChip(exitCount, maxOverride) {
+    const max = maxOverride || window.AntiCheatGuard.getMaxExits();
     el.examExitCount.textContent = `${exitCount} / ${max}`;
     el.examExitPill.classList.remove('safe', 'warn', 'danger');
     if (exitCount === 0) {
@@ -722,19 +930,18 @@
     if (!exam) return;
     exam.exitCount = info.exitCount;
     setActiveExam(exam);
-    renderExitChip(info.exitCount);
+    renderExitChip(info.exitCount, info.maxAllowed);
 
     addExamLog('danger', `Keluar web (${info.exitCount}/${info.maxAllowed}): ${info.reason}`);
 
-    // Tampilkan overlay darurat alarm
     el.alarmReasonText.textContent = info.reason;
     el.alarmExitBadge.textContent = `${info.exitCount} / ${info.maxAllowed}`;
     if (info.exitCount === info.maxAllowed) {
       el.alarmWarningNote.innerHTML =
-        '<strong>PERINGATAN TERAKHIR!</strong> Ini adalah pelanggaran ke-3. Jika Anda keluar 1 kali lagi, <strong>seluruh jawaban langsung tersubmit otomatis!</strong>';
+        `<strong>PERINGATAN TERAKHIR!</strong> Ini adalah pelanggaran ke-${info.maxAllowed}. Jika Anda keluar 1 kali lagi, <strong>seluruh jawaban langsung tersubmit otomatis!</strong>`;
     } else {
       const sisa = info.maxAllowed - info.exitCount;
-      el.alarmWarningNote.textContent = `Sisa toleransi keluar tinggal ${sisa} kali. Melebihi 3 kali keluar, ujian langsung tersubmit otomatis!`;
+      el.alarmWarningNote.textContent = `Sisa toleransi keluar tinggal ${sisa} kali. Melebihi ${info.maxAllowed} kali keluar, ujian langsung tersubmit otomatis!`;
     }
     el.overlayAlarm.classList.remove('hidden');
   }
@@ -744,11 +951,11 @@
     if (!exam) return;
     exam.exitCount = info.exitCount;
     setActiveExam(exam);
-    addExamLog('danger', `AUTO-SUBMIT! Pelanggaran keluar ke-${info.exitCount} (melebihi batas 3x): ${info.reason}`);
+    addExamLog('danger', `AUTO-SUBMIT! Pelanggaran keluar ke-${info.exitCount} (melebihi batas ${info.maxAllowed}x): ${info.reason}`);
     el.overlayAlarm.classList.add('hidden');
     finalizeExamSubmit(
       'AUTO_EXIT_LIMIT',
-      `Melebihi batas 3x keluar dari web ujian (keluar ke-${info.exitCount}). Jawaban disubmit otomatis!`
+      `Melebihi batas ${info.maxAllowed}x keluar dari web ujian (keluar ke-${info.exitCount}). Jawaban disubmit otomatis!`
     );
   }
 
@@ -758,14 +965,14 @@
     window.AntiCheatGuard.setIgnoreBlurWindow(1200);
     await window.AntiCheatGuard.enterFullscreen();
     const exam = getActiveExam();
-    if (exam) renderExitChip(exam.exitCount);
+    if (exam) renderExitChip(exam.exitCount, exam.maxExits);
   }
 
   // ==================== QUESTION RENDERING & NAVIGATION ====================
   function renderQuestion() {
     const exam = getActiveExam();
     if (!exam) return;
-    const questions = window.SAS_QUESTIONS[exam.grade][exam.subjectId] || [];
+    const questions = exam.questions || [];
     const idx = exam.currentIndex;
     const qObj = questions[idx];
     if (!qObj) return;
@@ -775,14 +982,14 @@
     el.qAnsweredCount.textContent = `Terjawab: ${answeredTotal}/${questions.length}`;
     el.questionText.textContent = qObj.q;
 
-    const letters = ['A', 'B', 'C', 'D'];
+    const letters = ['A', 'B', 'C', 'D', 'E'];
     el.optionsContainer.innerHTML = '';
-    qObj.options.forEach((optText, optIdx) => {
+    (qObj.options || []).forEach((optText, optIdx) => {
       const btn = document.createElement('div');
       btn.className = 'option-item' + (exam.answers[idx] === optIdx ? ' selected' : '');
       btn.innerHTML = `
-        <div class="option-letter">${letters[optIdx]}</div>
-        <div>${optText}</div>
+        <div class="option-letter">${letters[optIdx] || optIdx}</div>
+        <div>${escapeHtml(optText)}</div>
       `;
       btn.addEventListener('click', () => {
         exam.answers[idx] = optIdx;
@@ -801,7 +1008,7 @@
   function renderQuestionNav() {
     const exam = getActiveExam();
     if (!exam) return;
-    const questions = window.SAS_QUESTIONS[exam.grade][exam.subjectId] || [];
+    const questions = exam.questions || [];
     el.questionNavGrid.innerHTML = '';
 
     questions.forEach((_, i) => {
@@ -822,7 +1029,21 @@
     });
   }
 
-  function finalizeExamSubmit(submitMode, reasonText) {
+  async function submitExamPayloadToServer(payload) {
+    const res = await fetch('/api/school/submit-exam', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.error || 'Gagal menyimpan jawaban ke server sekolah.');
+    }
+    return data.report;
+  }
+
+  async function finalizeExamSubmit(submitMode, reasonText) {
     const exam = getActiveExam();
     if (!exam) return;
 
@@ -831,7 +1052,6 @@
       timerInterval = null;
     }
 
-    // Hentikan pengawasan & kamera, tapi untuk auto-submit biarkan burst alarm selesai alami
     if (submitMode === 'AUTO_EXIT_LIMIT') {
       window.AntiCheatGuard.stop({ keepAlarm: true });
     } else {
@@ -841,33 +1061,16 @@
     window.CameraProctor.stopStream();
     window.AntiCheatGuard.exitFullscreenSafe();
 
-    const questions = window.SAS_QUESTIONS[exam.grade][exam.subjectId] || [];
-    let correctCount = 0;
-    questions.forEach((q, idx) => {
-      if (exam.answers[idx] === q.answer) correctCount++;
-    });
-
-    const score = questions.length > 0 ? Math.round((correctCount / questions.length) * 100) : 0;
+    const questions = exam.questions || [];
     const subj = getSubjectById(exam.subjectId);
-
-    const report = {
-      id: `${exam.grade}_${exam.subjectId}_${Date.now()}`,
-      submittedAt: new Date().toISOString(),
+    const payload = {
       studentName: state.student.name,
       nisn: state.student.nisn,
       grade: exam.grade,
       subjectId: exam.subjectId,
-      subjectName: subj.name,
-      score,
-      correctCount,
-      totalQuestions: questions.length,
-      submitMode, // 'MANUAL' | 'TIMEOUT' | 'AUTO_EXIT_LIMIT'
-      submitLabel:
-        submitMode === 'AUTO_EXIT_LIMIT'
-          ? 'AUTO-SUBMIT (Melebihi 3x Keluar)'
-          : submitMode === 'TIMEOUT'
-          ? 'Auto-Submit (Waktu Habis)'
-          : 'Submit Normal oleh Siswa',
+      questionIds: questions.map(q => q.id),
+      answers: exam.answers,
+      submitMode,
       reasonText,
       exitCount: exam.exitCount,
       cameraViolations: exam.cameraViolations,
@@ -876,17 +1079,48 @@
       snapshots: exam.snapshots || []
     };
 
-    // Simpan hasil & hapus ujian aktif (sehingga kunci mapel lain terbuka!)
-    state.results = state.results.filter(
-      r => !(r.nisn === report.nisn && r.grade === report.grade && r.subjectId === report.subjectId)
-    );
-    state.results.unshift(report);
     setActiveExam(null);
 
-    showResultView(report);
+    let report = null;
+    let synced = false;
+    try {
+      report = await submitExamPayloadToServer(payload);
+      synced = true;
+      lastFailedSyncPayload = null;
+      localStorage.removeItem(PENDING_SYNC_KEY);
+    } catch (err) {
+      lastFailedSyncPayload = payload;
+      try { localStorage.setItem(PENDING_SYNC_KEY, JSON.stringify(payload)); } catch (e) {}
+      report = {
+        submittedAt: new Date().toISOString(),
+        studentName: state.student.name,
+        nisn: state.student.nisn,
+        grade: exam.grade,
+        subjectId: exam.subjectId,
+        subjectName: subj ? subj.name : exam.subjectId,
+        score: '-',
+        correctCount: '-',
+        totalQuestions: questions.length,
+        submitMode,
+        submitLabel:
+          submitMode === 'AUTO_EXIT_LIMIT'
+            ? 'AUTO-SUBMIT (Melebihi Batas Keluar)'
+            : submitMode === 'TIMEOUT'
+            ? 'Auto-Submit (Waktu Habis)'
+            : 'Submit Normal oleh Siswa',
+        reasonText,
+        exitCount: exam.exitCount,
+        cameraViolations: exam.cameraViolations,
+        cameraSimulated: payload.cameraSimulated,
+        logs: exam.logs
+      };
+    }
+
+    serverCompletedMap[report.subjectId] = report;
+    showResultView(report, synced);
   }
 
-  function showResultView(report) {
+  function showResultView(report, synced = true) {
     switchView('result');
 
     el.resultStatusBanner.classList.remove('success', 'auto-danger');
@@ -907,8 +1141,20 @@
     el.resStudent.textContent = `${report.studentName} (${report.nisn})`;
     el.resSubject.textContent = `Kelas ${report.grade} • ${report.subjectName}`;
     el.resSubmitType.textContent = report.submitLabel;
-    el.resExitCount.textContent = `${report.exitCount} / 3`;
+    const maxEx = (schoolContext && schoolContext.profile && schoolContext.profile.maxExits) || 3;
+    el.resExitCount.textContent = `${report.exitCount} / ${maxEx}`;
     el.resCamCount.textContent = `${report.cameraViolations} kali` + (report.cameraSimulated ? ' (Simulasi)' : '');
+
+    el.resServerSyncBox.classList.remove('info', 'warning');
+    if (synced) {
+      el.resServerSyncBox.classList.add('info');
+      el.resServerSyncText.textContent = '✅ Jawaban siswa telah dinilai & tersimpan aman di database server sekolah.';
+      el.btnRetrySyncResult.classList.add('hidden');
+    } else {
+      el.resServerSyncBox.classList.add('warning');
+      el.resServerSyncText.textContent = '⚠️ Koneksi ke server sekolah terganggu saat mengirim jawaban. Klik "Kirim Ulang ke Server".';
+      el.btnRetrySyncResult.classList.remove('hidden');
+    }
 
     el.resultLogsList.innerHTML = '';
     (report.logs || []).forEach(l => {
@@ -919,136 +1165,50 @@
     });
   }
 
-  // ==================== PROCTOR PANEL & CSV EXPORT ====================
-  function renderProctorScheduleControls() {
-    const sched = state.schedule || defaultSchedule();
-    el.proctorScheduleMode.value = sched.mode || 'manual';
-    el.proctorActiveDay.value = String(sched.activeDay || 1);
-    el.proctorAllowMakeup.checked = Boolean(sched.allowMakeup);
-    el.proctorManualDayWrap.style.display = sched.mode === 'calendar' ? 'none' : 'flex';
-
-    el.proctorSubjectDayGrid.innerHTML = '';
-    window.SAS_SUBJECTS.forEach(subj => {
-      const currentDay = getSubjectDay(subj.id);
-      const item = document.createElement('div');
-      item.className = 'subject-day-item';
-      const optionsHtml = (window.SAS_DAYS || []).map(d =>
-        `<option value="${d.day}" ${d.day === currentDay ? 'selected' : ''}>${d.shortLabel} (H${d.day})</option>`
-      ).join('');
-      item.innerHTML = `
-        <span>${subj.icon} <strong>${subj.shortName}</strong></span>
-        <select data-subject-day="${subj.id}">${optionsHtml}</select>
-      `;
-      el.proctorSubjectDayGrid.appendChild(item);
-    });
-  }
-
-  function renderProctorPanel() {
-    renderProctorScheduleControls();
-    const gradeFilter = el.proctorGradeFilter.value;
-    const rows = state.results.filter(r => gradeFilter === 'all' || r.grade === gradeFilter);
-
-    el.proctorTableBody.innerHTML = '';
-    if (rows.length === 0) {
-      el.proctorTableBody.innerHTML = `<tr><td colspan="8" style="text-align:center;color:#64748b;">Belum ada data hasil ujian yang tersubmit.</td></tr>`;
-    } else {
-      rows.forEach(r => {
-        const tr = document.createElement('tr');
-        const dt = new Date(r.submittedAt).toLocaleString('id-ID');
-        tr.innerHTML = `
-          <td>${dt}</td>
-          <td><strong>${r.studentName}</strong><br><small>${r.nisn}</small></td>
-          <td>Kelas ${r.grade}</td>
-          <td>${r.subjectName}</td>
-          <td><strong>${r.score}</strong> (${r.correctCount}/${r.totalQuestions})</td>
-          <td>${r.exitCount} / 3</td>
-          <td>${r.cameraViolations}x</td>
-          <td>${r.submitLabel}</td>
-        `;
-        el.proctorTableBody.appendChild(tr);
-      });
-    }
-
-    // Render evidence snapshots
-    const allSnaps = [];
-    rows.forEach(r => {
-      (r.snapshots || []).forEach(s => {
-        allSnaps.push(Object.assign({}, s, { subjectName: r.subjectName }));
-      });
-    });
-
-    el.proctorEvidenceGrid.innerHTML = '';
-    if (allSnaps.length === 0) {
-      el.proctorEvidenceGrid.innerHTML = '<p class="muted">Belum ada tangkapan pelanggaran kamera.</p>';
-    } else {
-      allSnaps.slice(0, 12).forEach(snap => {
-        const card = document.createElement('div');
-        card.className = 'evidence-card';
-        card.innerHTML = `
-          <img src="${snap.dataUrl}" alt="Bukti Kamera" />
-          <div class="ev-body">
-            <strong>${snap.studentName} (Kls ${snap.grade})</strong>
-            <div>${snap.subjectName} • ${snap.time}</div>
-            <div style="color:#b91c1c;margin-top:3px;">${snap.reason}</div>
-          </div>
-        `;
-        el.proctorEvidenceGrid.appendChild(card);
-      });
-    }
-  }
-
-  function exportProctorCsv() {
-    if (state.results.length === 0) {
-      alert('Belum ada hasil ujian untuk diekspor.');
-      return;
-    }
-    const headers = ['Waktu Submit', 'Nama Siswa', 'NISN', 'Kelas', 'Mata Pelajaran', 'Nilai', 'Benar', 'Total Soal', 'Keluar Web', 'Deteksi Kamera', 'Status Submit'];
-    const lines = [headers.join(',')];
-    state.results.forEach(r => {
-      const vals = [
-        `"${new Date(r.submittedAt).toLocaleString('id-ID')}"`,
-        `"${r.studentName.replace(/"/g, '""')}"`,
-        `"${r.nisn}"`,
-        `"Kelas ${r.grade}"`,
-        `"${r.subjectName}"`,
-        r.score,
-        r.correctCount,
-        r.totalQuestions,
-        r.exitCount,
-        r.cameraViolations,
-        `"${r.submitLabel}"`
-      ];
-      lines.push(vals.join(','));
-    });
-    const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `laporan-sas-smp-${new Date().toISOString().slice(0, 10)}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-  }
-
   // ==================== EVENT LISTENERS ====================
-  el.loginForm.addEventListener('submit', e => {
+  el.loginForm.addEventListener('submit', async e => {
     e.preventDefault();
+    el.loginErrorMsg.classList.add('hidden');
     const name = el.inputName.value.trim();
     const nisn = el.inputNisn.value.trim();
+    const accessCode = el.inputAccessCode.value.trim();
     const gradeInput = document.querySelector('input[name="grade"]:checked');
     if (!name || !nisn || !gradeInput) return;
 
-    state.student = { name, nisn, grade: gradeInput.value };
+    if (schoolContext && schoolContext.profile && schoolContext.profile.hasAccessCode) {
+      try {
+        const res = await fetch('/api/school/verify-access-code', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ accessCode })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          el.loginErrorMsg.textContent = data.error || 'Kode ruang salah.';
+          el.loginErrorMsg.classList.remove('hidden');
+          return;
+        }
+      } catch (err) {
+        el.loginErrorMsg.textContent = 'Gagal memverifikasi kode ruang ke server.';
+        el.loginErrorMsg.classList.remove('hidden');
+        return;
+      }
+    }
+
+    state.student = { name, nisn, grade: gradeInput.value, accessCode };
     saveState();
-    renderDashboard();
+    await renderDashboard();
   });
 
   el.btnLogout.addEventListener('click', () => {
     const active = getActiveExam();
     if (active) {
-      const ok = confirm('Anda masih memiliki ujian aktif yang terkunci. Ganti akun tetap menyimpan progres ujian aktif tersebut. Lanjutkan?');
+      const ok = confirm('Anda masih memiliki ujian aktif yang terkunci. Ganti siswa tetap menyimpan progres ujian aktif tersebut. Lanjutkan?');
       if (!ok) return;
     }
     state.student = null;
+    serverCompletedMap = {};
     saveState();
     updateHeaderStudentPill();
     switchView('login');
@@ -1063,9 +1223,8 @@
     if (action === 'start' || action === 'resume') {
       openPreExamModal(subjectId);
     } else if (action === 'view-result') {
-      const completedMap = getStudentCompletedMap();
-      if (completedMap[subjectId]) {
-        showResultView(completedMap[subjectId]);
+      if (serverCompletedMap[subjectId]) {
+        showResultView(serverCompletedMap[subjectId], true);
       }
     }
   });
@@ -1098,7 +1257,7 @@
   el.btnNextQ.addEventListener('click', () => {
     const exam = getActiveExam();
     if (!exam) return;
-    const questions = window.SAS_QUESTIONS[exam.grade][exam.subjectId] || [];
+    const questions = exam.questions || [];
     if (exam.currentIndex < questions.length - 1) {
       exam.currentIndex += 1;
       setActiveExam(exam);
@@ -1137,92 +1296,65 @@
     renderDashboard();
   });
 
-  // Proctor panel events
-  function openProctorModal() {
-    el.modalProctor.classList.remove('hidden');
-    if (proctorUnlocked) {
-      el.proctorPinBox.classList.add('hidden');
-      el.proctorContent.classList.remove('hidden');
-      renderProctorPanel();
-    } else {
-      el.proctorPinBox.classList.remove('hidden');
-      el.proctorContent.classList.add('hidden');
-      el.pinError.classList.add('hidden');
-      el.inputProctorPin.value = '';
-    }
-  }
-
-  el.btnOpenProctor.addEventListener('click', openProctorModal);
-  el.btnOpenScheduleProctor.addEventListener('click', openProctorModal);
-
-  el.proctorScheduleMode.addEventListener('change', () => {
-    state.schedule.mode = el.proctorScheduleMode.value;
-    saveState();
-    renderProctorScheduleControls();
-    if (state.student) renderDashboard();
-  });
-
-  el.proctorActiveDay.addEventListener('change', () => {
-    state.schedule.activeDay = Number(el.proctorActiveDay.value);
-    saveState();
-    if (state.student) renderDashboard();
-  });
-
-  el.proctorAllowMakeup.addEventListener('change', () => {
-    state.schedule.allowMakeup = el.proctorAllowMakeup.checked;
-    saveState();
-    if (state.student) renderDashboard();
-  });
-
-  el.proctorSubjectDayGrid.addEventListener('change', e => {
-    const sel = e.target.closest('select[data-subject-day]');
-    if (!sel) return;
-    const subjId = sel.dataset.subjectDay;
-    state.schedule.subjectDays[subjId] = Number(sel.value);
-    saveState();
-    if (state.student) renderDashboard();
-  });
-
-  el.btnResetSchedule.addEventListener('click', () => {
-    state.schedule = defaultSchedule();
-    saveState();
-    renderProctorScheduleControls();
-    if (state.student) renderDashboard();
-  });
-
-  el.btnCloseProctor.addEventListener('click', () => {
-    el.modalProctor.classList.add('hidden');
-  });
-
-  el.btnVerifyPin.addEventListener('click', () => {
-    if (el.inputProctorPin.value.trim() === PROCTOR_PIN) {
-      proctorUnlocked = true;
-      el.proctorPinBox.classList.add('hidden');
-      el.proctorContent.classList.remove('hidden');
-      renderProctorPanel();
-    } else {
-      el.pinError.classList.remove('hidden');
+  el.btnRetrySyncResult.addEventListener('click', async () => {
+    const pendingRaw = localStorage.getItem(PENDING_SYNC_KEY);
+    const payload = lastFailedSyncPayload || (pendingRaw ? JSON.parse(pendingRaw) : null);
+    if (!payload) return;
+    try {
+      const report = await submitExamPayloadToServer(payload);
+      localStorage.removeItem(PENDING_SYNC_KEY);
+      lastFailedSyncPayload = null;
+      serverCompletedMap[report.subjectId] = report;
+      showResultView(report, true);
+    } catch (err) {
+      alert(err.message);
     }
   });
 
-  el.proctorGradeFilter.addEventListener('change', renderProctorPanel);
-  el.btnExportCsv.addEventListener('click', exportProctorCsv);
-
-  el.btnResetAllData.addEventListener('click', () => {
-    if (confirm('Hapus seluruh data progres ujian dan riwayat hasil di browser ini?')) {
-      localStorage.removeItem(STORAGE_KEY);
-      state = defaultState();
-      renderProctorPanel();
-      updateHeaderStudentPill();
-      switchView('login');
-      el.modalProctor.classList.add('hidden');
-    }
+  // Portal Guru / Pengawas (Akun Sekolah)
+  el.btnOpenProctor.addEventListener('click', () => {
+    window.SchoolAdmin.openPortal('questions');
+  });
+  el.btnLoginTeacherPortal.addEventListener('click', () => {
+    window.SchoolAdmin.openPortal('questions');
+  });
+  el.btnOpenScheduleProctor.addEventListener('click', () => {
+    window.SchoolAdmin.openPortal('schedule');
   });
 
-  // Expose init function to be called ONLY after paid subscription check passes in billing.js
-  window.SASAppInit = function () {
+  // Dipanggil dari billing.js hanya setelah lisensi akun sekolah aktif
+  window.SASAppInit = async function () {
+    await refreshBootstrap();
+
+    window.SchoolAdmin.init(schoolContext, {
+      onContextUpdate: newCtx => {
+        schoolContext = newCtx;
+        if (schoolContext.schedule && Array.isArray(schoolContext.schedule.subjects)) {
+          window.SAS_SUBJECTS = schoolContext.schedule.subjects;
+        }
+        applySchoolBranding();
+      },
+      onExitAdminView: () => {
+        if (state.student) {
+          renderDashboard();
+        } else {
+          switchView('login');
+        }
+      }
+    });
+
+    // Kirim ulang jawaban tertunda jika sebelumnya gagal sinkron
+    try {
+      const pendingRaw = localStorage.getItem(PENDING_SYNC_KEY);
+      if (pendingRaw) {
+        const pendingPayload = JSON.parse(pendingRaw);
+        await submitExamPayloadToServer(pendingPayload);
+        localStorage.removeItem(PENDING_SYNC_KEY);
+      }
+    } catch (e) {}
+
     if (state.student) {
-      renderDashboard();
+      await renderDashboard();
     } else {
       switchView('login');
     }

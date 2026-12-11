@@ -1,0 +1,741 @@
+/**
+ * Modul Ujian Siswa via Link Akses Guru (?ujian=KODE) — Mode Anti-Curang.
+ * Mengelola:
+ * - Tampilan identitas ujian dari link guru (Nama Guru, Pelajaran, Kelas, Durasi)
+ * - Login siswa (Nama + NISN/Absen) & verifikasi apakah sudah pernah mengumpulkan
+ * - Verifikasi kamera & aktivasi mode ujian anti-curang (Fullscreen, Kamera AI, Alarm, Batas Keluar -> Auto-Submit)
+ * - Pengiriman jawaban langsung ke server agar masuk ke Rekapitulasi Guru
+ */
+window.StudentExam = (function () {
+  const ACTIVE_STORAGE_PREFIX = 'sas_student_active_exam_';
+  const PENDING_SUBMIT_KEY = 'sas_student_pending_submit_v1';
+
+  let currentExamCode = null;
+  let publicExamInfo = null;
+  let currentStudent = null;
+  let activeExam = null;
+  let timerInterval = null;
+  let inlineAlertTimeout = null;
+  let lastFailedPayload = null;
+
+  const el = {
+    headerAppTitle: document.getElementById('header-app-title'),
+    headerAppSubtitle: document.getElementById('header-app-subtitle'),
+    studentPill: document.getElementById('student-pill'),
+    studentPillText: document.getElementById('student-pill-text'),
+    globalHeader: document.getElementById('global-header'),
+
+    viewStudentLanding: document.getElementById('view-student-landing'),
+    viewExam: document.getElementById('view-exam'),
+    viewResult: document.getElementById('view-result'),
+
+    sExamCodeBadge: document.getElementById('s-exam-code-badge'),
+    sExamTitle: document.getElementById('s-exam-title'),
+    sExamMetaDesc: document.getElementById('s-exam-meta-desc'),
+    sInfoTeacher: document.getElementById('s-info-teacher'),
+    sInfoSubject: document.getElementById('s-info-subject'),
+    sInfoGrade: document.getElementById('s-info-grade'),
+    sInfoDuration: document.getElementById('s-info-duration'),
+    sInfoMaxExits: document.getElementById('s-info-max-exits'),
+    sExamBlockedBox: document.getElementById('s-exam-blocked-box'),
+    sExamBlockedText: document.getElementById('s-exam-blocked-text'),
+    sLoginForm: document.getElementById('s-login-form'),
+    sInputName: document.getElementById('s-input-name'),
+    sInputNisn: document.getElementById('s-input-nisn'),
+    sLoginError: document.getElementById('s-login-error'),
+    btnSStartPrep: document.getElementById('btn-s-start-prep'),
+
+    // Modal pra-ujian
+    modalPreexam: document.getElementById('modal-preexam'),
+    btnClosePreexam: document.getElementById('btn-close-preexam'),
+    preexamVideo: document.getElementById('preexam-video'),
+    preexamCamPlaceholder: document.getElementById('preexam-cam-placeholder'),
+    btnEnableCam: document.getElementById('btn-enable-cam'),
+    btnTestAlarm: document.getElementById('btn-test-alarm'),
+    preexamCamMsg: document.getElementById('preexam-cam-msg'),
+    btnUseSimCam: document.getElementById('btn-use-sim-cam'),
+    preGradeBadge: document.getElementById('pre-grade-badge'),
+    preSubjectName: document.getElementById('pre-subject-name'),
+    preSubjectMeta: document.getElementById('pre-subject-meta'),
+    preMaxExits: document.getElementById('pre-max-exits'),
+    preMaxExits2: document.getElementById('pre-max-exits-2'),
+    btnStartExamConfirmed: document.getElementById('btn-start-exam-confirmed'),
+
+    // Exam UI
+    examGradeTag: document.getElementById('exam-grade-tag'),
+    examSubjectTitle: document.getElementById('exam-subject-title'),
+    examStudentMeta: document.getElementById('exam-student-meta'),
+    examExitPill: document.getElementById('exam-exit-pill'),
+    examExitCount: document.getElementById('exam-exit-count'),
+    examCamChip: document.getElementById('exam-cam-chip'),
+    examCamChipText: document.getElementById('exam-cam-chip-text'),
+    examTimer: document.getElementById('exam-timer'),
+    btnFinishExam: document.getElementById('btn-finish-exam'),
+    examInlineAlert: document.getElementById('exam-inline-alert'),
+    examInlineAlertText: document.getElementById('exam-inline-alert-text'),
+
+    qNumberLabel: document.getElementById('q-number-label'),
+    qAnsweredCount: document.getElementById('q-answered-count'),
+    questionText: document.getElementById('question-text'),
+    optionsContainer: document.getElementById('options-container'),
+    btnPrevQ: document.getElementById('btn-prev-q'),
+    btnFlagQ: document.getElementById('btn-flag-q'),
+    btnNextQ: document.getElementById('btn-next-q'),
+
+    examVideo: document.getElementById('exam-video'),
+    examOverlayCanvas: document.getElementById('exam-overlay-canvas'),
+    camDetectionStatus: document.getElementById('cam-detection-status'),
+    camViolationCount: document.getElementById('cam-violation-count'),
+    fsStatusLabel: document.getElementById('fs-status-label'),
+    questionNavGrid: document.getElementById('question-nav-grid'),
+    examLiveLog: document.getElementById('exam-live-log'),
+
+    // Alarm overlay
+    overlayAlarm: document.getElementById('overlay-alarm'),
+    alarmReasonText: document.getElementById('alarm-reason-text'),
+    alarmExitBadge: document.getElementById('alarm-exit-badge'),
+    alarmWarningNote: document.getElementById('alarm-warning-note'),
+    btnDismissAlarm: document.getElementById('btn-dismiss-alarm'),
+
+    // Result view
+    resultStatusBanner: document.getElementById('result-status-banner'),
+    resultIcon: document.getElementById('result-icon'),
+    resultHeading: document.getElementById('result-heading'),
+    resultSubheading: document.getElementById('result-subheading'),
+    resultScore: document.getElementById('result-score'),
+    resultCorrectDetail: document.getElementById('result-correct-detail'),
+    resStudent: document.getElementById('res-student'),
+    resSubject: document.getElementById('res-subject'),
+    resTeacher: document.getElementById('res-teacher'),
+    resSubmitType: document.getElementById('res-submit-type'),
+    resExitCount: document.getElementById('res-exit-count'),
+    resCamCount: document.getElementById('res-cam-count'),
+    resServerSyncBox: document.getElementById('res-server-sync-box'),
+    resServerSyncText: document.getElementById('res-server-sync-text'),
+    btnRetrySyncResult: document.getElementById('btn-retry-sync-result'),
+    resultLogsList: document.getElementById('result-logs-list')
+  };
+
+  function escapeHtml(str) {
+    return String(str == null ? '' : str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function getTodayLocalStr() {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }
+
+  function formatClock(date) {
+    return date.toTimeString().slice(0, 8);
+  }
+
+  function formatDuration(totalSec) {
+    const mins = Math.floor(totalSec / 60);
+    const secs = totalSec % 60;
+    return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  }
+
+  function switchView(name) {
+    document.querySelectorAll('.view-section').forEach(v => v.classList.remove('active'));
+    if (name === 'landing') {
+      el.viewStudentLanding.classList.add('active');
+      el.globalHeader.classList.remove('hidden');
+      document.body.classList.remove('exam-lock-mode');
+    } else if (name === 'exam') {
+      el.viewExam.classList.add('active');
+      el.globalHeader.classList.add('hidden');
+      document.body.classList.add('exam-lock-mode');
+    } else if (name === 'result') {
+      el.viewResult.classList.add('active');
+      el.globalHeader.classList.remove('hidden');
+      document.body.classList.remove('exam-lock-mode');
+    }
+  }
+
+  function getActiveStorageKey(nisn) {
+    return `${ACTIVE_STORAGE_PREFIX}${currentExamCode}__${String(nisn || '').toLowerCase()}`;
+  }
+
+  function saveActiveExamLocal() {
+    if (!activeExam || !currentStudent) return;
+    try {
+      localStorage.setItem(getActiveStorageKey(currentStudent.nisn), JSON.stringify(activeExam));
+    } catch (e) {}
+  }
+
+  function clearActiveExamLocal() {
+    if (!currentStudent) return;
+    try {
+      localStorage.removeItem(getActiveStorageKey(currentStudent.nisn));
+    } catch (e) {}
+  }
+
+  async function init(examCode) {
+    currentExamCode = String(examCode || '').trim().toUpperCase();
+    switchView('landing');
+    el.sExamCodeBadge.textContent = `UJIAN ANTI-CURANG • KODE: ${currentExamCode}`;
+
+    try {
+      const res = await fetch(`/api/exam/public?code=${encodeURIComponent(currentExamCode)}&clientDate=${encodeURIComponent(getTodayLocalStr())}`);
+      const data = await res.json();
+      if (!res.ok) {
+        el.sExamTitle.textContent = 'Ujian Tidak Ditemukan';
+        el.sExamMetaDesc.textContent = data.error || 'Periksa kembali link ujian dari Guru Anda.';
+        el.sExamBlockedBox.classList.remove('hidden');
+        el.sExamBlockedText.textContent = data.error || 'Link ujian tidak valid.';
+        el.btnSStartPrep.disabled = true;
+        return;
+      }
+
+      const ex = data.exam;
+      publicExamInfo = ex;
+      el.headerAppTitle.textContent = `Ujian Anti-Curang — ${ex.subjectName}`;
+      el.headerAppSubtitle.textContent = `${ex.schoolName ? ex.schoolName + ' • ' : ''}${ex.grade} • Pengawas: ${ex.teacherName}`;
+
+      el.sExamTitle.textContent = `${ex.subjectName} (${ex.grade})`;
+      el.sExamMetaDesc.textContent = ex.schoolName
+        ? `Ujian resmi dari ${ex.schoolName} yang diawasi secara real-time.`
+        : 'Ujian berbasis komputer dengan sistem pengawasan kamera & anti-curang.';
+      el.sInfoTeacher.textContent = ex.teacherName;
+      el.sInfoSubject.textContent = ex.subjectName;
+      el.sInfoGrade.textContent = ex.grade;
+      el.sInfoDuration.textContent = `${ex.questionCount} Soal • ${ex.durationMinutes} Menit`;
+      el.sInfoMaxExits.textContent = String(ex.maxExits || 3);
+
+      if (!ex.available) {
+        el.sExamBlockedBox.classList.remove('hidden');
+        el.sExamBlockedText.textContent = ex.blockedReason || 'Ujian sedang tidak dibuka.';
+        el.btnSStartPrep.disabled = true;
+      } else {
+        el.sExamBlockedBox.classList.add('hidden');
+        el.btnSStartPrep.disabled = false;
+      }
+    } catch (err) {
+      el.sExamTitle.textContent = 'Gagal Memuat Ujian';
+      el.sExamBlockedBox.classList.remove('hidden');
+      el.sExamBlockedText.textContent = 'Tidak dapat terhubung ke server ujian.';
+      el.btnSStartPrep.disabled = true;
+    }
+  }
+
+  function openPreExamModal(examMeta, questions) {
+    el.preGradeBadge.textContent = examMeta.grade;
+    el.preSubjectName.textContent = examMeta.subjectName;
+    el.preSubjectMeta.textContent = `${questions.length} Soal Pilihan Ganda • Durasi ${examMeta.durationMinutes} Menit`;
+    const maxEx = Number(examMeta.maxExits || 3);
+    el.preMaxExits.textContent = String(maxEx);
+    el.preMaxExits2.textContent = String(maxEx);
+
+    el.btnStartExamConfirmed.disabled = true;
+    el.preexamCamMsg.textContent = 'Klik "Aktifkan Kamera Pengawas" untuk mengizinkan akses kamera sebelum memulai ujian.';
+    el.preexamCamMsg.style.color = '#64748b';
+    el.btnUseSimCam.classList.add('hidden');
+    el.preexamCamPlaceholder.classList.remove('hidden');
+
+    if (window.CameraProctor.hasActiveCamera()) {
+      window.CameraProctor.attachStream(el.preexamVideo);
+      el.preexamCamPlaceholder.classList.add('hidden');
+      el.btnStartExamConfirmed.disabled = false;
+      el.preexamCamMsg.textContent = '✅ Kamera pengawas aktif & siap memantau ujian.';
+      el.preexamCamMsg.style.color = '#059669';
+    }
+    el.modalPreexam.classList.remove('hidden');
+  }
+
+  async function beginExam() {
+    if (!activeExam || !currentStudent) return;
+    window.AlarmSystem.unlock();
+    el.modalPreexam.classList.add('hidden');
+    switchView('exam');
+
+    await window.AntiCheatGuard.enterFullscreen();
+
+    el.examGradeTag.textContent = activeExam.grade;
+    el.examSubjectTitle.textContent = activeExam.subjectName;
+    el.examStudentMeta.textContent = `${currentStudent.name} • NISN/Absen: ${currentStudent.nisn}`;
+
+    renderExitChip(activeExam.exitCount, activeExam.maxExits);
+    el.camViolationCount.textContent = String(activeExam.cameraViolations);
+    renderLiveLogs(activeExam.logs);
+    renderQuestion();
+    renderQuestionNav();
+    startExamTimer();
+
+    window.AntiCheatGuard.start({
+      initialExitCount: activeExam.exitCount,
+      maxAllowedExits: activeExam.maxExits,
+      onExitViolation: handleExitViolation,
+      onAutoSubmit: handleAutoSubmitDueToExit,
+      onBlockedAction: showInlineAlert
+    });
+
+    window.CameraProctor.startMonitoring({
+      videoEl: el.examVideo,
+      overlayCanvas: el.examOverlayCanvas,
+      onStatus: handleCameraStatus,
+      onSuspicious: handleCameraSuspicious
+    });
+  }
+
+  function startExamTimer() {
+    if (timerInterval) clearInterval(timerInterval);
+    if (!activeExam) return;
+    el.examTimer.textContent = formatDuration(activeExam.remainingSeconds);
+
+    timerInterval = setInterval(() => {
+      if (!activeExam) {
+        clearInterval(timerInterval);
+        return;
+      }
+      activeExam.remainingSeconds = Math.max(0, activeExam.remainingSeconds - 1);
+      el.examTimer.textContent = formatDuration(activeExam.remainingSeconds);
+      if (activeExam.remainingSeconds % 5 === 0) saveActiveExamLocal();
+      if (activeExam.remainingSeconds <= 0) {
+        clearInterval(timerInterval);
+        finalizeExamSubmit('TIMEOUT', 'Waktu ujian habis — jawaban disubmit otomatis.');
+      }
+    }, 1000);
+  }
+
+  function renderExitChip(exitCount, maxAllowed) {
+    const max = maxAllowed || window.AntiCheatGuard.getMaxExits();
+    el.examExitCount.textContent = `${exitCount} / ${max}`;
+    el.examExitPill.classList.remove('safe', 'warn', 'danger');
+    if (exitCount === 0) el.examExitPill.classList.add('safe');
+    else if (exitCount < max) el.examExitPill.classList.add('warn');
+    else el.examExitPill.classList.add('danger');
+    el.fsStatusLabel.textContent = window.AntiCheatGuard.isFullscreen() ? 'Aktif' : 'Nonaktif';
+  }
+
+  function showInlineAlert(message) {
+    el.examInlineAlertText.textContent = message;
+    el.examInlineAlert.classList.remove('hidden');
+    if (inlineAlertTimeout) clearTimeout(inlineAlertTimeout);
+    inlineAlertTimeout = setTimeout(() => el.examInlineAlert.classList.add('hidden'), 4500);
+  }
+
+  function addExamLog(level, message, snapshot) {
+    if (!activeExam) return;
+    const entry = { time: formatClock(new Date()), level, message };
+    activeExam.logs.unshift(entry);
+    if (snapshot) {
+      activeExam.snapshots.unshift({
+        time: entry.time,
+        reason: message,
+        grade: activeExam.grade,
+        studentName: currentStudent.name,
+        nisn: currentStudent.nisn,
+        dataUrl: snapshot
+      });
+      if (activeExam.snapshots.length > 15) activeExam.snapshots.pop();
+    }
+    saveActiveExamLocal();
+    renderLiveLogs(activeExam.logs);
+  }
+
+  function renderLiveLogs(logs) {
+    el.examLiveLog.innerHTML = '';
+    (logs || []).slice(0, 30).forEach(log => {
+      const li = document.createElement('li');
+      li.className = log.level === 'danger' ? 'log-danger' : log.level === 'warn' ? 'log-warn' : 'log-ok';
+      li.textContent = `[${log.time}] ${log.message}`;
+      el.examLiveLog.appendChild(li);
+    });
+  }
+
+  function handleCameraStatus(status) {
+    el.camDetectionStatus.textContent = status.text;
+    el.camDetectionStatus.classList.remove('ok', 'warn', 'alert');
+    el.camDetectionStatus.classList.add(status.state);
+    el.examCamChip.classList.remove('cam-ok', 'cam-alert');
+    if (status.state === 'alert') {
+      el.examCamChip.classList.add('cam-alert');
+      el.examCamChipText.textContent = 'Pergerakan Curang!';
+    } else {
+      el.examCamChip.classList.add('cam-ok');
+      el.examCamChipText.textContent = 'Kamera Aman';
+    }
+    el.fsStatusLabel.textContent = window.AntiCheatGuard.isFullscreen() ? 'Aktif' : 'Keluar';
+  }
+
+  function handleCameraSuspicious(event) {
+    if (!activeExam) return;
+    activeExam.cameraViolations += 1;
+    el.camViolationCount.textContent = String(activeExam.cameraViolations);
+    saveActiveExamLocal();
+    window.AlarmSystem.playCameraWarningBeep();
+    showInlineAlert(`📷 Deteksi Kamera (#${activeExam.cameraViolations}): ${event.message}`);
+    addExamLog('warn', `Kamera: ${event.message}`, event.snapshot);
+  }
+
+  function handleExitViolation(info) {
+    if (!activeExam) return;
+    activeExam.exitCount = info.exitCount;
+    saveActiveExamLocal();
+    renderExitChip(info.exitCount, info.maxAllowed);
+    addExamLog('danger', `Keluar web (${info.exitCount}/${info.maxAllowed}): ${info.reason}`);
+
+    el.alarmReasonText.textContent = info.reason;
+    el.alarmExitBadge.textContent = `${info.exitCount} / ${info.maxAllowed}`;
+    if (info.exitCount === info.maxAllowed) {
+      el.alarmWarningNote.innerHTML =
+        `<strong>PERINGATAN TERAKHIR!</strong> Ini adalah pelanggaran ke-${info.maxAllowed}. Jika Anda keluar 1 kali lagi, <strong>seluruh jawaban langsung tersubmit otomatis!</strong>`;
+    } else {
+      const sisa = info.maxAllowed - info.exitCount;
+      el.alarmWarningNote.textContent = `Sisa toleransi keluar tinggal ${sisa} kali. Melebihi ${info.maxAllowed} kali keluar, ujian langsung tersubmit otomatis!`;
+    }
+    el.overlayAlarm.classList.remove('hidden');
+  }
+
+  function handleAutoSubmitDueToExit(info) {
+    if (!activeExam) return;
+    activeExam.exitCount = info.exitCount;
+    saveActiveExamLocal();
+    addExamLog('danger', `AUTO-SUBMIT! Pelanggaran keluar ke-${info.exitCount} (melebihi batas ${info.maxAllowed}x): ${info.reason}`);
+    el.overlayAlarm.classList.add('hidden');
+    finalizeExamSubmit('AUTO_EXIT_LIMIT', `Melebihi batas ${info.maxAllowed}x keluar dari web ujian. Jawaban disubmit otomatis!`);
+  }
+
+  function renderQuestion() {
+    if (!activeExam) return;
+    const questions = activeExam.questions || [];
+    const idx = activeExam.currentIndex;
+    const qObj = questions[idx];
+    if (!qObj) return;
+
+    const answeredTotal = activeExam.answers.filter(a => a !== null).length;
+    el.qNumberLabel.textContent = `Soal ${idx + 1} dari ${questions.length}`;
+    el.qAnsweredCount.textContent = `Terjawab: ${answeredTotal}/${questions.length}`;
+    el.questionText.textContent = qObj.q;
+
+    const letters = ['A', 'B', 'C', 'D', 'E'];
+    el.optionsContainer.innerHTML = '';
+    (qObj.options || []).forEach((optText, optIdx) => {
+      const btn = document.createElement('div');
+      btn.className = 'option-item' + (activeExam.answers[idx] === optIdx ? ' selected' : '');
+      btn.innerHTML = `<div class="option-letter">${letters[optIdx] || optIdx}</div><div>${escapeHtml(optText)}</div>`;
+      btn.addEventListener('click', () => {
+        activeExam.answers[idx] = optIdx;
+        saveActiveExamLocal();
+        renderQuestion();
+        renderQuestionNav();
+      });
+      el.optionsContainer.appendChild(btn);
+    });
+
+    el.btnPrevQ.disabled = idx === 0;
+    el.btnNextQ.textContent = idx === questions.length - 1 ? 'Cek Soal Terakhir ✓' : 'Selanjutnya →';
+    el.btnFlagQ.textContent = activeExam.flagged[idx] ? '🚩 Hapus Tanda Ragu' : '🚩 Tandai Ragu';
+  }
+
+  function renderQuestionNav() {
+    if (!activeExam) return;
+    const questions = activeExam.questions || [];
+    el.questionNavGrid.innerHTML = '';
+    questions.forEach((_, i) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'q-nav-btn';
+      if (activeExam.answers[i] !== null) btn.classList.add('answered');
+      if (activeExam.flagged[i]) btn.classList.add('flagged');
+      if (i === activeExam.currentIndex) btn.classList.add('current');
+      btn.textContent = String(i + 1);
+      btn.addEventListener('click', () => {
+        activeExam.currentIndex = i;
+        saveActiveExamLocal();
+        renderQuestion();
+        renderQuestionNav();
+      });
+      el.questionNavGrid.appendChild(btn);
+    });
+  }
+
+  async function postSubmission(payload) {
+    const res = await fetch('/api/exam/submit', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'Gagal mengirim jawaban ke server.');
+    return data.report;
+  }
+
+  async function finalizeExamSubmit(submitMode, reasonText) {
+    if (!activeExam || !currentStudent) return;
+    if (timerInterval) {
+      clearInterval(timerInterval);
+      timerInterval = null;
+    }
+    if (submitMode === 'AUTO_EXIT_LIMIT') {
+      window.AntiCheatGuard.stop({ keepAlarm: true });
+    } else {
+      window.AntiCheatGuard.stop();
+    }
+    window.CameraProctor.stopMonitoring();
+    window.CameraProctor.stopStream();
+    window.AntiCheatGuard.exitFullscreenSafe();
+
+    const payload = {
+      examCode: currentExamCode,
+      studentName: currentStudent.name,
+      nisn: currentStudent.nisn,
+      grade: activeExam.grade,
+      questionIds: activeExam.questions.map(q => q.id),
+      answers: activeExam.answers,
+      submitMode,
+      reasonText,
+      exitCount: activeExam.exitCount,
+      cameraViolations: activeExam.cameraViolations,
+      cameraSimulated: window.CameraProctor.isSimulated(),
+      logs: activeExam.logs,
+      snapshots: activeExam.snapshots || []
+    };
+
+    const backupReport = {
+      studentName: currentStudent.name,
+      nisn: currentStudent.nisn,
+      grade: activeExam.grade,
+      subjectName: activeExam.subjectName,
+      teacherName: activeExam.teacherName,
+      score: '-',
+      correctCount: '-',
+      totalQuestions: activeExam.questions.length,
+      submitMode,
+      submitLabel: submitMode === 'AUTO_EXIT_LIMIT' ? 'AUTO-SUBMIT (Melebihi Batas Keluar)' : submitMode === 'TIMEOUT' ? 'Auto-Submit (Waktu Habis)' : 'Submit Normal oleh Siswa',
+      reasonText,
+      exitCount: activeExam.exitCount,
+      maxExits: activeExam.maxExits,
+      cameraViolations: activeExam.cameraViolations,
+      cameraSimulated: payload.cameraSimulated,
+      logs: activeExam.logs
+    };
+
+    clearActiveExamLocal();
+    activeExam = null;
+
+    try {
+      const report = await postSubmission(payload);
+      lastFailedPayload = null;
+      localStorage.removeItem(PENDING_SUBMIT_KEY);
+      showResultView(report, true);
+    } catch (err) {
+      lastFailedPayload = payload;
+      try { localStorage.setItem(PENDING_SUBMIT_KEY, JSON.stringify(payload)); } catch (e) {}
+      showResultView(backupReport, false);
+    }
+  }
+
+  function showResultView(report, synced) {
+    switchView('result');
+    el.resultStatusBanner.classList.remove('success', 'auto-danger');
+    if (report.submitMode === 'AUTO_EXIT_LIMIT') {
+      el.resultStatusBanner.classList.add('auto-danger');
+      el.resultIcon.textContent = '🚨';
+      el.resultHeading.textContent = 'Ujian Dihentikan & Otomatis Tersubmit!';
+      el.resultSubheading.textContent = report.reasonText;
+    } else {
+      el.resultStatusBanner.classList.add('success');
+      el.resultIcon.textContent = '✅';
+      el.resultHeading.textContent = 'Ujian Berhasil Disubmit!';
+      el.resultSubheading.textContent = 'Hasil Anda telah masuk ke dalam panel rekapitulasi Guru/Pengawas.';
+    }
+    el.resultScore.textContent = report.score;
+    el.resultCorrectDetail.textContent = `${report.correctCount} dari ${report.totalQuestions} soal benar`;
+    el.resStudent.textContent = `${report.studentName} (${report.nisn})`;
+    el.resSubject.textContent = `${report.grade} • ${report.subjectName}`;
+    el.resTeacher.textContent = report.teacherName || (publicExamInfo && publicExamInfo.teacherName) || '-';
+    el.resSubmitType.textContent = report.submitLabel;
+    el.resExitCount.textContent = `${report.exitCount} / ${report.maxExits || 3}`;
+    el.resCamCount.textContent = `${report.cameraViolations} kali` + (report.cameraSimulated ? ' (Simulasi)' : '');
+
+    el.resServerSyncBox.classList.remove('info', 'warning');
+    if (synced) {
+      el.resServerSyncBox.classList.add('info');
+      el.resServerSyncText.textContent = '✅ Jawaban telah dinilai & tersimpan di rekapitulasi Guru/Pengawas.';
+      el.btnRetrySyncResult.classList.add('hidden');
+    } else {
+      el.resServerSyncBox.classList.add('warning');
+      el.resServerSyncText.textContent = '⚠️ Koneksi sempat terputus saat menyimpan jawaban. Klik "Kirim Ulang ke Server".';
+      el.btnRetrySyncResult.classList.remove('hidden');
+    }
+
+    el.resultLogsList.innerHTML = '';
+    (report.logs || []).forEach(l => {
+      const div = document.createElement('div');
+      div.className = 'result-log-item';
+      div.textContent = `[${l.time}] ${l.message}`;
+      el.resultLogsList.appendChild(div);
+    });
+  }
+
+  // ==================== EVENT LISTENERS ====================
+  el.sLoginForm.addEventListener('submit', async e => {
+    e.preventDefault();
+    el.sLoginError.classList.add('hidden');
+    const name = el.sInputName.value.trim();
+    const nisn = el.sInputNisn.value.trim();
+    if (!name || !nisn || !currentExamCode) return;
+
+    el.btnSStartPrep.disabled = true;
+    try {
+      const res = await fetch(`/api/exam/start?code=${encodeURIComponent(currentExamCode)}&nisn=${encodeURIComponent(nisn)}&clientDate=${encodeURIComponent(getTodayLocalStr())}`);
+      const data = await res.json();
+      if (!res.ok) {
+        el.sLoginError.textContent = data.error || 'Gagal memulai ujian.';
+        el.sLoginError.classList.remove('hidden');
+        return;
+      }
+
+      currentStudent = { name, nisn };
+      el.studentPill.classList.remove('hidden');
+      el.studentPillText.textContent = `${name} (${nisn})`;
+
+      if (data.alreadySubmitted && data.report) {
+        showResultView(data.report, true);
+        return;
+      }
+
+      const exMeta = data.exam;
+      const questions = data.questions || [];
+      let savedLocal = null;
+      try {
+        savedLocal = JSON.parse(localStorage.getItem(getActiveStorageKey(nisn)) || 'null');
+      } catch (err) {}
+
+      if (savedLocal && Array.isArray(savedLocal.questions) && savedLocal.questions.length === questions.length) {
+        activeExam = savedLocal;
+        activeExam.maxExits = Number(exMeta.maxExits || 3);
+      } else {
+        activeExam = {
+          examCode: currentExamCode,
+          subjectName: exMeta.subjectName,
+          teacherName: exMeta.teacherName,
+          grade: exMeta.grade,
+          maxExits: Number(exMeta.maxExits || 3),
+          questions,
+          remainingSeconds: Number(exMeta.durationMinutes || 60) * 60,
+          currentIndex: 0,
+          answers: Array(questions.length).fill(null),
+          flagged: Array(questions.length).fill(false),
+          exitCount: 0,
+          cameraViolations: 0,
+          logs: [
+            {
+              time: formatClock(new Date()),
+              level: 'ok',
+              message: `Ujian ${exMeta.subjectName} (${exMeta.grade}) dimulai.`
+            }
+          ],
+          snapshots: []
+        };
+        saveActiveExamLocal();
+      }
+      openPreExamModal(exMeta, questions);
+    } catch (err) {
+      el.sLoginError.textContent = 'Tidak dapat terhubung ke server ujian.';
+      el.sLoginError.classList.remove('hidden');
+    } finally {
+      el.btnSStartPrep.disabled = false;
+    }
+  });
+
+  el.btnClosePreexam.addEventListener('click', () => el.modalPreexam.classList.add('hidden'));
+
+  el.btnEnableCam.addEventListener('click', async () => {
+    el.preexamCamMsg.textContent = 'Meminta izin akses kamera...';
+    try {
+      await window.CameraProctor.requestCamera(el.preexamVideo);
+      el.preexamCamPlaceholder.classList.add('hidden');
+      el.preexamCamMsg.textContent = '✅ Kamera aktif! Wajah terlihat & detektor pergerakan curang siap.';
+      el.preexamCamMsg.style.color = '#059669';
+      el.btnUseSimCam.classList.add('hidden');
+      el.btnStartExamConfirmed.disabled = false;
+    } catch (err) {
+      el.preexamCamMsg.textContent = `⚠️ Gagal membuka kamera: ${err.message}. Pastikan izin kamera diberikan di browser.`;
+      el.preexamCamMsg.style.color = '#dc2626';
+      el.btnUseSimCam.classList.remove('hidden');
+    }
+  });
+
+  el.btnUseSimCam.addEventListener('click', () => {
+    window.CameraProctor.enableSimulationMode();
+    el.preexamCamPlaceholder.classList.remove('hidden');
+    el.preexamCamPlaceholder.innerHTML = '<span>🖥️</span><p>Mode Simulasi Kamera Aktif</p>';
+    el.preexamCamMsg.textContent = 'ℹ️ Mode Simulasi diaktifkan (tercatat di rekap guru). Alarm & anti-curang keluar web tetap aktif penuh.';
+    el.preexamCamMsg.style.color = '#0284c7';
+    el.btnStartExamConfirmed.disabled = false;
+  });
+
+  el.btnTestAlarm.addEventListener('click', () => window.AlarmSystem.testAlarm());
+  el.btnStartExamConfirmed.addEventListener('click', beginExam);
+
+  el.btnPrevQ.addEventListener('click', () => {
+    if (!activeExam || activeExam.currentIndex <= 0) return;
+    activeExam.currentIndex -= 1;
+    saveActiveExamLocal();
+    renderQuestion();
+    renderQuestionNav();
+  });
+
+  el.btnNextQ.addEventListener('click', () => {
+    if (!activeExam) return;
+    if (activeExam.currentIndex < activeExam.questions.length - 1) {
+      activeExam.currentIndex += 1;
+      saveActiveExamLocal();
+      renderQuestion();
+      renderQuestionNav();
+    } else {
+      showInlineAlert('Anda sudah berada di soal terakhir. Klik "Selesai & Submit" jika sudah yakin.');
+    }
+  });
+
+  el.btnFlagQ.addEventListener('click', () => {
+    if (!activeExam) return;
+    activeExam.flagged[activeExam.currentIndex] = !activeExam.flagged[activeExam.currentIndex];
+    saveActiveExamLocal();
+    renderQuestion();
+    renderQuestionNav();
+  });
+
+  el.btnFinishExam.addEventListener('click', () => {
+    if (!activeExam) return;
+    const unanswered = activeExam.answers.filter(a => a === null).length;
+    window.AntiCheatGuard.setIgnoreBlurWindow(1500);
+    const msg = unanswered > 0
+      ? `Masih ada ${unanswered} soal belum terjawab. Yakin ingin mengakhiri & submit ujian sekarang?`
+      : 'Semua soal sudah terjawab. Submit ujian ini sekarang?';
+    if (confirm(msg)) {
+      finalizeExamSubmit('MANUAL', 'Disubmit oleh siswa secara normal.');
+    }
+  });
+
+  el.btnDismissAlarm.addEventListener('click', async () => {
+    window.AlarmSystem.stopSiren();
+    el.overlayAlarm.classList.add('hidden');
+    window.AntiCheatGuard.setIgnoreBlurWindow(1200);
+    await window.AntiCheatGuard.enterFullscreen();
+    if (activeExam) renderExitChip(activeExam.exitCount, activeExam.maxExits);
+  });
+
+  el.btnRetrySyncResult.addEventListener('click', async () => {
+    const raw = localStorage.getItem(PENDING_SUBMIT_KEY);
+    const payload = lastFailedPayload || (raw ? JSON.parse(raw) : null);
+    if (!payload) return;
+    try {
+      const report = await postSubmission(payload);
+      localStorage.removeItem(PENDING_SUBMIT_KEY);
+      lastFailedPayload = null;
+      showResultView(report, true);
+    } catch (err) {
+      alert(err.message);
+    }
+  });
+
+  return { init };
+})();
