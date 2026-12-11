@@ -1,0 +1,545 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SAS SMP Anti-Curang — Ujian Sumatif Akhir Semester Kelas 7, 8 & 9</title>
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <!-- Top Bar Global (disembunyikan saat mode ujian fullscreen agar fokus) -->
+  <header id="global-header" class="topbar">
+    <div class="topbar-brand">
+      <div class="brand-badge">🛡️</div>
+      <div>
+        <h1>SAS SMP Anti-Curang</h1>
+        <p class="subtitle">Sumatif Akhir Semester • Kelas 7, 8 &amp; 9 • Semua Mapel</p>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <div id="subscription-pill" class="student-pill hidden" style="background:rgba(16,185,129,0.2);border-color:rgba(52,211,153,0.45);">
+        <span id="subscription-pill-text">💎 Lisensi Aktif</span>
+        <button id="btn-sub-logout" class="btn-ghost-sm" title="Keluar dari Lisensi">Keluar Lisensi</button>
+      </div>
+      <div id="student-pill" class="student-pill hidden">
+        <span id="student-pill-text"></span>
+        <button id="btn-logout" class="btn-ghost-sm" title="Ganti Siswa / Kelas">Ganti Akun</button>
+      </div>
+      <button id="btn-open-proctor" class="btn btn-outline-light">👮 Panel Pengawas</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- 0. VIEW PAYWALL / LANGGANAN BERBAYAR RP 100.000/BULAN -->
+    <section id="view-paywall" class="view-section active">
+      <div class="paywall-grid">
+        <div class="paywall-pitch card">
+          <span class="pill-badge">AKSES PREMIUM BERLANGGANAN</span>
+          <h2>SAS SMP Anti-Curang — Paket Sekolah &amp; Pengajar</h2>
+          <div class="price-tag-box">
+            <strong id="paywall-price-text">Rp 100.000 / bulan</strong>
+            <span>Masa aktif 30 hari penuh • Tanpa batas jumlah siswa</span>
+          </div>
+          <p class="muted">
+            Untuk mengakses seluruh bank soal Kelas 7, 8, &amp; 9, sistem penguncian ujian, kamera pendeteksi gerakan curang, dan alarm anti-curang, Anda wajib memiliki langganan aktif.
+          </p>
+          <ul class="feature-list">
+            <li><span>📚</span><div><strong>33 Paket Ujian SMP:</strong> Kelas 7, 8, dan 9 lengkap untuk semua 11 mata pelajaran.</div></li>
+            <li><span>📅</span><div><strong>Jadwal Harian &amp; Penguncian Berurutan:</strong> Mapel hari berikutnya terkunci otomatis + 1 ujian aktif dalam satu waktu.</div></li>
+            <li><span>📷</span><div><strong>Kamera AI + Alarm 3x Keluar:</strong> Deteksi gerakan curang real-time dan auto-submit pada pelanggaran ke-4.</div></li>
+          </ul>
+        </div>
+
+        <div class="card paywall-action-card">
+          <div id="paywall-reason-box" class="alert-banner warning hidden" style="margin-bottom:14px;">
+            <span id="paywall-reason-text">Masa langganan Anda belum aktif.</span>
+          </div>
+
+          <div class="paywall-tabs">
+            <button id="tab-btn-subscribe" type="button" class="paywall-tab active">💳 Berlangganan (100rb/Bln)</button>
+            <button id="tab-btn-activate" type="button" class="paywall-tab">🔑 Sudah Punya Kode Lisensi</button>
+          </div>
+
+          <!-- TAB 1: ORDER & PEMBAYARAN -->
+          <div id="tab-pane-subscribe">
+            <form id="subscription-order-form">
+              <div class="form-group">
+                <label for="sub-customer-name">Nama Lengkap / Nama Sekolah</label>
+                <input id="sub-customer-name" type="text" placeholder="Contoh: SMP Negeri 1 / Ibu Sari" required minlength="2" />
+              </div>
+              <div class="form-group">
+                <label for="sub-customer-email">Email Aktif</label>
+                <input id="sub-customer-email" type="email" placeholder="contoh@sekolah.sch.id" required />
+              </div>
+              <div class="form-group">
+                <label for="sub-customer-phone">No. WhatsApp</label>
+                <input id="sub-customer-phone" type="text" placeholder="081234567890" required />
+              </div>
+              <div class="form-group">
+                <label for="sub-payment-method">Metode Pembayaran (Rp 100.000/bulan)</label>
+                <select id="sub-payment-method" class="select-full">
+                  <option value="QRIS / E-Wallet">QRIS / DANA / GoPay / OVO</option>
+                  <option value="Transfer Bank BCA/BRI/Mandiri">Transfer Bank (BCA / BRI / Mandiri)</option>
+                </select>
+              </div>
+              <button type="submit" class="btn btn-primary btn-block">Buat Tagihan Pembayaran Rp 100.000 →</button>
+            </form>
+
+            <!-- Kotak Instruksi Tagihan -->
+            <div id="invoice-payment-box" class="hidden">
+              <div class="invoice-summary-box">
+                <div class="detail-row"><span>Nomor Tagihan</span><strong id="inv-id-display">-</strong></div>
+                <div class="detail-row"><span>Nominal Tagihan</span><strong id="inv-amount-display" style="color:#2563eb;">Rp 100.000</strong></div>
+                <div class="detail-row"><span>Metode</span><strong id="inv-method-display">-</strong></div>
+                <div class="detail-row"><span>Status</span><span id="inv-status-badge" class="inv-badge waiting">Menunggu Pembayaran</span></div>
+              </div>
+              <div id="inv-destination-info" class="inv-dest-box"></div>
+
+              <form id="inv-proof-form" style="margin-top:12px;">
+                <div class="form-group">
+                  <label for="inv-proof-note">Konfirmasi Pembayaran (Nama Pengirim / No. Referensi Transfer)</label>
+                  <input id="inv-proof-note" type="text" placeholder="Contoh: Transfer a.n. Budi 100.000 Ref 88291" required minlength="3" />
+                </div>
+                <div class="preexam-cam-btns">
+                  <button type="submit" class="btn btn-success" style="flex:1;">✅ Saya Sudah Bayar (Kirim Konfirmasi)</button>
+                  <a id="inv-wa-link" href="#" target="_blank" class="btn btn-outline">💬 Konfirmasi via WA</a>
+                </div>
+              </form>
+
+              <div class="preexam-cam-btns" style="margin-top:10px;">
+                <button id="btn-check-invoice-paid" type="button" class="btn btn-primary" style="flex:1;">🔄 Cek Status &amp; Buka Akses</button>
+                <button id="btn-new-order" type="button" class="btn btn-secondary">Buat Tagihan Baru</button>
+              </div>
+              <p id="inv-feedback" class="cam-feedback"></p>
+            </div>
+          </div>
+
+          <!-- TAB 2: AKTIVASI KODE LISENSI -->
+          <div id="tab-pane-activate" class="hidden">
+            <form id="license-activate-form">
+              <p class="muted" style="margin-bottom:12px;">Masukkan kode lisensi bulanan yang diberikan oleh pemilik aplikasi setelah pembayaran Rp 100.000 terverifikasi.</p>
+              <div class="form-group">
+                <label for="act-license-key">Kode Lisensi</label>
+                <input id="act-license-key" type="text" placeholder="Contoh: SAS-ABCD-EFGH-JKLM" required style="text-transform:uppercase;" />
+              </div>
+              <div class="form-group">
+                <label for="act-email">Email Terdaftar (Opsional)</label>
+                <input id="act-email" type="email" placeholder="contoh@sekolah.sch.id" />
+              </div>
+              <button type="submit" class="btn btn-success btn-block">🔓 Aktifkan &amp; Masuk ke Aplikasi</button>
+              <p id="act-feedback" class="cam-feedback"></p>
+            </form>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 1. VIEW LOGIN / IDENTITAS SISWA -->
+    <section id="view-login" class="view-section">
+      <div class="login-grid">
+        <div class="login-hero">
+          <span class="pill-badge">SISTEM CBT BERPENGAWAS KAMERA AI</span>
+          <h2>Ujian Sumatif Akhir Semester (SAS) SMP Berintegritas</h2>
+          <p>
+            Aplikasi ujian resmi untuk siswa SMP <strong>Kelas 7, 8, dan 9</strong> dengan 11 mata pelajaran lengkap dan sistem keamanan anti-curang terpadu.
+          </p>
+          <ul class="feature-list">
+            <li><span>🔒</span><div><strong>Penguncian Ujian Berurutan:</strong> Pilih 1 ujian terlebih dahulu. Selama ujian pertama belum selesai disubmit, mapel lainnya tetap terkunci.</div></li>
+            <li><span>📷</span><div><strong>Kamera Deteksi Pergerakan Curang:</strong> Memantau posisi wajah, menoleh berlebihan, gerakan mencurigakan, atau meninggalkan tempat duduk secara real-time.</div></li>
+            <li><span>🚨</span><div><strong>Alarm &amp; Batas 3x Keluar Web:</strong> Setiap keluar dari tab/jendela/fullscreen ujian, alarm sirine langsung berbunyi. Melebihi 3x keluar, jawaban otomatis tersubmit!</div></li>
+          </ul>
+        </div>
+
+        <div class="card login-card">
+          <h3>Masuk Peserta Ujian</h3>
+          <p class="muted">Isi identitas siswa dan pilih jenjang kelas Anda untuk melihat daftar mata pelajaran.</p>
+          <form id="login-form">
+            <div class="form-group">
+              <label for="input-name">Nama Lengkap Siswa</label>
+              <input id="input-name" type="text" placeholder="Contoh: Ahmad Pratama" required minlength="2" />
+            </div>
+            <div class="form-group">
+              <label for="input-nisn">NISN / Nomor Peserta</label>
+              <input id="input-nisn" type="text" placeholder="Contoh: 0091234567" required minlength="3" />
+            </div>
+            <div class="form-group">
+              <label>Pilih Kelas SMP</label>
+              <div class="grade-selector">
+                <label class="grade-option">
+                  <input type="radio" name="grade" value="7" required />
+                  <span><strong>Kelas 7</strong><small>Fase D • Tingkat 1</small></span>
+                </label>
+                <label class="grade-option">
+                  <input type="radio" name="grade" value="8" />
+                  <span><strong>Kelas 8</strong><small>Fase D • Tingkat 2</small></span>
+                </label>
+                <label class="grade-option">
+                  <input type="radio" name="grade" value="9" />
+                  <span><strong>Kelas 9</strong><small>Fase D • Tingkat 3</small></span>
+                </label>
+              </div>
+            </div>
+            <button type="submit" class="btn btn-primary btn-block">Masuk ke Dashboard Ujian →</button>
+          </form>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. VIEW DASHBOARD MAPEL -->
+    <section id="view-dashboard" class="view-section">
+      <div class="dashboard-header card">
+        <div>
+          <span id="dash-grade-badge" class="pill-badge">KELAS 7</span>
+          <h2 id="dash-welcome">Halo, Siswa!</h2>
+          <p id="dash-rule-info" class="muted">
+            Pilih <strong>1 mata pelajaran</strong> terlebih dahulu untuk dikerjakan. Mata pelajaran lain akan terkunci sampai ujian yang Anda pilih selesai disubmit.
+          </p>
+        </div>
+        <div class="stats-row">
+          <div class="stat-box">
+            <span class="stat-val" id="stat-completed">0 / 11</span>
+            <span class="stat-lbl">Mapel Selesai</span>
+          </div>
+          <div class="stat-box">
+            <span class="stat-val" id="stat-avg">-</span>
+            <span class="stat-lbl">Rata-rata Nilai</span>
+          </div>
+          <div class="stat-box">
+            <span class="stat-val" id="stat-active-name">Tidak ada</span>
+            <span class="stat-lbl">Ujian Aktif</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Banner Jadwal Hari Ujian Aktif -->
+      <div id="schedule-status-banner" class="alert-banner info">
+        <div>
+          <strong id="schedule-banner-title">📅 Jadwal SAS Aktif: Hari 1 — Senin</strong>
+          <p id="schedule-banner-desc">Hari ini hanya mata pelajaran jadwal Senin yang dapat diakses. Mapel hari berikutnya masih terkunci.</p>
+        </div>
+        <button id="btn-open-schedule-proctor" class="btn btn-outline">⚙️ Atur Hari / Jadwal (Pengawas)</button>
+      </div>
+
+      <!-- Banner Pengingat jika ada 1 ujian yang masih aktif -->
+      <div id="active-lock-banner" class="alert-banner warning hidden">
+        <div>
+          <strong>🔒 Ada 1 Ujian yang Sedang Aktif (<span id="banner-active-subject"></span>)</strong>
+          <p>Semua mata pelajaran lain pada hari ini sedang terkunci hingga Anda menyelesaikan dan mengirimkan (submit) ujian aktif tersebut.</p>
+        </div>
+        <button id="btn-resume-active" class="btn btn-warning">Lanjutkan Ujian Aktif →</button>
+      </div>
+
+      <div class="section-title-row">
+        <h3>Jadwal &amp; Daftar Semua Mata Pelajaran SAS SMP</h3>
+        <div class="legend-pills">
+          <span class="legend"><i class="dot available"></i> Tersedia (Jadwal Hari Ini)</span>
+          <span class="legend"><i class="dot active"></i> Sedang Dikerjakan</span>
+          <span class="legend"><i class="dot locked"></i> Terkunci (Belum Jadwal / Ada Ujian Aktif)</span>
+          <span class="legend"><i class="dot done"></i> Selesai</span>
+        </div>
+      </div>
+
+      <div id="subjects-grid" class="schedule-days-container"></div>
+    </section>
+
+    <!-- 3. VIEW LAYAR UJIAN (ANTI-CURANG) -->
+    <section id="view-exam" class="view-section">
+      <!-- Header Khusus Ujian -->
+      <div class="exam-topbar">
+        <div class="exam-meta">
+          <span id="exam-grade-tag" class="pill-badge">KELAS 7</span>
+          <div>
+            <h2 id="exam-subject-title">Matematika</h2>
+            <small id="exam-student-meta">Siswa • NISN</small>
+          </div>
+        </div>
+        <div class="exam-status-strip">
+          <div id="exam-exit-pill" class="status-chip safe" title="Batas maksimal keluar dari web ujian adalah 3 kali. Keluar ke-4 otomatis submit!">
+            🚨 Keluar Web: <strong id="exam-exit-count">0 / 3</strong>
+          </div>
+          <div id="exam-cam-chip" class="status-chip cam-ok">
+            📷 <span id="exam-cam-chip-text">Kamera Aman</span>
+          </div>
+          <div class="status-chip timer-chip">
+            ⏱️ <strong id="exam-timer">45:00</strong>
+          </div>
+          <button id="btn-finish-exam" class="btn btn-danger-solid">Selesai &amp; Submit</button>
+        </div>
+      </div>
+
+      <!-- Toast Peringatan Pelanggaran Kamera / Pintasan -->
+      <div id="exam-inline-alert" class="exam-inline-alert hidden">
+        <span id="exam-inline-alert-icon">⚠️</span>
+        <span id="exam-inline-alert-text">Peringatan terdeteksi!</span>
+      </div>
+
+      <div class="exam-layout">
+        <!-- Panel Kiri: Soal -->
+        <div class="exam-question-area card">
+          <div class="question-header">
+            <span class="q-number" id="q-number-label">Soal 1 dari 10</span>
+            <span class="q-answered-badge" id="q-answered-count">Terjawab: 0/10</span>
+          </div>
+
+          <div id="question-text" class="question-text">Memuat soal...</div>
+          <div id="options-container" class="options-container"></div>
+
+          <div class="question-footer">
+            <button id="btn-prev-q" class="btn btn-secondary">← Sebelumnya</button>
+            <button id="btn-flag-q" class="btn btn-outline">🚩 Tandai Ragu</button>
+            <button id="btn-next-q" class="btn btn-primary">Selanjutnya →</button>
+          </div>
+        </div>
+
+        <!-- Panel Kanan: Kamera Pengawas AI + Navigasi Soal + Log -->
+        <aside class="exam-sidebar">
+          <div class="card camera-card">
+            <div class="camera-card-header">
+              <span>📷 Kamera Anti-Curang</span>
+              <span id="cam-live-badge" class="badge-live">AKTIF</span>
+            </div>
+            <div class="camera-feed-wrap">
+              <video id="exam-video" autoplay playsinline muted></video>
+              <canvas id="exam-overlay-canvas" width="320" height="240"></canvas>
+            </div>
+            <div id="cam-detection-status" class="cam-status-bar ok">
+              Kamera Aktif • Posisi Aman
+            </div>
+            <div class="cam-counters">
+              <span>Gerakan Curang: <strong id="cam-violation-count">0</strong></span>
+              <span>Fullscreen: <strong id="fs-status-label">Aktif</strong></span>
+            </div>
+          </div>
+
+          <div class="card nav-card">
+            <h4>Nomor Soal</h4>
+            <div id="question-nav-grid" class="question-nav-grid"></div>
+          </div>
+
+          <div class="card log-card">
+            <h4>Log Aktivitas Pengawas</h4>
+            <ul id="exam-live-log" class="live-log-list">
+              <li class="log-ok">Sesi ujian dimulai dengan pengawasan kamera.</li>
+            </ul>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- 4. VIEW HASIL UJIAN -->
+    <section id="view-result" class="view-section">
+      <div class="card result-card">
+        <div id="result-status-banner" class="result-banner success">
+          <span id="result-icon">✅</span>
+          <div>
+            <h2 id="result-heading">Ujian Berhasil Disubmit!</h2>
+            <p id="result-subheading">Mata pelajaran berikutnya kini telah terbuka untuk dikerjakan.</p>
+          </div>
+        </div>
+
+        <div class="result-summary-grid">
+          <div class="result-score-box">
+            <span class="label">Nilai Akhir</span>
+            <div id="result-score" class="score-big">0</div>
+            <span id="result-correct-detail" class="muted">0 dari 10 soal benar</span>
+          </div>
+          <div class="result-details-box">
+            <div class="detail-row"><span>Peserta</span><strong id="res-student">-</strong></div>
+            <div class="detail-row"><span>Kelas / Mapel</span><strong id="res-subject">-</strong></div>
+            <div class="detail-row"><span>Status Submit</span><strong id="res-submit-type">Normal</strong></div>
+            <div class="detail-row"><span>Keluar Web Ujian</span><strong id="res-exit-count">0 / 3</strong></div>
+            <div class="detail-row"><span>Deteksi Kamera Curang</span><strong id="res-cam-count">0 kali</strong></div>
+          </div>
+        </div>
+
+        <div class="result-logs-section">
+          <h4>Catatan Pelanggaran &amp; Pengawasan</h4>
+          <div id="result-logs-list" class="result-logs-list"></div>
+        </div>
+
+        <div class="result-actions">
+          <button id="btn-back-dashboard" class="btn btn-primary">Kembali ke Daftar Mapel (Buka Ujian Berikutnya) →</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- MODAL PRA-UJIAN: AKTIVASI KAMERA & ATURAN ANTI-CURANG -->
+  <div id="modal-preexam" class="modal hidden">
+    <div class="modal-backdrop"></div>
+    <div class="modal-dialog modal-lg">
+      <div class="modal-header">
+        <h3>🛡️ Persiapan &amp; Verifikasi Kamera Anti-Curang</h3>
+        <button id="btn-close-preexam" class="modal-close">&times;</button>
+      </div>
+      <div class="modal-body preexam-body">
+        <div class="preexam-cam-col">
+          <div class="preexam-video-box">
+            <video id="preexam-video" autoplay playsinline muted></video>
+            <div id="preexam-cam-placeholder" class="cam-placeholder">
+              <span>📷</span>
+              <p>Kamera belum diaktifkan</p>
+            </div>
+          </div>
+          <div class="preexam-cam-btns">
+            <button id="btn-enable-cam" class="btn btn-primary">📷 Aktifkan Kamera Pengawas</button>
+            <button id="btn-test-alarm" class="btn btn-outline">🔊 Tes Bunyi Alarm</button>
+          </div>
+          <p id="preexam-cam-msg" class="cam-feedback muted">Klik tombol di atas untuk mengizinkan akses kamera sebelum memulai ujian.</p>
+          <button id="btn-use-sim-cam" class="btn-link hidden">Perangkat tidak memiliki webcam? Gunakan Mode Simulasi Kamera (khusus uji coba)</button>
+        </div>
+
+        <div class="preexam-rules-col">
+          <div class="preexam-subject-box">
+            <span id="pre-grade-badge" class="pill-badge">KELAS 7</span>
+            <h4 id="pre-subject-name">Matematika</h4>
+            <p id="pre-subject-meta" class="muted">10 Soal Pilihan Ganda • Durasi 60 Menit</p>
+          </div>
+          <div class="rules-box">
+            <h5>Aturan Ketat Anti-Curang SAS:</h5>
+            <ol>
+              <li><strong>Penguncian Mapel:</strong> Begitu ujian ini dimulai, semua mata pelajaran lainnya akan <strong>terkunci</strong> hingga ujian ini selesai disubmit.</li>
+              <li><strong>Kamera Aktif Penuh:</strong> Kamera mendeteksi pergerakan mencurigakan, menoleh berlebih, wajah menghilang, atau orang lain di layar.</li>
+              <li><strong>Alarm Setiap Keluar Web:</strong> Jika keluar tab, pindah aplikasi, minimize, atau keluar layar penuh, <strong>alarm sirine langsung berbunyi keras</strong>.</li>
+              <li><strong>Batas Maksimal 3x Keluar:</strong> Anda hanya diberi batas <strong>3 kali</strong> peringatan keluar. Pada pelanggaran keluar <strong>ke-4 (melebihi 3x)</strong>, seluruh jawaban Anda <strong>langsung tersubmit otomatis!</strong></li>
+            </ol>
+          </div>
+          <button id="btn-start-exam-confirmed" class="btn btn-success btn-block" disabled>
+            🚀 Mulai Ujian &amp; Masuk Fullscreen
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- OVERLAY DARURAT ALARM: SAAT SISWA KELUAR WEB UJIAN (1..3) -->
+  <div id="overlay-alarm" class="alarm-overlay hidden">
+    <div class="alarm-card">
+      <div class="alarm-siren-icon">🚨</div>
+      <h2>ALARM ANTI-CURANG BERBUNYI!</h2>
+      <p id="alarm-reason-text" class="alarm-reason">Anda terdeteksi keluar dari halaman web ujian.</p>
+      <div class="alarm-counter-box">
+        <span>Pelanggaran Keluar Ke:</span>
+        <strong id="alarm-exit-badge">1 / 3</strong>
+      </div>
+      <p id="alarm-warning-note" class="alarm-note">
+        Peringatan! Batas maksimal keluar adalah 3 kali. Jika melebihi 3 kali keluar, ujian langsung tersubmit otomatis!
+      </p>
+      <button id="btn-dismiss-alarm" class="btn btn-light-danger">
+        🔇 Matikan Alarm &amp; Kembali ke Ujian (Fullscreen)
+      </button>
+    </div>
+  </div>
+
+  <!-- MODAL PANEL PENGAWAS (GURU) -->
+  <div id="modal-proctor" class="modal hidden">
+    <div class="modal-backdrop"></div>
+    <div class="modal-dialog modal-xl">
+      <div class="modal-header">
+        <h3>👮 Panel Pengawas &amp; Laporan Proctoring SAS SMP</h3>
+        <button id="btn-close-proctor" class="modal-close">&times;</button>
+      </div>
+      <div class="modal-body">
+        <!-- Auth PIN -->
+        <div id="proctor-pin-box" class="proctor-pin-box">
+          <p>Masukkan PIN Pengawas untuk melihat log pelanggaran, bukti tangkapan kamera, dan ekspor nilai.</p>
+          <p class="muted"><small>PIN Demo Default: <code>123456</code></small></p>
+          <div class="pin-row">
+            <input id="input-proctor-pin" type="password" placeholder="Masukkan PIN (123456)" />
+            <button id="btn-verify-pin" class="btn btn-primary">Buka Panel</button>
+          </div>
+          <p id="pin-error" class="error-text hidden">PIN salah! Gunakan 123456.</p>
+        </div>
+
+        <!-- Content Pengawas -->
+        <div id="proctor-content" class="hidden">
+          <!-- Pengaturan Jadwal Harian SAS -->
+          <div class="proctor-schedule-card">
+            <div class="proctor-schedule-head">
+              <div>
+                <h4>📅 Pengaturan Jadwal &amp; Hari Aktif SAS</h4>
+                <p class="muted">Atur hari ujian yang sedang berlangsung. Mapel pada hari berikutnya otomatis terkunci dan belum bisa diakses siswa.</p>
+              </div>
+              <button id="btn-reset-schedule" class="btn btn-outline">↺ Reset Jadwal Default</button>
+            </div>
+            <div class="proctor-schedule-controls">
+              <div class="control-group">
+                <label for="proctor-schedule-mode">Mode Penentuan Hari</label>
+                <select id="proctor-schedule-mode">
+                  <option value="manual">Manual (Pilih Hari Aktif)</option>
+                  <option value="calendar">Otomatis Sesuai Hari Kalender (Senin–Sabtu)</option>
+                </select>
+              </div>
+              <div class="control-group" id="proctor-manual-day-wrap">
+                <label for="proctor-active-day">Hari Ujian Aktif Sekarang</label>
+                <select id="proctor-active-day">
+                  <option value="1">Hari 1 — Senin</option>
+                  <option value="2">Hari 2 — Selasa</option>
+                  <option value="3">Hari 3 — Rabu</option>
+                  <option value="4">Hari 4 — Kamis</option>
+                  <option value="5">Hari 5 — Jumat</option>
+                  <option value="6">Hari 6 — Sabtu</option>
+                </select>
+              </div>
+              <div class="control-group checkbox-group">
+                <label class="checkbox-label">
+                  <input type="checkbox" id="proctor-allow-makeup" />
+                  <span>Izinkan akses susulan untuk mapel hari sebelumnya</span>
+                </label>
+              </div>
+            </div>
+            <details class="schedule-map-details">
+              <summary>Atur Pemetaan Hari Tiap Mata Pelajaran (11 Mapel)</summary>
+              <div id="proctor-subject-day-grid" class="subject-day-grid"></div>
+            </details>
+          </div>
+
+          <div class="proctor-toolbar">
+            <div class="proctor-filters">
+              <select id="proctor-grade-filter">
+                <option value="all">Semua Kelas (7, 8, 9)</option>
+                <option value="7">Kelas 7</option>
+                <option value="8">Kelas 8</option>
+                <option value="9">Kelas 9</option>
+              </select>
+            </div>
+            <div class="proctor-btns">
+              <button id="btn-export-csv" class="btn btn-primary">⬇️ Ekspor Laporan CSV</button>
+              <button id="btn-reset-all-data" class="btn btn-danger-outline">🗑️ Reset Data Ujian Lokal</button>
+            </div>
+          </div>
+
+          <div id="proctor-summary-table-wrap" class="table-wrap">
+            <table class="proctor-table">
+              <thead>
+                <tr>
+                  <th>Waktu</th>
+                  <th>Siswa (NISN)</th>
+                  <th>Kelas</th>
+                  <th>Mata Pelajaran</th>
+                  <th>Nilai</th>
+                  <th>Keluar Web</th>
+                  <th>Gerakan Kamera</th>
+                  <th>Status Submit</th>
+                </tr>
+              </thead>
+              <tbody id="proctor-table-body"></tbody>
+            </table>
+          </div>
+
+          <h4 class="mt-20">Bukti Deteksi Kamera &amp; Log Kejadian Terbaru</h4>
+          <div id="proctor-evidence-grid" class="evidence-grid"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Scripts (Bank soal dimuat secara aman dari server hanya setelah langganan Rp 100.000/bulan aktif) -->
+  <script src="js/subjects.js"></script>
+  <script src="js/alarm.js"></script>
+  <script src="js/camera-proctor.js"></script>
+  <script src="js/anti-cheat.js"></script>
+  <script src="js/app.js"></script>
+  <script src="js/billing.js"></script>
+</body>
+</html>
