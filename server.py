@@ -59,6 +59,11 @@ class SASHTTPServerV6(SASHTTPServer):
 
 
 class SASHandler(http.server.SimpleHTTPRequestHandler):
+    extensions_map = {
+        **http.server.SimpleHTTPRequestHandler.extensions_map,
+        ".m4a": "audio/mp4",
+    }
+
     def log_message(self, format, *args):
         try:
             super().log_message(format, *args)

@@ -19,6 +19,107 @@ window.AlarmSystem = (function () {
   let isSpeechInFlight = false;
   let lastSpeakRequestedAt = 0;
   let speechSeq = 0;
+  const rawAudioCache = {};
+  const decodedBufferCache = {};
+  const inflightRaw = {};
+  const inflightDecode = {};
+  let activeVoiceSource = null;
+  let activeHtmlAudio = null;
+
+  function getClipUrl(clipKey) {
+    return `/assets/audio/${clipKey}.m4a`;
+  }
+
+  function decodeAudioCompat(audioCtx, arrayBuf) {
+    return new Promise((resolve, reject) => {
+      try {
+        const cloned = arrayBuf.slice(0);
+        const maybePromise = audioCtx.decodeAudioData(
+          cloned,
+          decoded => resolve(decoded),
+          err => reject(err || new Error('decodeAudioData error'))
+        );
+        if (maybePromise && typeof maybePromise.then === 'function') {
+          maybePromise.then(resolve, reject);
+        }
+      } catch (e) {
+        reject(e);
+      }
+    });
+  }
+
+  function fetchClipBytes(clipKey) {
+    if (rawAudioCache[clipKey]) return Promise.resolve(rawAudioCache[clipKey]);
+    if (inflightRaw[clipKey]) return inflightRaw[clipKey];
+    if (typeof fetch !== 'function') return Promise.reject(new Error('fetch unavailable'));
+    inflightRaw[clipKey] = fetch(getClipUrl(clipKey), { cache: 'force-cache' })
+      .then(res => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.arrayBuffer();
+      })
+      .then(buf => {
+        rawAudioCache[clipKey] = buf;
+        delete inflightRaw[clipKey];
+        return buf;
+      })
+      .catch(err => {
+        delete inflightRaw[clipKey];
+        throw err;
+      });
+    return inflightRaw[clipKey];
+  }
+
+  function ensureClipDecoded(clipKey) {
+    if (decodedBufferCache[clipKey]) return Promise.resolve(decodedBufferCache[clipKey]);
+    if (inflightDecode[clipKey]) return inflightDecode[clipKey];
+    const audioCtx = ensureContext();
+    if (!audioCtx) return Promise.reject(new Error('AudioContext unavailable'));
+    inflightDecode[clipKey] = fetchClipBytes(clipKey)
+      .then(buf => decodeAudioCompat(audioCtx, buf))
+      .then(decoded => {
+        decodedBufferCache[clipKey] = decoded;
+        delete inflightDecode[clipKey];
+        return decoded;
+      })
+      .catch(err => {
+        delete inflightDecode[clipKey];
+        throw err;
+      });
+    return inflightDecode[clipKey];
+  }
+
+  function preloadClips(maxAllowed = 3) {
+    const maxN = Math.max(1, Math.min(10, Number(maxAllowed || 3)));
+    const keys = ['test'];
+    for (let i = 1; i <= maxN; i++) keys.push(`warn-${i}`);
+    keys.push(`auto-${Math.min(11, maxN + 1)}`);
+    keys.forEach(k => {
+      fetchClipBytes(k)
+        .then(() => {
+          if (ctx) return ensureClipDecoded(k);
+        })
+        .catch(() => {});
+    });
+  }
+
+  function stopVoiceBuffers() {
+    if (activeVoiceSource) {
+      try {
+        activeVoiceSource.onended = null;
+        activeVoiceSource.stop();
+        activeVoiceSource.disconnect();
+      } catch (e) {}
+      activeVoiceSource = null;
+    }
+    if (activeHtmlAudio) {
+      try {
+        activeHtmlAudio.onended = null;
+        activeHtmlAudio.pause();
+        activeHtmlAudio.currentTime = 0;
+      } catch (e) {}
+      activeHtmlAudio = null;
+    }
+  }
 
   function pickIndonesianVoice() {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return null;
@@ -82,6 +183,11 @@ window.AlarmSystem = (function () {
           }
         } catch (e) {}
       }
+      // Decode berkas suara yang sudah terunduh ke RAM AudioContext
+      preloadClips(4);
+      Object.keys(rawAudioCache).forEach(k => {
+        ensureClipDecoded(k).catch(() => {});
+      });
       return true;
     } catch (e) {
       return false;
@@ -121,6 +227,7 @@ window.AlarmSystem = (function () {
       voiceRepeatInterval = null;
     }
     clearSpeechPendingTimers();
+    stopVoiceBuffers();
     isSpeechInFlight = false;
     if (cancelSpeech && typeof window !== 'undefined' && 'speechSynthesis' in window) {
       try {
@@ -280,9 +387,123 @@ window.AlarmSystem = (function () {
     }
   }
 
+  function playAudioBufferClip(decoded, mySeq) {
+    const audioCtx = ensureContext();
+    if (!audioCtx || !decoded) return false;
+    try {
+      stopVoiceBuffers();
+      if (audioCtx.state === 'suspended') {
+        audioCtx.resume().catch(() => {});
+      }
+      const src = audioCtx.createBufferSource();
+      const vGain = audioCtx.createGain();
+      src.buffer = decoded;
+      vGain.gain.setValueAtTime(1.45, audioCtx.currentTime);
+      src.connect(vGain);
+      vGain.connect(audioCtx.destination);
+      activeVoiceSource = src;
+
+      let cleaned = false;
+      const done = () => {
+        if (cleaned) return;
+        cleaned = true;
+        clearSpeechPendingTimers();
+        if (activeVoiceSource === src) activeVoiceSource = null;
+        if (mySeq === speechSeq) isSpeechInFlight = false;
+        duckSiren(false);
+      };
+
+      src.onended = done;
+      speechRestoreTimeout = setTimeout(done, Math.max(4000, Math.ceil((decoded.duration || 5) * 1000) + 1200));
+      duckSiren(true);
+      if (currentAlertState) currentAlertState.hasSpoken = true;
+      src.start(0);
+      return true;
+    } catch (e) {
+      isSpeechInFlight = false;
+      duckSiren(false);
+      return false;
+    }
+  }
+
+  function playHtmlAudioClip(clipKey, fallbackText, mySeq) {
+    if (typeof Audio === 'undefined') {
+      return speakText(fallbackText);
+    }
+    try {
+      stopVoiceBuffers();
+      const audioEl = new Audio(getClipUrl(clipKey));
+      audioEl.volume = 1.0;
+      activeHtmlAudio = audioEl;
+      let cleaned = false;
+      const done = () => {
+        if (cleaned) return;
+        cleaned = true;
+        clearSpeechPendingTimers();
+        if (activeHtmlAudio === audioEl) activeHtmlAudio = null;
+        if (mySeq === speechSeq) isSpeechInFlight = false;
+        duckSiren(false);
+      };
+      audioEl.onended = done;
+      audioEl.onerror = () => {
+        done();
+        speakText(fallbackText);
+      };
+      speechRestoreTimeout = setTimeout(done, 8500);
+      duckSiren(true);
+      const p = audioEl.play();
+      if (p && typeof p.then === 'function') {
+        p.then(() => {
+          if (currentAlertState) currentAlertState.hasSpoken = true;
+        }).catch(() => {
+          done();
+          speakText(fallbackText);
+        });
+      }
+      return true;
+    } catch (e) {
+      return speakText(fallbackText);
+    }
+  }
+
   function speakViolationWarning(exitCount, maxAllowed = 3, isAutoSubmit = false) {
-    const text = buildViolationSpeechText(exitCount, maxAllowed, isAutoSubmit);
-    return speakText(text);
+    const count = Math.max(1, Number(exitCount || 1));
+    const text = buildViolationSpeechText(count, maxAllowed, isAutoSubmit);
+    const clipKey = isAutoSubmit
+      ? (count <= 11 ? `auto-${count}` : null)
+      : (count <= 10 ? `warn-${count}` : null);
+
+    if (!clipKey) {
+      return speakText(text);
+    }
+
+    clearSpeechPendingTimers();
+    speechSeq += 1;
+    const mySeq = speechSeq;
+    lastSpeakRequestedAt = Date.now();
+    isSpeechInFlight = true;
+
+    const cached = decodedBufferCache[clipKey];
+    if (cached) {
+      return playAudioBufferClip(cached, mySeq);
+    }
+
+    // Jika belum sempat didecode (mis. baru klik tombol pertama kali), decode lalu putar via AudioContext
+    ensureClipDecoded(clipKey)
+      .then(decoded => {
+        if (mySeq !== speechSeq) return;
+        if (document.hidden && currentAlertState) {
+          isSpeechInFlight = false;
+          duckSiren(false);
+          return;
+        }
+        playAudioBufferClip(decoded, mySeq);
+      })
+      .catch(() => {
+        if (mySeq !== speechSeq) return;
+        playHtmlAudioClip(clipKey, text, mySeq);
+      });
+    return true;
   }
 
   function stopSiren(opts) {
@@ -353,11 +574,11 @@ window.AlarmSystem = (function () {
     }
   }
 
-  function playSirenBurst(durationMs = 3500) {
+  function playSirenBurst(durationMs = 3500, opts) {
     stopSiren();
     startSiren();
     burstTimeout = setTimeout(() => {
-      stopSiren();
+      stopSiren(opts);
     }, durationMs);
   }
 
@@ -441,10 +662,27 @@ window.AlarmSystem = (function () {
 
   function testAlarm() {
     unlock();
-    playSirenBurst(2200);
+    playSirenBurst(1600, { keepSpeech: true });
     setTimeout(() => {
-      speakText('Tes alarm dan suara peringatan pelanggaran ujian aktif. Ini adalah contoh peringatan pelanggaran ke 1.');
-    }, 220);
+      const testText = 'Tes alarm dan suara peringatan pelanggaran ujian aktif. Ini adalah contoh peringatan pelanggaran ke satu.';
+      clearSpeechPendingTimers();
+      speechSeq += 1;
+      const mySeq = speechSeq;
+      lastSpeakRequestedAt = Date.now();
+      isSpeechInFlight = true;
+      const cached = decodedBufferCache['test'];
+      if (cached) {
+        playAudioBufferClip(cached, mySeq);
+      } else {
+        ensureClipDecoded('test')
+          .then(decoded => {
+            if (mySeq === speechSeq) playAudioBufferClip(decoded, mySeq);
+          })
+          .catch(() => {
+            if (mySeq === speechSeq) playHtmlAudioClip('test', testText, mySeq);
+          });
+      }
+    }, 550);
   }
 
   function isPlaying() {
@@ -462,6 +700,7 @@ window.AlarmSystem = (function () {
 
   return {
     unlock,
+    preloadClips,
     startSiren,
     stopSiren,
     playSirenBurst,

@@ -244,6 +244,9 @@ window.StudentExam = (function () {
     const maxEx = Number(examMeta.maxExits || 3);
     el.preMaxExits.textContent = String(maxEx);
     el.preMaxExits2.textContent = String(maxEx);
+    if (window.AlarmSystem && window.AlarmSystem.preloadClips) {
+      window.AlarmSystem.preloadClips(maxEx);
+    }
 
     el.btnStartExamConfirmed.disabled = true;
     el.preexamCamMsg.textContent = 'Klik "Aktifkan Kamera Pengawas" untuk mengizinkan akses kamera sebelum memulai ujian.';
@@ -742,6 +745,7 @@ window.StudentExam = (function () {
   el.btnClosePreexam.addEventListener('click', () => el.modalPreexam.classList.add('hidden'));
 
   el.btnEnableCam.addEventListener('click', async () => {
+    window.AlarmSystem.unlock();
     el.preexamCamMsg.textContent = 'Meminta izin akses kamera...';
     try {
       await window.CameraProctor.requestCamera(el.preexamVideo);
@@ -758,6 +762,7 @@ window.StudentExam = (function () {
   });
 
   el.btnUseSimCam.addEventListener('click', () => {
+    window.AlarmSystem.unlock();
     window.CameraProctor.enableSimulationMode();
     el.preexamCamPlaceholder.classList.remove('hidden');
     el.preexamCamPlaceholder.innerHTML = '<span>🖥️</span><p>Mode Simulasi Kamera Aktif</p>';
