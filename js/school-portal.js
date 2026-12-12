@@ -17,6 +17,9 @@ window.SchoolPortal = (function () {
   let studentClasses = [];
   let questionCounts = {};
   let examTokens = {};
+  let scheduleQuestionCounts = {};
+  let scheduleExamTokens = {};
+  let activeScheduleId = 0;
   let currentQuestions = [];
   let draftFormImages = [];
   let recapCache = [];
@@ -297,6 +300,8 @@ window.SchoolPortal = (function () {
     studentClasses = data.studentClasses || [];
     questionCounts = data.questionCounts || {};
     examTokens = data.examTokens || {};
+    scheduleQuestionCounts = data.scheduleQuestionCounts || {};
+    scheduleExamTokens = data.scheduleExamTokens || {};
 
     updatePortalLinksUI();
     renderTeachersTable();
@@ -493,8 +498,8 @@ window.SchoolPortal = (function () {
         ? '<span class="inv-badge paid">🟢 Aktif</span>'
         : '<span class="inv-badge rejected">🔴 Nonaktif</span>';
       const qBadge = s.questionCount > 0
-        ? `<span class="inv-badge paid">${s.questionCount} Soal</span>`
-        : `<span class="inv-badge waiting">0 Soal</span>`;
+        ? `<span class="inv-badge paid">✅ ${s.questionCount} Soal</span>`
+        : `<span class="inv-badge waiting">⏳ Belum dikirim guru (0 Soal)</span>`;
       const tokBadge = s.examToken
         ? `<br><small style="color:#7f1d1d;font-weight:700;">🔑 ${escapeHtml(s.examToken)}</small>`
         : '';
@@ -530,6 +535,8 @@ window.SchoolPortal = (function () {
     classesList = data.classesList || [];
     questionCounts = data.questionCounts || {};
     examTokens = data.examTokens || {};
+    scheduleQuestionCounts = data.scheduleQuestionCounts || {};
+    scheduleExamTokens = data.scheduleExamTokens || {};
 
     updatePortalLinksUI();
     refreshGradeDatalist();
@@ -538,9 +545,21 @@ window.SchoolPortal = (function () {
     updateGuruScheduleBanner();
   }
 
+  function resolveMatchingScheduleId(grade, subjectName) {
+    const gKey = normKey(grade);
+    const sKey = normKey(subjectName);
+    if (!gKey || !sKey) return 0;
+    const pool = guruNip
+      ? schedulesList.filter(s => !s.teacherNip || normKey(s.teacherNip) === normKey(guruNip))
+      : schedulesList;
+    const matched = pool.find(s => normKey(s.grade) === gKey && normKey(s.subjectName) === sKey);
+    return matched ? matched.id : 0;
+  }
+
   function renderGuruAssignedPills() {
     el.pgAssignedPills.innerHTML = '';
-    const seen = new Set();
+    const seenKeys = new Set();
+    const seenScheds = new Set();
     const pairs = [];
 
     // Filter jadwal/mapel berdasarkan NIP bila mode ?guru=SUB-X
@@ -549,20 +568,25 @@ window.SchoolPortal = (function () {
       : teachersList;
 
     schedulesList.forEach(s => {
-      if (guruNip && normKey(s.teacherNip) !== normKey(guruNip)) return;
-      const k = `${normKey(s.grade)}||${normKey(s.subjectName)}`;
-      if (!seen.has(k)) {
-        seen.add(k);
-        pairs.push({ grade: s.grade, subjectName: s.subjectName, extra: `${s.examDate} ${s.startTime}` });
-      }
+      if (guruNip && s.teacherNip && normKey(s.teacherNip) !== normKey(guruNip)) return;
+      if (seenScheds.has(s.id)) return;
+      seenScheds.add(s.id);
+      seenKeys.add(`${normKey(s.grade)}||${normKey(s.subjectName)}`);
+      pairs.push({
+        scheduleId: s.id,
+        grade: s.grade,
+        subjectName: s.subjectName,
+        examTitle: s.examTitle || '',
+        extra: `${s.examDate} ${s.startTime}`
+      });
     });
 
     matchingTeachers.forEach(t => {
       (t.classes || []).forEach(cls => {
         const k = `${normKey(cls)}||${normKey(t.subjectName)}`;
-        if (!seen.has(k)) {
-          seen.add(k);
-          pairs.push({ grade: cls, subjectName: t.subjectName, extra: t.teacherName });
+        if (!seenKeys.has(k)) {
+          seenKeys.add(k);
+          pairs.push({ scheduleId: 0, grade: cls, subjectName: t.subjectName, examTitle: '', extra: t.teacherName });
         }
       });
     });
@@ -572,16 +596,29 @@ window.SchoolPortal = (function () {
       return;
     }
 
+    const curG = normKey(el.pgGradeInput.value);
+    const curS = normKey(getSubjectFromControls(el.pgSubjectSelect, el.pgSubjectCustom).subjectName);
+
     pairs.forEach(p => {
       const k = `${normKey(p.grade)}||${normKey(p.subjectName)}`;
-      const cnt = questionCounts[k] || 0;
-      const tok = examTokens[k] || '';
+      const cnt = p.scheduleId > 0
+        ? (scheduleQuestionCounts[String(p.scheduleId)] || 0)
+        : (questionCounts[k] || 0);
+      const tok = p.scheduleId > 0
+        ? (scheduleExamTokens[String(p.scheduleId)] || '')
+        : (examTokens[k] || '');
+      const isSelected = p.scheduleId > 0
+        ? (activeScheduleId === p.scheduleId)
+        : (activeScheduleId === 0 && curG === normKey(p.grade) && curS === normKey(p.subjectName));
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = 'btn btn-outline btn-xs';
+      btn.className = isSelected ? 'btn btn-primary btn-xs' : 'btn btn-outline btn-xs';
+      btn.dataset.pickSchedId = String(p.scheduleId || 0);
       btn.dataset.pickPairGrade = p.grade;
       btn.dataset.pickPairSubj = p.subjectName;
-      btn.textContent = `${p.subjectName} — ${p.grade} (${cnt} soal${tok ? ' • 🔑 ' + tok : ''})`;
+      const titlePrefix = p.examTitle ? `${p.examTitle} • ` : '';
+      const timeSuffix = p.scheduleId > 0 ? ` (${p.extra})` : '';
+      btn.textContent = `${titlePrefix}${p.subjectName} — ${p.grade}${timeSuffix} • ${cnt} soal${tok ? ' • 🔑 ' + tok : ''}`;
       el.pgAssignedPills.appendChild(btn);
     });
   }
@@ -603,7 +640,10 @@ window.SchoolPortal = (function () {
     const grade = el.pgGradeInput.value.trim();
     const { subjectName } = getSubjectFromControls(el.pgSubjectSelect, el.pgSubjectCustom);
     const k = `${normKey(grade)}||${normKey(subjectName)}`;
-    updateTokenBadgeUI(examTokens[k] || '');
+    const tok = activeScheduleId > 0
+      ? (scheduleExamTokens[String(activeScheduleId)] || '')
+      : (examTokens[k] || '');
+    updateTokenBadgeUI(tok);
   }
 
   function generateRandomToken() {
@@ -634,12 +674,17 @@ window.SchoolPortal = (function () {
           schoolCode,
           guruName,
           nip: guruNip,
+          scheduleId: activeScheduleId || 0,
           grade,
           subjectName,
           examToken: clean
         })
       });
-      examTokens[res.key] = res.examToken || '';
+      if (res.scheduleId > 0) {
+        scheduleExamTokens[String(res.scheduleId)] = res.examToken || '';
+      } else {
+        examTokens[res.key] = res.examToken || '';
+      }
       updateTokenBadgeUI(res.examToken || '');
       renderGuruAssignedPills();
       if (!isGuruOnlyMode) renderSchedulesTable();
@@ -658,6 +703,16 @@ window.SchoolPortal = (function () {
   function updateGuruScheduleBanner() {
     const grade = el.pgGradeInput.value.trim();
     const { subjectName } = getSubjectFromControls(el.pgSubjectSelect, el.pgSubjectCustom);
+    if (activeScheduleId > 0) {
+      const exactSched = schedulesList.find(s => s.id === activeScheduleId);
+      if (exactSched) {
+        const desc = `${exactSched.examTitle ? '[' + exactSched.examTitle + '] ' : ''}${exactSched.subjectName} (${exactSched.grade}) — ${formatDateIndo(exactSched.examDate)} pukul ${exactSched.startTime}–${exactSched.endTime} (${exactSched.teacherName})`;
+        el.pgScheduleInfoBanner.classList.remove('warning');
+        el.pgScheduleInfoBanner.classList.add('info');
+        el.pgScheduleInfoText.textContent = `📅 Jadwal Terpilih: ${desc}`;
+        return;
+      }
+    }
     const guruLvl = extractGradeLevel(grade);
     const matching = schedulesList.filter(s => {
       if (normKey(s.subjectName) !== normKey(subjectName)) return false;
@@ -684,15 +739,20 @@ window.SchoolPortal = (function () {
     const grade = el.pgGradeInput.value.trim();
     const { subjectName } = getSubjectFromControls(el.pgSubjectSelect, el.pgSubjectCustom);
     updateGuruScheduleBanner();
+    renderGuruAssignedPills();
     if (!grade || !subjectName) return;
 
     el.tQuestionsList.innerHTML = '<p class="muted">Memuat soal tersimpan...</p>';
     try {
-      const url = `/api/portal/guru-questions?schoolCode=${encodeURIComponent(schoolCode)}&guruName=${encodeURIComponent(guruName)}&nip=${encodeURIComponent(guruNip)}&grade=${encodeURIComponent(grade)}&subjectName=${encodeURIComponent(subjectName)}`;
+      const url = `/api/portal/guru-questions?schoolCode=${encodeURIComponent(schoolCode)}&guruName=${encodeURIComponent(guruName)}&nip=${encodeURIComponent(guruNip)}&scheduleId=${encodeURIComponent(activeScheduleId || 0)}&grade=${encodeURIComponent(grade)}&subjectName=${encodeURIComponent(subjectName)}`;
       const data = await apiJson(url);
       currentQuestions = data.questions || [];
       const k = `${normKey(grade)}||${normKey(subjectName)}`;
-      examTokens[k] = data.examToken || '';
+      if (activeScheduleId > 0) {
+        scheduleExamTokens[String(activeScheduleId)] = data.examToken || '';
+      } else {
+        examTokens[k] = data.examToken || '';
+      }
       updateTokenBadgeUI(data.examToken || '');
       if (el.pgTokenStatusMsg) el.pgTokenStatusMsg.textContent = '';
       hasUnsavedChanges = false;
@@ -854,6 +914,7 @@ window.SchoolPortal = (function () {
         schoolCode,
         guruName,
         nip: guruNip,
+        scheduleId: activeScheduleId || 0,
         grade,
         subjectName,
         append: false,
@@ -893,6 +954,7 @@ window.SchoolPortal = (function () {
               schoolCode,
               guruName,
               nip: guruNip,
+              scheduleId: activeScheduleId || 0,
               grade,
               subjectName,
               append: i > 0,
@@ -1200,6 +1262,7 @@ window.SchoolPortal = (function () {
     schoolName = sub.customerName || '';
     guruName = '';
     guruNip = '';
+    activeScheduleId = 0;
 
     document.querySelectorAll('.view-section').forEach(v => v.classList.remove('active'));
     el.viewSchoolSystem.classList.add('active');
@@ -1212,6 +1275,37 @@ window.SchoolPortal = (function () {
     populateAllSubjectSelects();
     el.opSDate.value = todayStrLocal();
     await loadOperatorData();
+    startOperatorAutoSync();
+  }
+
+  let operatorPollInterval = null;
+  let operatorSyncFetching = false;
+
+  async function refreshOperatorSchedulesSilent() {
+    if (isGuruOnlyMode || operatorSyncFetching) return;
+    if (!el.viewSchoolSystem.classList.contains('active') || el.paneOperator.classList.contains('hidden')) return;
+    operatorSyncFetching = true;
+    try {
+      const data = await apiJson('/api/portal/operator-data');
+      schedulesList = data.schedules || [];
+      questionCounts = data.questionCounts || {};
+      examTokens = data.examTokens || {};
+      scheduleQuestionCounts = data.scheduleQuestionCounts || {};
+      scheduleExamTokens = data.scheduleExamTokens || {};
+      renderSchedulesTable();
+    } catch (e) {}
+    finally {
+      operatorSyncFetching = false;
+    }
+  }
+
+  function startOperatorAutoSync() {
+    if (operatorPollInterval) clearInterval(operatorPollInterval);
+    operatorPollInterval = setInterval(() => {
+      if (!document.hidden && !isGuruOnlyMode && el.viewSchoolSystem.classList.contains('active') && !el.paneOperator.classList.contains('hidden')) {
+        refreshOperatorSchedulesSilent();
+      }
+    }, 6000);
   }
 
   function guruSessionStorageKey() {
@@ -1238,8 +1332,11 @@ window.SchoolPortal = (function () {
 
     const firstPill = el.pgAssignedPills.querySelector('button[data-pick-pair-grade]');
     if (firstPill) {
+      activeScheduleId = Number(firstPill.dataset.pickSchedId || 0);
       el.pgGradeInput.value = firstPill.dataset.pickPairGrade;
       setSubjectControls(el.pgSubjectSelect, el.pgSubjectCustom, firstPill.dataset.pickPairSubj);
+    } else {
+      activeScheduleId = 0;
     }
     switchTab('guru');
   }
@@ -1599,6 +1696,7 @@ window.SchoolPortal = (function () {
   el.btnGuruLogout.addEventListener('click', () => {
     guruName = '';
     guruNip = '';
+    activeScheduleId = 0;
     try { sessionStorage.removeItem(guruSessionStorageKey()); } catch (e) {}
     el.sysTabsBar.classList.add('hidden');
     el.guruWorkspace.classList.add('hidden');
@@ -1611,20 +1709,28 @@ window.SchoolPortal = (function () {
   });
 
   // Portal Guru: Pilih Kelas / Mapel
+  function handleManualGuruSelectionChange() {
+    const grade = el.pgGradeInput.value.trim();
+    const { subjectName } = getSubjectFromControls(el.pgSubjectSelect, el.pgSubjectCustom);
+    activeScheduleId = resolveMatchingScheduleId(grade, subjectName);
+    loadGuruQuestionsForSelection();
+  }
+
   el.pgAssignedPills.addEventListener('click', e => {
     const btn = e.target.closest('button[data-pick-pair-grade]');
     if (!btn) return;
+    activeScheduleId = Number(btn.dataset.pickSchedId || 0);
     el.pgGradeInput.value = btn.dataset.pickPairGrade;
     setSubjectControls(el.pgSubjectSelect, el.pgSubjectCustom, btn.dataset.pickPairSubj);
     loadGuruQuestionsForSelection();
   });
 
-  el.pgGradeInput.addEventListener('change', loadGuruQuestionsForSelection);
+  el.pgGradeInput.addEventListener('change', handleManualGuruSelectionChange);
   el.pgSubjectSelect.addEventListener('change', () => {
     el.pgSubjectCustom.classList.toggle('hidden', el.pgSubjectSelect.value !== '__custom__');
-    loadGuruQuestionsForSelection();
+    handleManualGuruSelectionChange();
   });
-  el.pgSubjectCustom.addEventListener('change', loadGuruQuestionsForSelection);
+  el.pgSubjectCustom.addEventListener('change', handleManualGuruSelectionChange);
 
   // Portal Guru: Soal Form + File + Gambar
   el.tQImageInput.addEventListener('change', async () => {
@@ -1851,10 +1957,16 @@ window.SchoolPortal = (function () {
     if (el.paneRecap && !el.paneRecap.classList.contains('hidden')) {
       loadRecapData({ silent: true });
     }
+    if (!isGuruOnlyMode && el.viewSchoolSystem.classList.contains('active') && !el.paneOperator.classList.contains('hidden')) {
+      refreshOperatorSchedulesSilent();
+    }
   });
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden && el.paneRecap && !el.paneRecap.classList.contains('hidden')) {
       loadRecapData({ silent: true });
+    }
+    if (!document.hidden && !isGuruOnlyMode && el.viewSchoolSystem.classList.contains('active') && !el.paneOperator.classList.contains('hidden')) {
+      refreshOperatorSchedulesSilent();
     }
   });
   el.btnExportCsv.addEventListener('click', exportRecapCsv);
