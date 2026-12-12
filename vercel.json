@@ -29,6 +29,10 @@
     {
       "source": "/api/exam/:action",
       "destination": "/api/app?route=exam/:action"
+    },
+    {
+      "source": "/api/portal/:action",
+      "destination": "/api/app?route=portal/:action"
     }
   ]
 }

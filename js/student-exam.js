@@ -17,6 +17,9 @@ window.StudentExam = (function () {
   let timerInterval = null;
   let inlineAlertTimeout = null;
   let lastFailedPayload = null;
+  let portalSubmitEndpoint = '/api/exam/submit';
+  let onPortalBackCallback = null;
+  let onPortalSubmittedCallback = null;
 
   const el = {
     headerAppTitle: document.getElementById('header-app-title'),
@@ -114,7 +117,9 @@ window.StudentExam = (function () {
     resServerSyncBox: document.getElementById('res-server-sync-box'),
     resServerSyncText: document.getElementById('res-server-sync-text'),
     btnRetrySyncResult: document.getElementById('btn-retry-sync-result'),
-    resultLogsList: document.getElementById('result-logs-list')
+    resultLogsList: document.getElementById('result-logs-list'),
+    resBackPortalWrap: document.getElementById('res-back-portal-wrap'),
+    btnSpBackDashboard: document.getElementById('btn-sp-back-dashboard')
   };
 
   function escapeHtml(str) {
@@ -471,10 +476,13 @@ window.StudentExam = (function () {
   }
 
   async function postSubmission(payload) {
-    const res = await fetch('/api/exam/submit', {
+    const endpoint = payload._endpoint || portalSubmitEndpoint || '/api/exam/submit';
+    const cleanPayload = Object.assign({}, payload);
+    delete cleanPayload._endpoint;
+    const res = await fetch(endpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
+      body: JSON.stringify(cleanPayload)
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || 'Gagal mengirim jawaban ke server.');
@@ -497,7 +505,10 @@ window.StudentExam = (function () {
     window.AntiCheatGuard.exitFullscreenSafe();
 
     const payload = {
+      _endpoint: activeExam.submitEndpoint || '/api/exam/submit',
       examCode: currentExamCode,
+      schoolCode: activeExam.schoolCode || undefined,
+      scheduleId: activeExam.scheduleId || undefined,
       studentName: currentStudent.name,
       nisn: currentStudent.nisn,
       grade: activeExam.grade,
@@ -538,6 +549,7 @@ window.StudentExam = (function () {
       const report = await postSubmission(payload);
       lastFailedPayload = null;
       localStorage.removeItem(PENDING_SUBMIT_KEY);
+      if (typeof onPortalSubmittedCallback === 'function') onPortalSubmittedCallback(report);
       showResultView(report, true);
     } catch (err) {
       lastFailedPayload = payload;
@@ -587,6 +599,10 @@ window.StudentExam = (function () {
       div.textContent = `[${l.time}] ${l.message}`;
       el.resultLogsList.appendChild(div);
     });
+
+    if (el.resBackPortalWrap) {
+      el.resBackPortalWrap.classList.toggle('hidden', typeof onPortalBackCallback !== 'function');
+    }
   }
 
   // ==================== EVENT LISTENERS ====================
@@ -746,11 +762,94 @@ window.StudentExam = (function () {
       const report = await postSubmission(payload);
       localStorage.removeItem(PENDING_SUBMIT_KEY);
       lastFailedPayload = null;
+      if (typeof onPortalSubmittedCallback === 'function') onPortalSubmittedCallback(report);
       showResultView(report, true);
     } catch (err) {
       alert(err.message);
     }
   });
 
-  return { init };
+  if (el.btnSpBackDashboard) {
+    el.btnSpBackDashboard.addEventListener('click', () => {
+      if (typeof onPortalBackCallback === 'function') {
+        onPortalBackCallback();
+      }
+    });
+  }
+
+  function startScheduledExam(opts) {
+    currentExamCode = 'PORTAL_' + opts.schedule.id;
+    currentStudent = opts.student;
+    portalSubmitEndpoint = '/api/portal/student-exam-submit';
+    onPortalBackCallback = opts.onBack || null;
+    onPortalSubmittedCallback = opts.onSubmitted || null;
+
+    const sched = opts.schedule;
+    const questions = opts.questions || [];
+    let savedLocal = null;
+    try {
+      savedLocal = JSON.parse(localStorage.getItem(getActiveStorageKey(currentStudent.nisn)) || 'null');
+    } catch (e) {}
+
+    if (savedLocal && Array.isArray(savedLocal.questions) && savedLocal.questions.length === questions.length) {
+      activeExam = savedLocal;
+      activeExam.maxExits = Number(sched.maxExits || 3);
+      activeExam.submitEndpoint = '/api/portal/student-exam-submit';
+      activeExam.schoolCode = opts.schoolCode;
+      activeExam.scheduleId = sched.id;
+    } else {
+      activeExam = {
+        submitEndpoint: '/api/portal/student-exam-submit',
+        schoolCode: opts.schoolCode,
+        scheduleId: sched.id,
+        subjectName: sched.subjectName,
+        teacherName: sched.teacherName,
+        grade: sched.grade,
+        maxExits: Number(sched.maxExits || 3),
+        questions,
+        remainingSeconds: Number(sched.durationMinutes || 60) * 60,
+        currentIndex: 0,
+        answers: Array(questions.length).fill(null),
+        flagged: Array(questions.length).fill(false),
+        exitCount: 0,
+        cameraViolations: 0,
+        logs: [
+          {
+            time: formatClock(new Date()),
+            level: 'ok',
+            message: `Ujian ${sched.subjectName} (${sched.grade}) dimulai.`
+          }
+        ],
+        snapshots: []
+      };
+      saveActiveExamLocal();
+    }
+    openPreExamModal({
+      grade: sched.grade,
+      subjectName: sched.subjectName,
+      durationMinutes: sched.durationMinutes,
+      maxExits: sched.maxExits
+    }, questions);
+  }
+
+  function showSubmittedReport(report, onBack) {
+    onPortalBackCallback = onBack || null;
+    showResultView(report, true);
+  }
+
+  function hasLocalActiveExam(scheduleId, nisn) {
+    try {
+      const raw = localStorage.getItem(`${ACTIVE_STORAGE_PREFIX}PORTAL_${scheduleId}__${String(nisn || '').toLowerCase()}`);
+      return Boolean(raw);
+    } catch (e) {
+      return false;
+    }
+  }
+
+  return {
+    init,
+    startScheduledExam,
+    showSubmittedReport,
+    hasLocalActiveExam
+  };
 })();

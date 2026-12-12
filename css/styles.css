@@ -2004,3 +2004,14 @@ body.exam-lock-mode {
   background: #f8fafc;
   align-self: flex-start;
 }
+
+
+.op-classes-checks {
+  display: flex;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  background: #fff;
+}

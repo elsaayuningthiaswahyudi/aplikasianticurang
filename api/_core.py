@@ -16,6 +16,12 @@ from api._school import (
     init_school_tables_pg,
     init_school_tables_sqlite,
 )
+from api._school_portal import (
+    handle_portal_get,
+    handle_portal_post,
+    init_portal_tables_pg,
+    init_portal_tables_sqlite,
+)
 from api._teacher import (
     handle_exam_get,
     handle_exam_post,
@@ -167,6 +173,7 @@ def init_sqlite_db():
     cur.execute("DELETE FROM settings WHERE key = 'owner_password'")
     init_school_tables_sqlite(conn)
     init_teacher_tables_sqlite(conn)
+    init_portal_tables_sqlite(conn)
     for k, v in DEFAULT_SETTINGS.items():
         cur.execute("INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)", (k, v))
     conn.commit()
@@ -216,6 +223,7 @@ def init_pg_db():
             )
             init_school_tables_pg(cur)
             init_teacher_tables_pg(cur)
+            init_portal_tables_pg(cur)
             for k, v in DEFAULT_SETTINGS.items():
                 cur.execute(
                     "INSERT INTO settings (key, value) VALUES (%s, %s) ON CONFLICT (key) DO NOTHING",
@@ -576,6 +584,16 @@ def handle_api_get(route: str, qs: dict, headers):
         }
         return handle_exam_get(route, qs, deps)
 
+    if route.startswith("portal/"):
+        deps = {
+            "get_storage_mode": get_storage_mode,
+            "get_active_subscription": _get_active_subscription,
+            "get_pg_conn": get_pg_conn,
+            "get_sqlite_db": get_sqlite_db,
+            "ephemeral_error": _ephemeral_error,
+        }
+        return handle_portal_get(route, qs, headers, deps)
+
     return 404, {"error": "Endpoint tidak ditemukan"}, None
 
 
@@ -803,5 +821,15 @@ def handle_api_post(route: str, headers, body: dict):
             "ephemeral_error": _ephemeral_error,
         }
         return handle_exam_post(route, body, deps)
+
+    if route.startswith("portal/"):
+        deps = {
+            "get_storage_mode": get_storage_mode,
+            "get_active_subscription": _get_active_subscription,
+            "get_pg_conn": get_pg_conn,
+            "get_sqlite_db": get_sqlite_db,
+            "ephemeral_error": _ephemeral_error,
+        }
+        return handle_portal_post(route, headers, body, deps)
 
     return 404, {"error": "Endpoint tidak ditemukan"}, None

@@ -1,0 +1,333 @@
+/**
+ * Modul Portal Siswa (?siswa=SUB-X) — Aplikasi Ujian Sekolah Anti-Curang.
+ * Menampilkan:
+ * - Login Siswa (Nama Lengkap, NISN/No. Absen, dan Pilihan Kelas)
+ * - Daftar mata pelajaran yang harus dikerjakan hari ini sesuai jadwal Operator Sekolah
+ * - Penguncian 1 ujian aktif dalam satu waktu & peluncuran mode anti-curang via StudentExam
+ */
+window.StudentPortal = (function () {
+  let schoolCode = '';
+  let schoolName = '';
+  let currentStudent = null;
+  let todayExams = [];
+  let otherExams = [];
+
+  const el = {
+    headerAppTitle: document.getElementById('header-app-title'),
+    headerAppSubtitle: document.getElementById('header-app-subtitle'),
+    studentPill: document.getElementById('student-pill'),
+    studentPillText: document.getElementById('student-pill-text'),
+
+    viewStudentPortal: document.getElementById('view-student-portal'),
+    spLoginWrap: document.getElementById('sp-login-wrap'),
+    spSchoolBadge: document.getElementById('sp-school-badge'),
+    spSchoolTitle: document.getElementById('sp-school-title'),
+    spPortalErrorBox: document.getElementById('sp-portal-error-box'),
+    spPortalErrorText: document.getElementById('sp-portal-error-text'),
+    spLoginForm: document.getElementById('sp-login-form'),
+    spInputName: document.getElementById('sp-input-name'),
+    spInputNisn: document.getElementById('sp-input-nisn'),
+    spSelectGrade: document.getElementById('sp-select-grade'),
+    btnSpLogin: document.getElementById('btn-sp-login'),
+
+    spDashboard: document.getElementById('sp-dashboard'),
+    spDashBadge: document.getElementById('sp-dash-badge'),
+    spDashWelcome: document.getElementById('sp-dash-welcome'),
+    spDashDateInfo: document.getElementById('sp-dash-date-info'),
+    btnSpRefreshDash: document.getElementById('btn-sp-refresh-dash'),
+    btnSpLogout: document.getElementById('btn-sp-logout'),
+    spActiveLockBanner: document.getElementById('sp-active-lock-banner'),
+    spBannerActiveSubj: document.getElementById('sp-banner-active-subj'),
+    btnSpResumeActive: document.getElementById('btn-sp-resume-active'),
+    spTodayExamsGrid: document.getElementById('sp-today-exams-grid'),
+    spOtherSection: document.getElementById('sp-other-section'),
+    spOtherExamsGrid: document.getElementById('sp-other-exams-grid')
+  };
+
+  function escapeHtml(str) {
+    return String(str == null ? '' : str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function clientDateStr() {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }
+
+  function clientTimeStr() {
+    const d = new Date();
+    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  }
+
+  function formatDateIndo(dateStr) {
+    if (!dateStr || dateStr.length !== 10) return dateStr || '-';
+    try {
+      const [y, m, d] = dateStr.split('-').map(Number);
+      const dt = new Date(Date.UTC(y, m - 1, d));
+      return dt.toLocaleDateString('id-ID', {
+        weekday: 'long',
+        day: 'numeric',
+        month: 'long',
+        year: 'numeric',
+        timeZone: 'UTC'
+      });
+    } catch (e) {
+      return dateStr;
+    }
+  }
+
+  function studentStorageKey() {
+    return `sas_sp_student_${schoolCode}`;
+  }
+
+  function showPortalView() {
+    document.querySelectorAll('.view-section').forEach(v => v.classList.remove('active'));
+    el.viewStudentPortal.classList.add('active');
+    document.getElementById('global-header').classList.remove('hidden');
+    document.body.classList.remove('exam-lock-mode');
+  }
+
+  function findActiveScheduleId() {
+    if (!currentStudent) return null;
+    for (const ex of todayExams) {
+      if (!ex.completed && window.StudentExam.hasLocalActiveExam(ex.id, currentStudent.nisn)) {
+        return ex.id;
+      }
+    }
+    return null;
+  }
+
+  function renderExamCard(ex, isToday, activeSchedId) {
+    const isCompleted = Boolean(ex.completed);
+    const isCurrentActive = activeSchedId === ex.id;
+    const isLockedByOther = Boolean(activeSchedId && !isCurrentActive && !isCompleted);
+
+    let statusClass = 'status-available';
+    let badgeClass = 'badge-available';
+    let badgeText = `Tersedia • ${ex.startTime}–${ex.endTime}`;
+    let actionHtml = `<button type="button" class="btn btn-primary btn-block" data-sp-action="start" data-sched-id="${ex.id}">Kerjakan Ujian (Anti-Curang) →</button>`;
+
+    if (isCompleted) {
+      statusClass = 'status-done';
+      badgeClass = 'badge-done';
+      badgeText = `Selesai • Nilai ${ex.completed.score}`;
+      actionHtml = `<button type="button" class="btn btn-outline btn-block" data-sp-action="view-result" data-sched-id="${ex.id}">✅ Lihat Hasil &amp; Log</button>`;
+    } else if (isCurrentActive) {
+      statusClass = 'status-active';
+      badgeClass = 'badge-active';
+      badgeText = 'Sedang Dikerjakan';
+      actionHtml = `<button type="button" class="btn btn-warning btn-block" data-sp-action="start" data-sched-id="${ex.id}">▶ Lanjutkan Ujian Aktif</button>`;
+    } else if (!isToday || ex.windowStatus !== 'open') {
+      statusClass = 'status-locked';
+      badgeClass = 'badge-locked';
+      badgeText = '🔒 Terkunci';
+      actionHtml = `<button type="button" class="btn btn-secondary btn-block" disabled>🔒 ${escapeHtml(ex.windowReason || 'Belum Jadwalnya')}</button>`;
+    } else if (Number(ex.questionCount || 0) === 0) {
+      statusClass = 'status-locked';
+      badgeClass = 'badge-locked';
+      badgeText = '⏳ Soal Belum Diisi Guru';
+      actionHtml = `<button type="button" class="btn btn-secondary btn-block" disabled>⏳ Guru belum memasukkan soal</button>`;
+    } else if (isLockedByOther) {
+      statusClass = 'status-locked';
+      badgeClass = 'badge-locked';
+      badgeText = '🔒 Terkunci';
+      actionHtml = `<button type="button" class="btn btn-secondary btn-block" disabled>🔒 Selesaikan ujian aktif terlebih dahulu</button>`;
+    }
+
+    const subjMeta = (window.SAS_SUBJECTS || []).find(s => s.name.toLowerCase() === ex.subjectName.toLowerCase());
+    const color = subjMeta ? subjMeta.color : '#2563eb';
+    const icon = subjMeta ? subjMeta.icon : '📘';
+
+    const card = document.createElement('div');
+    card.className = `subject-card ${statusClass}`;
+    card.innerHTML = `
+      <div>
+        <div class="subject-card-top">
+          <div class="subject-icon" style="background:${escapeHtml(color)}">${escapeHtml(icon)}</div>
+          <span class="status-badge ${badgeClass}">${escapeHtml(badgeText)}</span>
+        </div>
+        <div class="subject-info" style="margin-top:12px;">
+          <h4>${escapeHtml(ex.subjectName)}</h4>
+          <p class="muted">Guru: <strong>${escapeHtml(ex.teacherName)}</strong>${ex.teacherNip ? ' (' + escapeHtml(ex.teacherNip) + ')' : ''}</p>
+          <p class="subject-meta-line">${escapeHtml(ex.grade)} • ${escapeHtml(formatDateIndo(ex.examDate))} • Pukul ${escapeHtml(ex.startTime)}–${escapeHtml(ex.endTime)} • ${ex.questionCount} Soal • ${ex.durationMinutes} Menit</p>
+        </div>
+      </div>
+      <div>${actionHtml}</div>
+    `;
+    return card;
+  }
+
+  async function loadAndRenderDashboard() {
+    if (!currentStudent) return;
+    showPortalView();
+    el.spLoginWrap.classList.add('hidden');
+    el.spDashboard.classList.remove('hidden');
+    el.studentPill.classList.remove('hidden');
+    el.studentPillText.textContent = `${currentStudent.name} (${currentStudent.nisn}) • ${currentStudent.grade}`;
+
+    el.spTodayExamsGrid.innerHTML = '<p class="muted">Memuat jadwal pelajaran hari ini...</p>';
+    try {
+      const url = `/api/portal/student-exams?schoolCode=${encodeURIComponent(schoolCode)}&grade=${encodeURIComponent(currentStudent.grade)}&nisn=${encodeURIComponent(currentStudent.nisn)}&clientDate=${encodeURIComponent(clientDateStr())}&clientTime=${encodeURIComponent(clientTimeStr())}`;
+      const res = await fetch(url);
+      const data = await res.json();
+      if (!res.ok) {
+        el.spTodayExamsGrid.innerHTML = `<p class="error-text">${escapeHtml(data.error || 'Gagal memuat jadwal.')}</p>`;
+        return;
+      }
+
+      todayExams = data.todayExams || [];
+      otherExams = data.otherExams || [];
+
+      el.spDashBadge.textContent = `${schoolName} • ${currentStudent.grade}`;
+      el.spDashWelcome.textContent = `Halo, ${currentStudent.name}!`;
+      el.spDashDateInfo.textContent = `Jadwal Ujian Hari Ini (${formatDateIndo(data.todayDate || clientDateStr())})`;
+
+      const activeSchedId = findActiveScheduleId();
+      if (activeSchedId) {
+        const activeObj = todayExams.find(x => x.id === activeSchedId);
+        el.spActiveLockBanner.classList.remove('hidden');
+        el.spBannerActiveSubj.textContent = activeObj ? activeObj.subjectName : '';
+      } else {
+        el.spActiveLockBanner.classList.add('hidden');
+      }
+
+      el.spTodayExamsGrid.innerHTML = '';
+      if (todayExams.length === 0) {
+        el.spTodayExamsGrid.innerHTML = `
+          <div class="card" style="grid-column:1 / -1;text-align:center;">
+            <p class="muted">Belum ada jadwal ujian untuk <strong>${escapeHtml(currentStudent.grade)}</strong> pada hari ini (${escapeHtml(formatDateIndo(data.todayDate || clientDateStr()))}).</p>
+          </div>
+        `;
+      } else {
+        todayExams.forEach(ex => el.spTodayExamsGrid.appendChild(renderExamCard(ex, true, activeSchedId)));
+      }
+
+      el.spOtherExamsGrid.innerHTML = '';
+      if (otherExams.length > 0) {
+        el.spOtherSection.classList.remove('hidden');
+        otherExams.forEach(ex => el.spOtherExamsGrid.appendChild(renderExamCard(ex, false, activeSchedId)));
+      } else {
+        el.spOtherSection.classList.add('hidden');
+      }
+    } catch (err) {
+      el.spTodayExamsGrid.innerHTML = '<p class="error-text">Gagal menghubungi server sekolah.</p>';
+    }
+  }
+
+  async function startExamSchedule(scheduleId) {
+    if (!currentStudent) return;
+    try {
+      const url = `/api/portal/student-exam-start?schoolCode=${encodeURIComponent(schoolCode)}&scheduleId=${encodeURIComponent(scheduleId)}&nisn=${encodeURIComponent(currentStudent.nisn)}&clientDate=${encodeURIComponent(clientDateStr())}&clientTime=${encodeURIComponent(clientTimeStr())}`;
+      const res = await fetch(url);
+      const data = await res.json();
+      if (!res.ok) {
+        alert(data.error || 'Tidak dapat memulai ujian.');
+        await loadAndRenderDashboard();
+        return;
+      }
+      window.StudentExam.startScheduledExam({
+        schoolCode,
+        student: currentStudent,
+        schedule: data.schedule,
+        questions: data.questions,
+        onSubmitted: () => {},
+        onBack: () => {
+          loadAndRenderDashboard();
+        }
+      });
+    } catch (err) {
+      alert('Gagal mengambil soal ujian dari server.');
+    }
+  }
+
+  async function init(code) {
+    schoolCode = String(code || '').trim().toUpperCase();
+    showPortalView();
+    el.spLoginWrap.classList.remove('hidden');
+    el.spDashboard.classList.add('hidden');
+
+    try {
+      const res = await fetch(`/api/portal/student-info?schoolCode=${encodeURIComponent(schoolCode)}`);
+      const data = await res.json();
+      if (!res.ok) {
+        el.spSchoolTitle.textContent = 'Portal Siswa Tidak Ditemukan';
+        el.spPortalErrorBox.classList.remove('hidden');
+        el.spPortalErrorText.textContent = data.error || 'Link Portal Siswa tidak valid.';
+        el.btnSpLogin.disabled = true;
+        return;
+      }
+      schoolCode = data.schoolCode;
+      schoolName = data.schoolName;
+      el.headerAppTitle.textContent = `Portal Ujian Siswa — ${schoolName}`;
+      el.headerAppSubtitle.textContent = 'Ujian Sekolah Anti-Curang • Login Sesuai Nama & Kelas';
+      el.spSchoolBadge.textContent = `🏫 ${schoolName.toUpperCase()}`;
+      el.spSchoolTitle.textContent = `Portal Ujian Siswa — ${schoolName}`;
+
+      const classes = data.classes || ['Kelas 7', 'Kelas 8', 'Kelas 9'];
+      el.spSelectGrade.innerHTML = classes.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
+
+      try {
+        const saved = JSON.parse(localStorage.getItem(studentStorageKey()) || 'null');
+        if (saved && saved.name && saved.nisn && saved.grade) {
+          currentStudent = saved;
+          await loadAndRenderDashboard();
+        }
+      } catch (e) {}
+    } catch (err) {
+      el.spPortalErrorBox.classList.remove('hidden');
+      el.spPortalErrorText.textContent = 'Tidak dapat terhubung ke server sekolah.';
+      el.btnSpLogin.disabled = true;
+    }
+  }
+
+  // Event listeners
+  el.spLoginForm.addEventListener('submit', async e => {
+    e.preventDefault();
+    const name = el.spInputName.value.trim();
+    const nisn = el.spInputNisn.value.trim();
+    const grade = el.spSelectGrade.value;
+    if (!name || !nisn || !grade) return;
+
+    currentStudent = { name, nisn, grade };
+    try { localStorage.setItem(studentStorageKey(), JSON.stringify(currentStudent)); } catch (err) {}
+    await loadAndRenderDashboard();
+  });
+
+  el.btnSpRefreshDash.addEventListener('click', loadAndRenderDashboard);
+
+  el.btnSpLogout.addEventListener('click', () => {
+    const activeId = findActiveScheduleId();
+    if (activeId && !confirm('Anda masih memiliki ujian aktif yang sedang dikerjakan. Yakin ingin ganti siswa?')) return;
+    currentStudent = null;
+    try { localStorage.removeItem(studentStorageKey()); } catch (err) {}
+    el.studentPill.classList.add('hidden');
+    el.spDashboard.classList.add('hidden');
+    el.spLoginWrap.classList.remove('hidden');
+  });
+
+  el.spTodayExamsGrid.addEventListener('click', e => {
+    const btn = e.target.closest('button[data-sp-action]');
+    if (!btn) return;
+    const action = btn.dataset.spAction;
+    const schedId = Number(btn.dataset.schedId);
+    if (action === 'start') {
+      startExamSchedule(schedId);
+    } else if (action === 'view-result') {
+      const ex = todayExams.find(x => x.id === schedId);
+      if (ex && ex.completed) {
+        window.StudentExam.showSubmittedReport(ex.completed, () => loadAndRenderDashboard());
+      }
+    }
+  });
+
+  el.btnSpResumeActive.addEventListener('click', () => {
+    const activeId = findActiveScheduleId();
+    if (activeId) startExamSchedule(activeId);
+  });
+
+  return { init };
+})();

@@ -1,17 +1,25 @@
 /**
- * Entry point Aplikasi Ujian Anti-Curang:
- * - Jika URL memiliki parameter ?ujian=KODE -> buka halaman Ujian Siswa Anti-Curang untuk ujian tersebut.
- * - Jika dibuka langsung tanpa parameter ?ujian -> tampilkan halaman penjelasan & pembayaran sekolah;
- *   setelah pembayaran/lisensi aktif, masuk ke Portal Guru/Pengawas (jadwal, nama guru, soal, link, & rekap).
+ * Entry point Sistem Ujian Sekolah Anti-Curang:
+ * - ?siswa=SUB-X  -> Buka Portal Siswa (Login Nama & Kelas -> Pelajaran Hari Ini -> Mode Anti-Curang)
+ * - ?guru=SUB-X   -> Buka Portal Guru (Login NIP -> Tambah/Simpan Soal & Rekap)
+ * - ?ujian=KODE   -> Buka link ujian satuan langsung (kompatibilitas)
+ * - Tanpa parameter -> Tampilkan Penjelasan & Payment Rp 300.000/bulan; setelah aktif, masuk ke Portal Operator & Portal Guru.
  */
 (function () {
   const params = new URLSearchParams(window.location.search);
+  const siswaCode = (params.get('siswa') || '').trim();
+  const guruCode = (params.get('guru') || '').trim();
   const examCode = (params.get('ujian') || params.get('exam') || '').trim();
-  if (examCode) {
+
+  if (siswaCode) {
+    window.StudentPortal.init(siswaCode);
+  } else if (guruCode) {
+    window.SchoolPortal.initGuruLink(guruCode);
+  } else if (examCode) {
     window.StudentExam.init(examCode);
   } else {
     window.BillingGate.boot(sub => {
-      window.TeacherPortal.init(sub);
+      window.SchoolPortal.initOperator(sub);
     });
   }
 })();

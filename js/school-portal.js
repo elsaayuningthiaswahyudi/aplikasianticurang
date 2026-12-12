@@ -1,0 +1,1371 @@
+/**
+ * Modul Portal Operator Sekolah, Portal Guru, & Rekapitulasi Hasil Siswa.
+ * Mendukung:
+ * - Mode penuh setelah login sekolah (Portal Operator + Portal Guru + Rekapitulasi)
+ * - Mode Portal Guru mandiri melalui link ?guru=SUB-X dengan verifikasi NIP Guru
+ */
+window.SchoolPortal = (function () {
+  let schoolCode = '';
+  let schoolName = '';
+  let guruNip = '';
+  let isGuruOnlyMode = false;
+
+  let teachersList = [];
+  let schedulesList = [];
+  let questionCounts = {};
+  let currentQuestions = [];
+  let draftFormImages = [];
+  let recapCache = [];
+  let hasUnsavedChanges = false;
+
+  const el = {
+    viewSchoolSystem: document.getElementById('view-school-system'),
+    sysTabsBar: document.getElementById('sys-tabs-bar'),
+    tabButtons: document.querySelectorAll('.admin-tab[data-sys-tab]'),
+    tabBtnOperator: document.querySelector('.admin-tab[data-sys-tab="operator"]'),
+    paneOperator: document.getElementById('sys-pane-operator'),
+    paneGuru: document.getElementById('sys-pane-guru'),
+    paneRecap: document.getElementById('sys-pane-recap'),
+
+    // Operator links
+    opSchoolHeading: document.getElementById('op-school-heading'),
+    opSchoolCodeBadge: document.getElementById('op-school-code-badge'),
+    opStudentPortalUrl: document.getElementById('op-student-portal-url'),
+    btnOpCopyStudentLink: document.getElementById('btn-op-copy-student-link'),
+    btnOpOpenStudentLink: document.getElementById('btn-op-open-student-link'),
+    btnOpWaStudentLink: document.getElementById('btn-op-wa-student-link'),
+    opGuruPortalUrl: document.getElementById('op-guru-portal-url'),
+    btnOpCopyGuruLink: document.getElementById('btn-op-copy-guru-link'),
+    btnOpOpenGuruLink: document.getElementById('btn-op-open-guru-link'),
+
+    // Operator Guru CRUD
+    opTeacherForm: document.getElementById('op-teacher-form'),
+    opTFormTitle: document.getElementById('op-t-form-title'),
+    opTEditId: document.getElementById('op-t-edit-id'),
+    opTName: document.getElementById('op-t-name'),
+    opTNip: document.getElementById('op-t-nip'),
+    opTSubjectSelect: document.getElementById('op-t-subject-select'),
+    opTSubjectCustom: document.getElementById('op-t-subject-custom'),
+    opTClassExtra: document.getElementById('op-t-class-extra'),
+    btnOpSaveTeacher: document.getElementById('btn-op-save-teacher'),
+    btnOpCancelTeacher: document.getElementById('btn-op-cancel-teacher'),
+    opTeachersTbody: document.getElementById('op-teachers-tbody'),
+
+    // Operator Jadwal CRUD
+    opScheduleForm: document.getElementById('op-schedule-form'),
+    opSFormTitle: document.getElementById('op-s-form-title'),
+    opSEditId: document.getElementById('op-s-edit-id'),
+    opSTeacherSelect: document.getElementById('op-s-teacher-select'),
+    opSSubjectSelect: document.getElementById('op-s-subject-select'),
+    opSSubjectCustom: document.getElementById('op-s-subject-custom'),
+    opSGrade: document.getElementById('op-s-grade'),
+    opSDate: document.getElementById('op-s-date'),
+    opSStartTime: document.getElementById('op-s-start-time'),
+    opSEndTime: document.getElementById('op-s-end-time'),
+    opSDuration: document.getElementById('op-s-duration'),
+    opSMaxExits: document.getElementById('op-s-max-exits'),
+    opSActive: document.getElementById('op-s-active'),
+    btnOpSaveSchedule: document.getElementById('btn-op-save-schedule'),
+    btnOpCancelSchedule: document.getElementById('btn-op-cancel-schedule'),
+    opSchedulesTbody: document.getElementById('op-schedules-tbody'),
+
+    // Portal Guru
+    guruNipGate: document.getElementById('guru-nip-gate'),
+    guruNipForm: document.getElementById('guru-nip-form'),
+    guruNipInput: document.getElementById('guru-nip-input'),
+    guruNipError: document.getElementById('guru-nip-error'),
+    guruWorkspace: document.getElementById('guru-workspace'),
+
+    pgAssignedPills: document.getElementById('pg-assigned-pills'),
+    pgGradeInput: document.getElementById('pg-grade-input'),
+    pgSubjectSelect: document.getElementById('pg-subject-select'),
+    pgSubjectCustom: document.getElementById('pg-subject-custom'),
+    pgScheduleInfoBanner: document.getElementById('pg-schedule-info-banner'),
+    pgScheduleInfoText: document.getElementById('pg-schedule-info-text'),
+
+    btnTToggleFile: document.getElementById('btn-t-toggle-file'),
+    btnTToggleImport: document.getElementById('btn-t-toggle-import'),
+    btnTLoadSample: document.getElementById('btn-t-load-sample'),
+    tFileImportBox: document.getElementById('t-file-import-box'),
+    tFileInput: document.getElementById('t-file-input'),
+    tFileReplace: document.getElementById('t-file-replace'),
+    btnTRunFileImport: document.getElementById('btn-t-run-file-import'),
+    btnTCancelFile: document.getElementById('btn-t-cancel-file'),
+    tFileFeedback: document.getElementById('t-file-feedback'),
+    tImportBox: document.getElementById('t-import-box'),
+    tImportText: document.getElementById('t-import-text'),
+    tImportReplace: document.getElementById('t-import-replace'),
+    btnTRunImport: document.getElementById('btn-t-run-import'),
+    btnTCancelImport: document.getElementById('btn-t-cancel-import'),
+
+    tQuestionForm: document.getElementById('t-question-form'),
+    tQFormTitle: document.getElementById('t-q-form-title'),
+    tQEditIdx: document.getElementById('t-q-edit-idx'),
+    tQText: document.getElementById('t-q-text'),
+    tQImageInput: document.getElementById('t-q-image-input'),
+    tQImagesPreview: document.getElementById('t-q-images-preview'),
+    tOpt0: document.getElementById('t-opt-0'),
+    tOpt1: document.getElementById('t-opt-1'),
+    tOpt2: document.getElementById('t-opt-2'),
+    tOpt3: document.getElementById('t-opt-3'),
+    tQAnswer: document.getElementById('t-q-answer'),
+    btnTSaveQ: document.getElementById('btn-t-save-q'),
+    btnTCancelQEdit: document.getElementById('btn-t-cancel-q-edit'),
+    tQSummaryTitle: document.getElementById('t-q-summary-title'),
+    tQCountLabel: document.getElementById('t-q-count-label'),
+    tQuestionsList: document.getElementById('t-questions-list'),
+
+    btnPgSaveAll: document.getElementById('btn-pg-save-all'),
+    pgSaveStatus: document.getElementById('pg-save-status'),
+    pgStudentPortalUrl: document.getElementById('pg-student-portal-url'),
+    btnPgCopyStudentLink: document.getElementById('btn-pg-copy-student-link'),
+    btnPgOpenStudentLink: document.getElementById('btn-pg-open-student-link'),
+
+    // Rekapitulasi
+    recapGradeFilter: document.getElementById('recap-grade-filter'),
+    recapSubjectFilter: document.getElementById('recap-subject-filter'),
+    recapSearch: document.getElementById('recap-search'),
+    btnRecapRefresh: document.getElementById('btn-recap-refresh'),
+    btnExportCsv: document.getElementById('btn-export-csv'),
+    btnResetAllData: document.getElementById('btn-reset-all-data'),
+    recapStatTotal: document.getElementById('recap-stat-total'),
+    recapStatAvg: document.getElementById('recap-stat-avg'),
+    recapStatMax: document.getElementById('recap-stat-max'),
+    recapStatViolations: document.getElementById('recap-stat-violations'),
+    proctorTableBody: document.getElementById('proctor-table-body'),
+    proctorEvidenceGrid: document.getElementById('proctor-evidence-grid'),
+
+    // Modal Detail
+    modalSubmDetail: document.getElementById('modal-submission-detail'),
+    btnCloseSubmDetail: document.getElementById('btn-close-subm-detail'),
+    submDetailTitle: document.getElementById('subm-detail-title'),
+    submDetailBody: document.getElementById('subm-detail-body')
+  };
+
+  function escapeHtml(str) {
+    return String(str == null ? '' : str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function normKey(val) {
+    return String(val || '').trim().replace(/\s+/g, ' ').toLowerCase();
+  }
+
+  function todayStrLocal() {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }
+
+  function formatDateIndo(dateStr) {
+    if (!dateStr || dateStr.length !== 10) return dateStr || '-';
+    try {
+      const [y, m, d] = dateStr.split('-').map(Number);
+      const dt = new Date(Date.UTC(y, m - 1, d));
+      return dt.toLocaleDateString('id-ID', {
+        weekday: 'long',
+        day: 'numeric',
+        month: 'short',
+        year: 'numeric',
+        timeZone: 'UTC'
+      });
+    } catch (e) {
+      return dateStr;
+    }
+  }
+
+  async function apiJson(url, opts) {
+    const res = await fetch(url, Object.assign({ credentials: 'same-origin' }, opts || {}));
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.error || 'Permintaan gagal (' + res.status + ')');
+    }
+    return data;
+  }
+
+  function buildSubjectOptionsHtml(includeCustom) {
+    const list = (window.SAS_SUBJECTS || []).map(s =>
+      `<option value="${escapeHtml(s.name)}" data-sid="${escapeHtml(s.id)}">${escapeHtml(s.icon + ' ' + s.name)}</option>`
+    );
+    if (includeCustom) {
+      list.push('<option value="__custom__" data-sid="custom">✏️ Lainnya (Ketik Nama Pelajaran)</option>');
+    }
+    return list.join('');
+  }
+
+  function populateAllSubjectSelects() {
+    const html = buildSubjectOptionsHtml(true);
+    el.opTSubjectSelect.innerHTML = html;
+    el.opSSubjectSelect.innerHTML = html;
+    el.pgSubjectSelect.innerHTML = html;
+
+    const filterOpts = ['<option value="all">Semua Pelajaran</option>'];
+    (window.SAS_SUBJECTS || []).forEach(s => {
+      filterOpts.push(`<option value="${escapeHtml(s.name)}">${escapeHtml(s.name)}</option>`);
+    });
+    el.recapSubjectFilter.innerHTML = filterOpts.join('');
+  }
+
+  function getSubjectFromControls(selectEl, customEl) {
+    if (selectEl.value === '__custom__') {
+      return { subjectId: 'custom', subjectName: customEl.value.trim() };
+    }
+    const opt = selectEl.selectedOptions[0];
+    return {
+      subjectId: (opt && opt.dataset && opt.dataset.sid) || '',
+      subjectName: selectEl.value
+    };
+  }
+
+  function setSubjectControls(selectEl, customEl, subjectName) {
+    const matched = Array.from(selectEl.options).find(o => normKey(o.value) === normKey(subjectName));
+    if (matched) {
+      selectEl.value = matched.value;
+      customEl.classList.add('hidden');
+      customEl.value = '';
+    } else {
+      selectEl.value = '__custom__';
+      customEl.classList.remove('hidden');
+      customEl.value = subjectName || '';
+    }
+  }
+
+  function updatePortalLinksUI() {
+    const studentUrl = `${window.location.origin}/?siswa=${encodeURIComponent(schoolCode)}`;
+    const guruUrl = `${window.location.origin}/?guru=${encodeURIComponent(schoolCode)}`;
+
+    el.opSchoolHeading.textContent = `🏫 Portal Operator — ${schoolName || 'Sekolah'}`;
+    el.opSchoolCodeBadge.textContent = `KODE SEKOLAH: ${schoolCode}`;
+
+    el.opStudentPortalUrl.value = studentUrl;
+    el.btnOpOpenStudentLink.href = studentUrl;
+    const waText = encodeURIComponent(
+      `Assalamu'alaikum / Salam sejahtera.\nBerikut Link Portal Ujian Siswa untuk ${schoolName || 'Sekolah'}:\n${studentUrl}\n\nSilakan login menggunakan Nama Lengkap, NISN, dan Kelas Anda untuk mengerjakan ujian hari ini.`
+    );
+    el.btnOpWaStudentLink.href = `https://wa.me/?text=${waText}`;
+
+    el.opGuruPortalUrl.value = guruUrl;
+    el.btnOpOpenGuruLink.href = guruUrl;
+
+    el.pgStudentPortalUrl.value = studentUrl;
+    el.btnPgOpenStudentLink.href = studentUrl;
+  }
+
+  // ==================== OPERATOR: DATA GURU & JADWAL ====================
+  async function loadOperatorData() {
+    const data = await apiJson('/api/portal/operator-data');
+    schoolCode = data.schoolCode;
+    schoolName = data.schoolName;
+    teachersList = data.teachers || [];
+    schedulesList = data.schedules || [];
+    questionCounts = data.questionCounts || {};
+
+    updatePortalLinksUI();
+    renderTeachersTable();
+    populateScheduleTeacherDropdown();
+    renderSchedulesTable();
+    renderGuruAssignedPills();
+    updateGuruScheduleBanner();
+  }
+
+  function renderTeachersTable() {
+    el.opTeachersTbody.innerHTML = '';
+    if (teachersList.length === 0) {
+      el.opTeachersTbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:#64748b;">Belum ada data guru. Tambahkan guru pengampu di form atas.</td></tr>';
+      return;
+    }
+    teachersList.forEach(t => {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `
+        <td><strong>${escapeHtml(t.teacherName)}</strong></td>
+        <td><code>${escapeHtml(t.nip)}</code></td>
+        <td>${escapeHtml(t.subjectName)}</td>
+        <td>${escapeHtml((t.classes || []).join(', '))}</td>
+        <td>
+          <div class="proctor-btns">
+            <button type="button" class="btn btn-outline btn-xs" data-op-t-action="edit" data-id="${t.id}">✏️ Ubah</button>
+            <button type="button" class="btn btn-danger-outline btn-xs" data-op-t-action="delete" data-id="${t.id}">🗑️</button>
+          </div>
+        </td>
+      `;
+      el.opTeachersTbody.appendChild(tr);
+    });
+  }
+
+  function populateScheduleTeacherDropdown() {
+    const prev = el.opSTeacherSelect.value;
+    if (teachersList.length === 0) {
+      el.opSTeacherSelect.innerHTML = '<option value="">-- Tambahkan Data Guru Dahulu --</option>';
+      return;
+    }
+    el.opSTeacherSelect.innerHTML = teachersList.map(t =>
+      `<option value="${t.id}">${escapeHtml(t.teacherName)} (NIP: ${escapeHtml(t.nip)}) — ${escapeHtml(t.subjectName)}</option>`
+    ).join('');
+    if (prev && teachersList.some(t => String(t.id) === prev)) {
+      el.opSTeacherSelect.value = prev;
+    }
+    syncScheduleFieldsFromSelectedTeacher();
+  }
+
+  function syncScheduleFieldsFromSelectedTeacher() {
+    const tid = Number(el.opSTeacherSelect.value || 0);
+    const t = teachersList.find(x => x.id === tid);
+    if (!t) return;
+    setSubjectControls(el.opSSubjectSelect, el.opSSubjectCustom, t.subjectName);
+    if (t.classes && t.classes.length > 0 && !el.opSEditId.value) {
+      el.opSGrade.value = t.classes[0];
+    }
+  }
+
+  function renderSchedulesTable() {
+    el.opSchedulesTbody.innerHTML = '';
+    if (schedulesList.length === 0) {
+      el.opSchedulesTbody.innerHTML = '<tr><td colspan="8" style="text-align:center;color:#64748b;">Belum ada jadwal ujian siswa. Atur jadwal ujian pada form di atas.</td></tr>';
+      return;
+    }
+    schedulesList.forEach(s => {
+      const tr = document.createElement('tr');
+      const statusBadge = s.isActive
+        ? '<span class="inv-badge paid">🟢 Aktif</span>'
+        : '<span class="inv-badge rejected">🔴 Nonaktif</span>';
+      const qBadge = s.questionCount > 0
+        ? `<span class="inv-badge paid">${s.questionCount} Soal</span>`
+        : `<span class="inv-badge waiting">0 Soal</span>`;
+      tr.innerHTML = `
+        <td><strong>${escapeHtml(formatDateIndo(s.examDate))}</strong><br><small class="muted">${escapeHtml(s.examDate)}</small></td>
+        <td><strong>${escapeHtml(s.startTime)} – ${escapeHtml(s.endTime)}</strong><br><small>${s.durationMinutes} mnt</small></td>
+        <td><strong>${escapeHtml(s.grade)}</strong></td>
+        <td>${escapeHtml(s.subjectName)}</td>
+        <td>${escapeHtml(s.teacherName)}<br><small>${escapeHtml(s.teacherNip)}</small></td>
+        <td>${qBadge}</td>
+        <td>${statusBadge}</td>
+        <td>
+          <div class="proctor-btns">
+            <button type="button" class="btn btn-primary btn-xs" data-op-s-action="fill-q" data-id="${s.id}">📝 Isi Soal</button>
+            <button type="button" class="btn btn-outline btn-xs" data-op-s-action="edit" data-id="${s.id}">✏️ Ubah</button>
+            <button type="button" class="btn btn-danger-outline btn-xs" data-op-s-action="delete" data-id="${s.id}">🗑️</button>
+          </div>
+        </td>
+      `;
+      el.opSchedulesTbody.appendChild(tr);
+    });
+  }
+
+  // ==================== PORTAL GURU: SOAL MANDIRI ====================
+  async function loadGuruBootstrap() {
+    const data = await apiJson(`/api/portal/guru-bootstrap?schoolCode=${encodeURIComponent(schoolCode)}&nip=${encodeURIComponent(guruNip)}`);
+    schoolCode = data.schoolCode;
+    schoolName = data.schoolName;
+    teachersList = data.teachers || [];
+    schedulesList = data.schedules || [];
+    questionCounts = data.questionCounts || {};
+
+    updatePortalLinksUI();
+    renderGuruAssignedPills();
+    updateGuruScheduleBanner();
+  }
+
+  function renderGuruAssignedPills() {
+    el.pgAssignedPills.innerHTML = '';
+    const seen = new Set();
+    const pairs = [];
+
+    // Filter jadwal/mapel berdasarkan NIP bila mode ?guru=SUB-X
+    const matchingTeachers = guruNip
+      ? teachersList.filter(t => normKey(t.nip) === normKey(guruNip))
+      : teachersList;
+
+    schedulesList.forEach(s => {
+      if (guruNip && normKey(s.teacherNip) !== normKey(guruNip)) return;
+      const k = `${normKey(s.grade)}||${normKey(s.subjectName)}`;
+      if (!seen.has(k)) {
+        seen.add(k);
+        pairs.push({ grade: s.grade, subjectName: s.subjectName, extra: `${s.examDate} ${s.startTime}` });
+      }
+    });
+
+    matchingTeachers.forEach(t => {
+      (t.classes || []).forEach(cls => {
+        const k = `${normKey(cls)}||${normKey(t.subjectName)}`;
+        if (!seen.has(k)) {
+          seen.add(k);
+          pairs.push({ grade: cls, subjectName: t.subjectName, extra: t.teacherName });
+        }
+      });
+    });
+
+    if (pairs.length === 0) {
+      el.pgAssignedPills.innerHTML = '<span class="muted"><small>Belum ada jadwal/mapel dari Operator. Anda tetap bisa memilih Kelas &amp; Mata Pelajaran langsung di bawah.</small></span>';
+      return;
+    }
+
+    pairs.forEach(p => {
+      const k = `${normKey(p.grade)}||${normKey(p.subjectName)}`;
+      const cnt = questionCounts[k] || 0;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'btn btn-outline btn-xs';
+      btn.dataset.pickPairGrade = p.grade;
+      btn.dataset.pickPairSubj = p.subjectName;
+      btn.textContent = `${p.subjectName} — ${p.grade} (${cnt} soal)`;
+      el.pgAssignedPills.appendChild(btn);
+    });
+  }
+
+  function updateGuruScheduleBanner() {
+    const grade = el.pgGradeInput.value.trim();
+    const { subjectName } = getSubjectFromControls(el.pgSubjectSelect, el.pgSubjectCustom);
+    const matching = schedulesList.filter(
+      s => normKey(s.grade) === normKey(grade) && normKey(s.subjectName) === normKey(subjectName)
+    );
+    if (matching.length > 0) {
+      const desc = matching.map(s => `${formatDateIndo(s.examDate)} pukul ${s.startTime}–${s.endTime} (${s.teacherName})`).join(' | ');
+      el.pgScheduleInfoBanner.classList.remove('warning');
+      el.pgScheduleInfoBanner.classList.add('info');
+      el.pgScheduleInfoText.textContent = `📅 Terjadwal di Portal Operator: ${desc}`;
+    } else {
+      el.pgScheduleInfoBanner.classList.remove('info');
+      el.pgScheduleInfoBanner.classList.add('warning');
+      el.pgScheduleInfoText.textContent = `⚠️ Kombinasi "${subjectName} — ${grade}" belum dijadwalkan di Portal Operator. Soal tetap bisa disimpan dan akan muncul di Portal Siswa begitu Operator menjadwalkannya.`;
+    }
+  }
+
+  async function loadGuruQuestionsForSelection() {
+    const grade = el.pgGradeInput.value.trim();
+    const { subjectName } = getSubjectFromControls(el.pgSubjectSelect, el.pgSubjectCustom);
+    updateGuruScheduleBanner();
+    if (!grade || !subjectName) return;
+
+    el.tQuestionsList.innerHTML = '<p class="muted">Memuat soal tersimpan...</p>';
+    try {
+      const url = `/api/portal/guru-questions?schoolCode=${encodeURIComponent(schoolCode)}&nip=${encodeURIComponent(guruNip)}&grade=${encodeURIComponent(grade)}&subjectName=${encodeURIComponent(subjectName)}`;
+      const data = await apiJson(url);
+      currentQuestions = data.questions || [];
+      hasUnsavedChanges = false;
+      el.pgSaveStatus.textContent = '';
+      resetQuestionForm();
+      renderGuruQuestionsList();
+    } catch (err) {
+      el.tQuestionsList.innerHTML = `<p class="error-text">${escapeHtml(err.message)}</p>`;
+    }
+  }
+
+  function readFileAsDataUrl(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => reject(new Error('Gagal membaca file ' + file.name));
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function renderFormImagesPreview() {
+    el.tQImagesPreview.innerHTML = '';
+    if (!draftFormImages || draftFormImages.length === 0) {
+      el.tQImagesPreview.classList.add('hidden');
+      return;
+    }
+    el.tQImagesPreview.classList.remove('hidden');
+    draftFormImages.forEach((src, idx) => {
+      const wrap = document.createElement('div');
+      wrap.className = 'q-img-thumb-wrap';
+      wrap.innerHTML = `
+        <img src="${escapeHtml(src)}" alt="Preview Gambar Soal ${idx + 1}" />
+        <button type="button" class="q-img-remove-btn" data-remove-img="${idx}" title="Hapus gambar">&times;</button>
+      `;
+      el.tQImagesPreview.appendChild(wrap);
+    });
+  }
+
+  function resetQuestionForm() {
+    el.tQEditIdx.value = '-1';
+    el.tQFormTitle.textContent = '➕ Tambah Soal Baru';
+    el.btnTSaveQ.textContent = '➕ Tambahkan ke Daftar Soal';
+    el.btnTCancelQEdit.classList.add('hidden');
+    el.tQText.value = '';
+    el.tOpt0.value = '';
+    el.tOpt1.value = '';
+    el.tOpt2.value = '';
+    el.tOpt3.value = '';
+    el.tQAnswer.value = '0';
+    el.tQImageInput.value = '';
+    draftFormImages = [];
+    renderFormImagesPreview();
+  }
+
+  function renderGuruQuestionsList() {
+    const grade = el.pgGradeInput.value.trim();
+    const { subjectName } = getSubjectFromControls(el.pgSubjectSelect, el.pgSubjectCustom);
+    el.tQSummaryTitle.textContent = `📚 Daftar Soal: ${subjectName} (${grade})`;
+    el.tQCountLabel.innerHTML = `Total: <strong>${currentQuestions.length} Soal</strong>` + (hasUnsavedChanges ? ' • <span style="color:#d97706;">Belum disimpan</span>' : '');
+
+    if (currentQuestions.length === 0) {
+      el.tQuestionsList.innerHTML = `
+        <div class="adm-subpanel" style="text-align:center;">
+          <p class="muted">Belum ada soal tersimpan untuk <strong>${escapeHtml(subjectName)} (${escapeHtml(grade)})</strong>. Tambahkan soal dari file dokumen, form di atas, atau isi contoh soal.</p>
+        </div>
+      `;
+      return;
+    }
+
+    const letters = ['A', 'B', 'C', 'D', 'E'];
+    el.tQuestionsList.innerHTML = '';
+    currentQuestions.forEach((item, idx) => {
+      const card = document.createElement('div');
+      card.className = 'adm-q-card';
+      const imgsHtml = (item.images && item.images.length > 0)
+        ? `<div class="adm-q-images">${item.images.map((u, i) => `<img src="${escapeHtml(u)}" alt="Gambar Soal ${idx + 1}-${i + 1}" />`).join('')}</div>`
+        : '';
+      const optsHtml = (item.options || []).map((opt, oIdx) => {
+        const isCorr = oIdx === item.answer;
+        return `<div class="adm-q-opt ${isCorr ? 'is-correct' : ''}"><strong>${letters[oIdx] || oIdx}.</strong> ${escapeHtml(opt)} ${isCorr ? '✅' : ''}</div>`;
+      }).join('');
+      card.innerHTML = `
+        <div class="adm-q-card-head">
+          <span class="pill-badge">Soal #${idx + 1}${item.images && item.images.length > 0 ? ' • 🖼️ ' + item.images.length + ' Gambar' : ''}</span>
+          <div class="proctor-btns">
+            <button type="button" class="btn btn-outline btn-xs" data-tq-action="edit" data-tq-idx="${idx}">✏️ Ubah</button>
+            <button type="button" class="btn btn-danger-outline btn-xs" data-tq-action="delete" data-tq-idx="${idx}">🗑️ Hapus</button>
+          </div>
+        </div>
+        <div class="adm-q-card-text">${escapeHtml(item.q)}</div>
+        ${imgsHtml}
+        <div class="adm-q-opts">${optsHtml}</div>
+      `;
+      el.tQuestionsList.appendChild(card);
+    });
+  }
+
+  function parseBulkQuestionsInput(rawText) {
+    const trimmed = (rawText || '').trim();
+    if (!trimmed) return [];
+    if (trimmed.startsWith('[')) {
+      const parsed = JSON.parse(trimmed);
+      if (Array.isArray(parsed)) return parsed;
+    }
+    const lines = trimmed.split(/\r?\n/);
+    const items = [];
+    let cur = null;
+    function pushCur() {
+      if (cur && cur.q && cur.options.length >= 2 && cur.answer >= 0 && cur.answer < cur.options.length) {
+        items.push(cur);
+      }
+      cur = null;
+    }
+    const optMap = { A: 0, B: 1, C: 2, D: 3, E: 4 };
+    lines.forEach(rawLine => {
+      const line = rawLine.trim();
+      if (!line) {
+        if (cur && cur.options.length >= 2 && cur.answer >= 0) pushCur();
+        return;
+      }
+      const keyMatch = line.match(/^(?:kunci|jawaban)\s*[:=-]\s*([A-Ea-e])/i);
+      if (keyMatch && cur) {
+        const idx = optMap[keyMatch[1].toUpperCase()];
+        if (typeof idx === 'number') cur.answer = idx;
+        return;
+      }
+      const optMatch = line.match(/^([A-Ea-e])[.)]\s+(.+)$/);
+      if (optMatch && cur) {
+        cur.options.push(optMatch[2].trim());
+        return;
+      }
+      const qNumMatch = line.match(/^\d+[.)]\s+(.+)$/);
+      if (qNumMatch) {
+        pushCur();
+        cur = { q: qNumMatch[1].trim(), options: [], answer: -1, images: [] };
+        return;
+      }
+      if (!cur) cur = { q: line, options: [], answer: -1, images: [] };
+      else if (cur.options.length === 0) cur.q += ' ' + line;
+    });
+    pushCur();
+    return items;
+  }
+
+  async function saveGuruQuestionsToServer() {
+    const grade = el.pgGradeInput.value.trim();
+    const { subjectName } = getSubjectFromControls(el.pgSubjectSelect, el.pgSubjectCustom);
+    if (!grade || !subjectName) {
+      alert('Pilih Kelas dan Mata Pelajaran terlebih dahulu.');
+      return;
+    }
+
+    el.btnPgSaveAll.disabled = true;
+    const origText = el.btnPgSaveAll.textContent;
+    el.pgSaveStatus.textContent = '⏳ Menyimpan soal ke server sekolah...';
+    el.pgSaveStatus.style.color = '#64748b';
+    try {
+      const fullPayload = JSON.stringify({
+        schoolCode,
+        nip: guruNip,
+        grade,
+        subjectName,
+        append: false,
+        allowEmpty: currentQuestions.length === 0,
+        questions: currentQuestions
+      });
+
+      if (fullPayload.length <= 1400000) {
+        await apiJson('/api/portal/guru-questions-save', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: fullPayload
+        });
+      } else {
+        // Chunked batch save agar soal dengan banyak gambar bebas 413
+        const chunks = [];
+        let curChunk = [];
+        let curSize = 0;
+        for (const qItem of currentQuestions) {
+          const itemLen = JSON.stringify(qItem).length;
+          if (curChunk.length > 0 && curSize + itemLen > 1100000) {
+            chunks.push(curChunk);
+            curChunk = [];
+            curSize = 0;
+          }
+          curChunk.push(qItem);
+          curSize += itemLen;
+        }
+        if (curChunk.length > 0) chunks.push(curChunk);
+
+        for (let i = 0; i < chunks.length; i++) {
+          el.btnPgSaveAll.textContent = `⏳ Mengunggah (${i + 1}/${chunks.length})...`;
+          await apiJson('/api/portal/guru-questions-save', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              schoolCode,
+              nip: guruNip,
+              grade,
+              subjectName,
+              append: i > 0,
+              questions: chunks[i]
+            })
+          });
+        }
+      }
+
+      hasUnsavedChanges = false;
+      el.pgSaveStatus.textContent = `✅ ${currentQuestions.length} soal untuk ${subjectName} (${grade}) berhasil disimpan ke server sekolah!`;
+      el.pgSaveStatus.style.color = '#059669';
+
+      if (isGuruOnlyMode) await loadGuruBootstrap();
+      else await loadOperatorData();
+      renderGuruQuestionsList();
+    } catch (err) {
+      el.pgSaveStatus.textContent = '❌ ' + err.message;
+      el.pgSaveStatus.style.color = '#dc2626';
+      alert(err.message);
+    } finally {
+      el.btnPgSaveAll.disabled = false;
+      el.btnPgSaveAll.textContent = origText;
+    }
+  }
+
+  // ==================== REKAPITULASI HASIL SISWA ====================
+  async function loadRecapData() {
+    const grade = el.recapGradeFilter.value || 'all';
+    const subj = el.recapSubjectFilter.value || 'all';
+    const q = el.recapSearch.value.trim();
+    el.proctorTableBody.innerHTML = '<tr><td colspan="9" style="text-align:center;color:#64748b;">Memuat hasil ujian siswa...</td></tr>';
+
+    try {
+      const url = `/api/portal/submissions?schoolCode=${encodeURIComponent(schoolCode)}&nip=${encodeURIComponent(guruNip)}&grade=${encodeURIComponent(grade)}&subjectName=${encodeURIComponent(subj)}&q=${encodeURIComponent(q)}`;
+      const data = await apiJson(url);
+      recapCache = data.submissions || [];
+      renderRecapStats();
+      renderRecapTable();
+      renderEvidenceGrid(data.recentSnapshots || []);
+    } catch (err) {
+      el.proctorTableBody.innerHTML = `<tr><td colspan="9" class="error-text">${escapeHtml(err.message)}</td></tr>`;
+    }
+  }
+
+  function renderRecapStats() {
+    const list = recapCache;
+    el.recapStatTotal.textContent = String(list.length);
+    if (list.length === 0) {
+      el.recapStatAvg.textContent = '-';
+      el.recapStatMax.textContent = '-';
+      el.recapStatViolations.textContent = '0';
+      return;
+    }
+    const avg = Math.round(list.reduce((s, r) => s + Number(r.score || 0), 0) / list.length);
+    const maxScore = Math.max(...list.map(r => Number(r.score || 0)));
+    const totalViol = list.reduce((s, r) => s + Number(r.exitCount || 0) + Number(r.cameraViolations || 0), 0);
+    el.recapStatAvg.textContent = String(avg);
+    el.recapStatMax.textContent = String(maxScore);
+    el.recapStatViolations.textContent = String(totalViol);
+  }
+
+  function renderRecapTable() {
+    el.proctorTableBody.innerHTML = '';
+    if (recapCache.length === 0) {
+      el.proctorTableBody.innerHTML = '<tr><td colspan="9" style="text-align:center;color:#64748b;">Belum ada jawaban siswa tersimpan sesuai filter ini.</td></tr>';
+      return;
+    }
+    recapCache.forEach(r => {
+      const tr = document.createElement('tr');
+      const dt = new Date(r.submittedAt).toLocaleString('id-ID');
+      tr.innerHTML = `
+        <td>${escapeHtml(dt)}</td>
+        <td><strong>${escapeHtml(r.studentName)}</strong><br><small>${escapeHtml(r.nisn)}</small></td>
+        <td><strong>${escapeHtml(r.subjectName)}</strong><br><small>${escapeHtml(r.grade)}</small></td>
+        <td>${escapeHtml(r.teacherName)}</td>
+        <td><strong>${r.score}</strong> (${r.correctCount}/${r.totalQuestions})</td>
+        <td>${r.exitCount} / ${r.maxExits}</td>
+        <td>${r.cameraViolations}x</td>
+        <td>${escapeHtml(r.submitLabel)}</td>
+        <td>
+          <div class="proctor-btns">
+            <button type="button" class="btn btn-primary btn-xs" data-subm-action="view" data-subm-id="${r.id}">👁️ Lihat Jawaban</button>
+            <button type="button" class="btn btn-danger-outline btn-xs" data-subm-action="delete" data-subm-id="${r.id}">🗑️</button>
+          </div>
+        </td>
+      `;
+      el.proctorTableBody.appendChild(tr);
+    });
+  }
+
+  function renderEvidenceGrid(snapshots) {
+    el.proctorEvidenceGrid.innerHTML = '';
+    if (!snapshots || snapshots.length === 0) {
+      el.proctorEvidenceGrid.innerHTML = '<p class="muted">Belum ada tangkapan kamera pelanggaran dari siswa.</p>';
+      return;
+    }
+    snapshots.forEach(snap => {
+      const card = document.createElement('div');
+      card.className = 'evidence-card';
+      card.innerHTML = `
+        <img src="${escapeHtml(snap.dataUrl)}" alt="Bukti Kamera" />
+        <div class="ev-body">
+          <strong>${escapeHtml(snap.studentName)} (${escapeHtml(snap.grade)})</strong>
+          <div>${escapeHtml(snap.subjectName)} • ${escapeHtml(snap.time)}</div>
+          <div style="color:#b91c1c;margin-top:3px;">${escapeHtml(snap.reason)}</div>
+        </div>
+      `;
+      el.proctorEvidenceGrid.appendChild(card);
+    });
+  }
+
+  async function openSubmissionDetail(submId) {
+    el.submDetailTitle.textContent = '📝 Memuat Lembar Jawaban Siswa...';
+    el.submDetailBody.innerHTML = '<p class="muted">Mengambil detail jawaban dari server...</p>';
+    el.modalSubmDetail.classList.remove('hidden');
+    try {
+      const data = await apiJson(`/api/portal/submission-detail?schoolCode=${encodeURIComponent(schoolCode)}&nip=${encodeURIComponent(guruNip)}&id=${encodeURIComponent(submId)}`);
+      const s = data.submission;
+      el.submDetailTitle.textContent = `📝 Lembar Jawaban: ${s.studentName} (${s.nisn}) — ${s.subjectName}`;
+      const letters = ['A', 'B', 'C', 'D', 'E'];
+      const answersHtml = (s.answersDetail || []).map(ans => {
+        const cls = ans.selectedIndex === null ? 'blank' : ans.isCorrect ? 'correct' : 'wrong';
+        const statusTag = ans.selectedIndex === null
+          ? '<span class="inv-badge waiting">⚪ Tidak Dijawab</span>'
+          : ans.isCorrect
+          ? '<span class="inv-badge paid">✅ Benar</span>'
+          : '<span class="inv-badge rejected">❌ Salah</span>';
+        const selText = ans.selectedIndex !== null && ans.options[ans.selectedIndex] !== undefined
+          ? `${letters[ans.selectedIndex]}. ${ans.options[ans.selectedIndex]}`
+          : '(Kosong)';
+        const corrText = ans.options[ans.correctIndex] !== undefined
+          ? `${letters[ans.correctIndex]}. ${ans.options[ans.correctIndex]}`
+          : '-';
+        const imgsHtml = (ans.images && ans.images.length > 0)
+          ? `<div class="adm-q-images">${ans.images.map(u => `<img src="${escapeHtml(u)}" alt="Gambar Soal" />`).join('')}</div>`
+          : '';
+        return `
+          <div class="subm-answer-card ${cls}">
+            <div class="adm-q-card-head">
+              <strong>Soal #${ans.no}</strong>
+              ${statusTag}
+            </div>
+            <div style="margin-bottom:6px;">${escapeHtml(ans.q)}</div>
+            ${imgsHtml}
+            <div class="muted">Jawaban Siswa: <strong>${escapeHtml(selText)}</strong> • Kunci Benar: <strong style="color:#059669;">${escapeHtml(corrText)}</strong></div>
+          </div>
+        `;
+      }).join('');
+
+      const logsHtml = (s.logs || []).map(l => `<div class="result-log-item">[${escapeHtml(l.time)}] ${escapeHtml(l.message)}</div>`).join('');
+      const snapsHtml = (s.snapshots || []).map(sn => `
+        <div class="evidence-card">
+          <img src="${escapeHtml(sn.dataUrl)}" alt="Bukti Kamera" />
+          <div class="ev-body">
+            <div>${escapeHtml(sn.time)}</div>
+            <div style="color:#b91c1c;">${escapeHtml(sn.reason)}</div>
+          </div>
+        </div>
+      `).join('');
+
+      el.submDetailBody.innerHTML = `
+        <div class="result-summary-grid">
+          <div class="result-score-box">
+            <span class="label">Nilai Akhir</span>
+            <div class="score-big">${s.score}</div>
+            <span class="muted">${s.correctCount} dari ${s.totalQuestions} benar</span>
+          </div>
+          <div class="result-details-box">
+            <div class="detail-row"><span>Peserta</span><strong>${escapeHtml(s.studentName)} (${escapeHtml(s.nisn)})</strong></div>
+            <div class="detail-row"><span>Pelajaran / Kelas</span><strong>${escapeHtml(s.subjectName)} • ${escapeHtml(s.grade)}</strong></div>
+            <div class="detail-row"><span>Guru Pengampu</span><strong>${escapeHtml(s.teacherName)}</strong></div>
+            <div class="detail-row"><span>Waktu Submit</span><strong>${escapeHtml(new Date(s.submittedAt).toLocaleString('id-ID'))}</strong></div>
+            <div class="detail-row"><span>Status Submit</span><strong>${escapeHtml(s.submitLabel)}</strong></div>
+            <div class="detail-row"><span>Keluar Web / Kamera</span><strong>${s.exitCount} / ${s.maxExits} Keluar • ${s.cameraViolations}x Kamera</strong></div>
+          </div>
+        </div>
+        <h4>Detail Jawaban Per Soal</h4>
+        <div class="subm-detail-list">${answersHtml}</div>
+        <h4 class="mt-20">Log Pengawasan (${(s.logs || []).length})</h4>
+        <div class="result-logs-list">${logsHtml || '<p class="muted">Tidak ada log.</p>'}</div>
+        ${snapsHtml ? `<h4 class="mt-20">Bukti Tangkapan Kamera</h4><div class="evidence-grid">${snapsHtml}</div>` : ''}
+      `;
+    } catch (err) {
+      el.submDetailBody.innerHTML = `<p class="error-text">${escapeHtml(err.message)}</p>`;
+    }
+  }
+
+  function exportRecapCsv() {
+    if (recapCache.length === 0) {
+      alert('Belum ada hasil ujian siswa untuk diekspor.');
+      return;
+    }
+    const headers = ['Waktu Submit', 'Nama Siswa', 'NISN', 'Kelas', 'Pelajaran', 'Guru', 'Nilai', 'Benar', 'Total Soal', 'Keluar Web', 'Deteksi Kamera', 'Status Submit'];
+    const lines = [headers.join(',')];
+    recapCache.forEach(r => {
+      lines.push([
+        `"${new Date(r.submittedAt).toLocaleString('id-ID')}"`,
+        `"${String(r.studentName).replace(/"/g, '""')}"`,
+        `"${String(r.nisn).replace(/"/g, '""')}"`,
+        `"${String(r.grade).replace(/"/g, '""')}"`,
+        `"${String(r.subjectName).replace(/"/g, '""')}"`,
+        `"${String(r.teacherName).replace(/"/g, '""')}"`,
+        r.score,
+        r.correctCount,
+        r.totalQuestions,
+        r.exitCount,
+        r.cameraViolations,
+        `"${String(r.submitLabel).replace(/"/g, '""')}"`
+      ].join(','));
+    });
+    const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `rekap-ujian-sekolah-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  // ==================== TAB SWITCHING & INIT ====================
+  function switchTab(tabName) {
+    el.tabButtons.forEach(b => b.classList.toggle('active', b.dataset.sysTab === tabName));
+    el.paneOperator.classList.toggle('hidden', tabName !== 'operator');
+    el.paneGuru.classList.toggle('hidden', tabName !== 'guru');
+    el.paneRecap.classList.toggle('hidden', tabName !== 'recap');
+
+    if (tabName === 'guru') {
+      loadGuruQuestionsForSelection();
+    } else if (tabName === 'recap') {
+      loadRecapData();
+    }
+  }
+
+  async function copyTextHelper(val, btnEl, defaultText) {
+    if (!val) return;
+    try {
+      await navigator.clipboard.writeText(val);
+      btnEl.textContent = '✅ Disalin!';
+      setTimeout(() => { btnEl.textContent = defaultText; }, 1800);
+    } catch (e) {
+      prompt('Salin link berikut:', val);
+    }
+  }
+
+  async function initOperator(sub) {
+    isGuruOnlyMode = false;
+    schoolCode = 'SUB-' + sub.id;
+    schoolName = sub.customerName || '';
+    guruNip = '';
+
+    document.querySelectorAll('.view-section').forEach(v => v.classList.remove('active'));
+    el.viewSchoolSystem.classList.add('active');
+    el.tabBtnOperator.classList.remove('hidden');
+    el.guruNipGate.classList.add('hidden');
+    el.guruWorkspace.classList.remove('hidden');
+
+    populateAllSubjectSelects();
+    el.opSDate.value = todayStrLocal();
+    await loadOperatorData();
+    switchTab('operator');
+  }
+
+  function initGuruLink(code) {
+    isGuruOnlyMode = true;
+    schoolCode = String(code || '').trim().toUpperCase();
+    document.querySelectorAll('.view-section').forEach(v => v.classList.remove('active'));
+    el.viewSchoolSystem.classList.add('active');
+    el.tabBtnOperator.classList.add('hidden');
+    populateAllSubjectSelects();
+
+    el.paneOperator.classList.add('hidden');
+    el.paneGuru.classList.remove('hidden');
+    el.paneRecap.classList.add('hidden');
+    el.tabButtons.forEach(b => b.classList.toggle('active', b.dataset.sysTab === 'guru'));
+
+    el.guruNipGate.classList.remove('hidden');
+    el.guruWorkspace.classList.add('hidden');
+  }
+
+  // ==================== EVENT LISTENERS ====================
+  el.tabButtons.forEach(btn => {
+    btn.addEventListener('click', () => switchTab(btn.dataset.sysTab));
+  });
+
+  el.btnOpCopyStudentLink.addEventListener('click', () => copyTextHelper(el.opStudentPortalUrl.value, el.btnOpCopyStudentLink, '📋 Salin'));
+  el.btnOpCopyGuruLink.addEventListener('click', () => copyTextHelper(el.opGuruPortalUrl.value, el.btnOpCopyGuruLink, '📋 Salin'));
+  el.btnPgCopyStudentLink.addEventListener('click', () => copyTextHelper(el.pgStudentPortalUrl.value, el.btnPgCopyStudentLink, '📋 Salin Link Portal Siswa'));
+
+  el.opTSubjectSelect.addEventListener('change', () => {
+    el.opTSubjectCustom.classList.toggle('hidden', el.opTSubjectSelect.value !== '__custom__');
+  });
+  el.opSSubjectSelect.addEventListener('change', () => {
+    el.opSSubjectCustom.classList.toggle('hidden', el.opSSubjectSelect.value !== '__custom__');
+  });
+  el.opSTeacherSelect.addEventListener('change', syncScheduleFieldsFromSelectedTeacher);
+
+  // Operator: Simpan Guru
+  el.opTeacherForm.addEventListener('submit', async e => {
+    e.preventDefault();
+    const { subjectId, subjectName } = getSubjectFromControls(el.opTSubjectSelect, el.opTSubjectCustom);
+    const classes = [];
+    document.querySelectorAll('input[name="op-t-class"]:checked').forEach(cb => classes.push(cb.value));
+    const extra = el.opTClassExtra.value.trim();
+    if (extra) {
+      extra.split(',').map(x => x.trim()).filter(Boolean).forEach(x => {
+        if (!classes.includes(x)) classes.push(x);
+      });
+    }
+    if (classes.length === 0) {
+      alert('Pilih minimal 1 kelas yang diampu guru.');
+      return;
+    }
+    try {
+      await apiJson('/api/portal/teacher-save', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: el.opTEditId.value ? Number(el.opTEditId.value) : 0,
+          teacherName: el.opTName.value.trim(),
+          nip: el.opTNip.value.trim(),
+          subjectId,
+          subjectName,
+          classes
+        })
+      });
+      el.opTEditId.value = '';
+      el.opTFormTitle.textContent = '➕ Tambah Data Guru Baru';
+      el.btnOpCancelTeacher.classList.add('hidden');
+      el.opTName.value = '';
+      el.opTNip.value = '';
+      el.opTClassExtra.value = '';
+      await loadOperatorData();
+    } catch (err) {
+      alert(err.message);
+    }
+  });
+
+  el.btnOpCancelTeacher.addEventListener('click', () => {
+    el.opTEditId.value = '';
+    el.opTFormTitle.textContent = '➕ Tambah Data Guru Baru';
+    el.btnOpCancelTeacher.classList.add('hidden');
+    el.opTName.value = '';
+    el.opTNip.value = '';
+    el.opTClassExtra.value = '';
+  });
+
+  el.opTeachersTbody.addEventListener('click', async e => {
+    const btn = e.target.closest('button[data-op-t-action]');
+    if (!btn) return;
+    const action = btn.dataset.opTAction;
+    const id = Number(btn.dataset.id);
+    if (action === 'edit') {
+      const t = teachersList.find(x => x.id === id);
+      if (!t) return;
+      el.opTEditId.value = String(t.id);
+      el.opTFormTitle.textContent = `✏️ Edit Data Guru: ${t.teacherName}`;
+      el.btnOpCancelTeacher.classList.remove('hidden');
+      el.opTName.value = t.teacherName;
+      el.opTNip.value = t.nip;
+      setSubjectControls(el.opTSubjectSelect, el.opTSubjectCustom, t.subjectName);
+      const clsSet = new Set(t.classes || []);
+      document.querySelectorAll('input[name="op-t-class"]').forEach(cb => {
+        cb.checked = clsSet.has(cb.value);
+        clsSet.delete(cb.value);
+      });
+      el.opTClassExtra.value = Array.from(clsSet).join(', ');
+    } else if (action === 'delete') {
+      if (!confirm('Hapus data guru ini?')) return;
+      await apiJson('/api/portal/teacher-delete', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id })
+      });
+      await loadOperatorData();
+    }
+  });
+
+  // Operator: Simpan Jadwal Ujian
+  el.opScheduleForm.addEventListener('submit', async e => {
+    e.preventDefault();
+    const tid = Number(el.opSTeacherSelect.value || 0);
+    const tObj = teachersList.find(x => x.id === tid);
+    if (!tObj) {
+      alert('Tambahkan dan pilih Guru Pengampu terlebih dahulu.');
+      return;
+    }
+    const { subjectId, subjectName } = getSubjectFromControls(el.opSSubjectSelect, el.opSSubjectCustom);
+    try {
+      await apiJson('/api/portal/schedule-save', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: el.opSEditId.value ? Number(el.opSEditId.value) : 0,
+          teacherId: tObj.id,
+          teacherName: tObj.teacherName,
+          teacherNip: tObj.nip,
+          subjectId,
+          subjectName,
+          grade: el.opSGrade.value.trim(),
+          examDate: el.opSDate.value,
+          startTime: el.opSStartTime.value,
+          endTime: el.opSEndTime.value,
+          durationMinutes: Number(el.opSDuration.value) || 60,
+          maxExits: Number(el.opSMaxExits.value) || 3,
+          isActive: el.opSActive.checked
+        })
+      });
+      el.opSEditId.value = '';
+      el.opSFormTitle.textContent = '📅 Tambah Jadwal Ujian Siswa';
+      el.btnOpCancelSchedule.classList.add('hidden');
+      await loadOperatorData();
+    } catch (err) {
+      alert(err.message);
+    }
+  });
+
+  el.btnOpCancelSchedule.addEventListener('click', () => {
+    el.opSEditId.value = '';
+    el.opSFormTitle.textContent = '📅 Tambah Jadwal Ujian Siswa';
+    el.btnOpCancelSchedule.classList.add('hidden');
+  });
+
+  el.opSchedulesTbody.addEventListener('click', async e => {
+    const btn = e.target.closest('button[data-op-s-action]');
+    if (!btn) return;
+    const action = btn.dataset.opSAction;
+    const id = Number(btn.dataset.id);
+    const s = schedulesList.find(x => x.id === id);
+    if (action === 'fill-q' && s) {
+      el.pgGradeInput.value = s.grade;
+      setSubjectControls(el.pgSubjectSelect, el.pgSubjectCustom, s.subjectName);
+      switchTab('guru');
+    } else if (action === 'edit' && s) {
+      el.opSEditId.value = String(s.id);
+      el.opSFormTitle.textContent = `✏️ Edit Jadwal: ${s.subjectName} (${s.grade})`;
+      el.btnOpCancelSchedule.classList.remove('hidden');
+      if (s.teacherId) el.opSTeacherSelect.value = String(s.teacherId);
+      setSubjectControls(el.opSSubjectSelect, el.opSSubjectCustom, s.subjectName);
+      el.opSGrade.value = s.grade;
+      el.opSDate.value = s.examDate;
+      el.opSStartTime.value = s.startTime;
+      el.opSEndTime.value = s.endTime;
+      el.opSDuration.value = String(s.durationMinutes || 60);
+      el.opSMaxExits.value = String(s.maxExits || 3);
+      el.opSActive.checked = Boolean(s.isActive);
+    } else if (action === 'delete') {
+      if (!confirm('Hapus jadwal ujian ini?')) return;
+      await apiJson('/api/portal/schedule-delete', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id })
+      });
+      await loadOperatorData();
+    }
+  });
+
+  // Portal Guru NIP Login (bila lewat ?guru=SUB-X)
+  el.guruNipForm.addEventListener('submit', async e => {
+    e.preventDefault();
+    el.guruNipError.classList.add('hidden');
+    guruNip = el.guruNipInput.value.trim();
+    try {
+      await loadGuruBootstrap();
+      el.guruNipGate.classList.add('hidden');
+      el.guruWorkspace.classList.remove('hidden');
+      // Pilih otomatis mapel & kelas pertama milik guru ini
+      const firstPill = el.pgAssignedPills.querySelector('button[data-pick-pair-grade]');
+      if (firstPill) {
+        el.pgGradeInput.value = firstPill.dataset.pickPairGrade;
+        setSubjectControls(el.pgSubjectSelect, el.pgSubjectCustom, firstPill.dataset.pickPairSubj);
+      }
+      await loadGuruQuestionsForSelection();
+    } catch (err) {
+      guruNip = '';
+      el.guruNipError.textContent = err.message;
+      el.guruNipError.classList.remove('hidden');
+    }
+  });
+
+  // Portal Guru: Pilih Kelas / Mapel
+  el.pgAssignedPills.addEventListener('click', e => {
+    const btn = e.target.closest('button[data-pick-pair-grade]');
+    if (!btn) return;
+    el.pgGradeInput.value = btn.dataset.pickPairGrade;
+    setSubjectControls(el.pgSubjectSelect, el.pgSubjectCustom, btn.dataset.pickPairSubj);
+    loadGuruQuestionsForSelection();
+  });
+
+  el.pgGradeInput.addEventListener('change', loadGuruQuestionsForSelection);
+  el.pgSubjectSelect.addEventListener('change', () => {
+    el.pgSubjectCustom.classList.toggle('hidden', el.pgSubjectSelect.value !== '__custom__');
+    loadGuruQuestionsForSelection();
+  });
+  el.pgSubjectCustom.addEventListener('change', loadGuruQuestionsForSelection);
+
+  // Portal Guru: Soal Form + File + Gambar
+  el.tQImageInput.addEventListener('change', async () => {
+    const files = Array.from(el.tQImageInput.files || []);
+    for (const file of files) {
+      if (draftFormImages.length >= 4) break;
+      try {
+        const raw = await readFileAsDataUrl(file);
+        const compressed = window.DocClientParser ? await window.DocClientParser.compressImageDataUrl(raw) : raw;
+        draftFormImages.push(compressed);
+      } catch (err) {
+        alert(err.message);
+      }
+    }
+    el.tQImageInput.value = '';
+    renderFormImagesPreview();
+  });
+
+  el.tQImagesPreview.addEventListener('click', e => {
+    const btn = e.target.closest('button[data-remove-img]');
+    if (!btn) return;
+    draftFormImages.splice(Number(btn.dataset.removeImg), 1);
+    renderFormImagesPreview();
+  });
+
+  el.tQuestionForm.addEventListener('submit', e => {
+    e.preventDefault();
+    const item = {
+      q: el.tQText.value.trim(),
+      options: [
+        el.tOpt0.value.trim(),
+        el.tOpt1.value.trim(),
+        el.tOpt2.value.trim(),
+        el.tOpt3.value.trim()
+      ],
+      answer: Number(el.tQAnswer.value),
+      images: draftFormImages.slice()
+    };
+    const editIdx = Number(el.tQEditIdx.value);
+    if (editIdx >= 0 && editIdx < currentQuestions.length) {
+      currentQuestions[editIdx] = item;
+    } else {
+      currentQuestions.push(item);
+    }
+    hasUnsavedChanges = true;
+    resetQuestionForm();
+    renderGuruQuestionsList();
+  });
+
+  el.btnTCancelQEdit.addEventListener('click', resetQuestionForm);
+
+  el.tQuestionsList.addEventListener('click', e => {
+    const btn = e.target.closest('button[data-tq-action]');
+    if (!btn) return;
+    const action = btn.dataset.tqAction;
+    const idx = Number(btn.dataset.tqIdx);
+    if (action === 'edit') {
+      const q = currentQuestions[idx];
+      if (!q) return;
+      el.tQEditIdx.value = String(idx);
+      el.tQFormTitle.textContent = `✏️ Ubah Soal #${idx + 1}`;
+      el.btnTSaveQ.textContent = '💾 Simpan Perubahan Soal';
+      el.btnTCancelQEdit.classList.remove('hidden');
+      el.tQText.value = q.q;
+      el.tOpt0.value = q.options[0] || '';
+      el.tOpt1.value = q.options[1] || '';
+      el.tOpt2.value = q.options[2] || '';
+      el.tOpt3.value = q.options[3] || '';
+      el.tQAnswer.value = String(q.answer || 0);
+      draftFormImages = Array.isArray(q.images) ? q.images.slice() : [];
+      renderFormImagesPreview();
+      el.tQText.focus();
+    } else if (action === 'delete') {
+      if (!confirm(`Hapus Soal #${idx + 1}?`)) return;
+      currentQuestions.splice(idx, 1);
+      hasUnsavedChanges = true;
+      if (Number(el.tQEditIdx.value) === idx) resetQuestionForm();
+      renderGuruQuestionsList();
+    }
+  });
+
+  el.btnTToggleFile.addEventListener('click', () => {
+    el.tImportBox.classList.add('hidden');
+    el.tFileImportBox.classList.toggle('hidden');
+    el.tFileFeedback.textContent = '';
+  });
+  el.btnTCancelFile.addEventListener('click', () => el.tFileImportBox.classList.add('hidden'));
+
+  el.btnTRunFileImport.addEventListener('click', async () => {
+    const file = el.tFileInput.files && el.tFileInput.files[0];
+    if (!file) {
+      alert('Pilih file dokumen soal terlebih dahulu (.docx, .txt, .html, .csv, .json, atau .pdf).');
+      return;
+    }
+    el.btnTRunFileImport.disabled = true;
+    el.tFileFeedback.textContent = '⏳ Membaca isi file & mengekstrak gambar (jika ada)...';
+    el.tFileFeedback.style.color = '#64748b';
+    try {
+      let res = null;
+      if (window.DocClientParser) {
+        try {
+          res = await window.DocClientParser.parseFile(file);
+        } catch (clientErr) {
+          if (file.size > 2.5 * 1024 * 1024) throw clientErr;
+          res = null;
+        }
+      }
+      if (!res) {
+        if (file.size > 2.5 * 1024 * 1024) {
+          throw new Error('Ukuran file melebihi 2,5 MB untuk pemrosesan server. Gunakan format .docx atau .html.');
+        }
+        const dataUrl = await readFileAsDataUrl(file);
+        res = await apiJson('/api/teacher/parse-file', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ fileName: file.name, fileBase64: dataUrl })
+        });
+      }
+      const parsed = res.questions || [];
+      if (parsed.length === 0) {
+        el.tFileFeedback.textContent = (res.warnings || []).join(' ') || 'Tidak ditemukan soal valid di file.';
+        el.tFileFeedback.style.color = '#d97706';
+        return;
+      }
+      for (const qObj of parsed) {
+        if (Array.isArray(qObj.images) && qObj.images.length > 0 && window.DocClientParser) {
+          const comp = [];
+          for (const u of qObj.images) comp.push(await window.DocClientParser.compressImageDataUrl(u));
+          qObj.images = comp;
+        } else {
+          qObj.images = qObj.images || [];
+        }
+      }
+      currentQuestions = el.tFileReplace.checked ? parsed : currentQuestions.concat(parsed);
+      hasUnsavedChanges = true;
+      renderGuruQuestionsList();
+      const imgCount = parsed.reduce((acc, q) => acc + (q.images ? q.images.length : 0), 0);
+      const warnMsg = (res.warnings || []).length > 0 ? ' Catatan: ' + res.warnings.join(' ') : '';
+      el.tFileFeedback.textContent = `✅ Berhasil memuat ${parsed.length} soal` + (imgCount > 0 ? ` beserta ${imgCount} gambar` : '') + `. Klik "Simpan Soal ke Server Sekolah" di bawah agar tersimpan.${warnMsg}`;
+      el.tFileFeedback.style.color = '#059669';
+      el.tFileInput.value = '';
+    } catch (err) {
+      el.tFileFeedback.textContent = '❌ ' + err.message;
+      el.tFileFeedback.style.color = '#dc2626';
+    } finally {
+      el.btnTRunFileImport.disabled = false;
+    }
+  });
+
+  el.btnTToggleImport.addEventListener('click', () => {
+    el.tFileImportBox.classList.add('hidden');
+    el.tImportBox.classList.toggle('hidden');
+  });
+  el.btnTCancelImport.addEventListener('click', () => el.tImportBox.classList.add('hidden'));
+
+  el.btnTRunImport.addEventListener('click', () => {
+    try {
+      const items = parseBulkQuestionsInput(el.tImportText.value);
+      if (items.length === 0) {
+        alert('Tidak ada soal valid yang terbaca.');
+        return;
+      }
+      currentQuestions = el.tImportReplace.checked ? items : currentQuestions.concat(items);
+      hasUnsavedChanges = true;
+      el.tImportText.value = '';
+      el.tImportBox.classList.add('hidden');
+      renderGuruQuestionsList();
+    } catch (err) {
+      alert('Gagal membaca format impor: ' + err.message);
+    }
+  });
+
+  el.btnTLoadSample.addEventListener('click', async () => {
+    const gradeNumMatch = el.pgGradeInput.value.match(/[789]/);
+    const numGrade = gradeNumMatch ? gradeNumMatch[0] : '7';
+    const { subjectId } = getSubjectFromControls(el.pgSubjectSelect, el.pgSubjectCustom);
+    try {
+      const data = await apiJson(`/api/teacher/sample-questions?grade=${encodeURIComponent(numGrade)}&subjectId=${encodeURIComponent(subjectId || 'matematika')}`);
+      const samples = (data.questions || []).map(q => Object.assign({}, q, { images: [] }));
+      if (samples.length === 0) {
+        alert('Contoh soal untuk mata pelajaran ini belum tersedia.');
+        return;
+      }
+      currentQuestions = currentQuestions.concat(samples);
+      hasUnsavedChanges = true;
+      renderGuruQuestionsList();
+    } catch (err) {
+      alert(err.message);
+    }
+  });
+
+  el.btnPgSaveAll.addEventListener('click', saveGuruQuestionsToServer);
+
+  // Rekapitulasi listeners
+  el.recapGradeFilter.addEventListener('change', loadRecapData);
+  el.recapSubjectFilter.addEventListener('change', loadRecapData);
+  el.recapSearch.addEventListener('input', loadRecapData);
+  el.btnRecapRefresh.addEventListener('click', loadRecapData);
+  el.btnExportCsv.addEventListener('click', exportRecapCsv);
+  el.btnCloseSubmDetail.addEventListener('click', () => el.modalSubmDetail.classList.add('hidden'));
+
+  el.proctorTableBody.addEventListener('click', async e => {
+    const btn = e.target.closest('button[data-subm-action]');
+    if (!btn) return;
+    const action = btn.dataset.submAction;
+    const id = Number(btn.dataset.submId);
+    if (action === 'view') {
+      openSubmissionDetail(id);
+    } else if (action === 'delete') {
+      if (!confirm('Hapus hasil siswa ini?')) return;
+      await apiJson('/api/portal/submission-delete', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ schoolCode, nip: guruNip, id })
+      });
+      await loadRecapData();
+    }
+  });
+
+  el.btnResetAllData.addEventListener('click', async () => {
+    if (!confirm('Hapus SELURUH hasil ujian siswa di sekolah ini?')) return;
+    await apiJson('/api/portal/submission-delete', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ schoolCode, nip: guruNip, deleteAll: true })
+    });
+    await loadRecapData();
+  });
+
+  return {
+    initOperator,
+    initGuruLink
+  };
+})();

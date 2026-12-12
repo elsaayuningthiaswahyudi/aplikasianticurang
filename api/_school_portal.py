@@ -1,0 +1,1247 @@
+"""
+Modul Portal Sekolah Terpadu (Portal Operator, Portal Guru, & Portal Siswa).
+Mendukung SQLite (server lokal) dan Postgres (Vercel), terisolasi per school_id (subscription.id):
+- Portal Operator: Kelola data guru (Nama, NIP, Mapel, Kelas) & Jadwal Ujian (Tanggal/Hari, Pukul Mulai-Selesai, Mapel, Kelas, Guru).
+- Portal Guru: Kelola & simpan soal mandiri (manual, impor teks, atau file Word/HTML/TXT + gambar) per Mapel & Kelas.
+- Portal Siswa (?siswa=SUB-X): Login siswa (Nama, NISN, Kelas), melihat daftar pelajaran yang dijadwalkan hari itu, dan mengerjakan dengan mode anti-curang.
+"""
+import datetime
+import json
+import re
+
+from api._teacher import _validate_questions_list
+
+
+def _utc_now():
+    return datetime.datetime.now(datetime.timezone.utc)
+
+
+def _utc_iso():
+    return _utc_now().replace(microsecond=0).isoformat()
+
+
+def _wib_now():
+    return _utc_now() + datetime.timedelta(hours=7)
+
+
+def _wib_today_str():
+    return _wib_now().strftime("%Y-%m-%d")
+
+
+def _wib_time_str():
+    return _wib_now().strftime("%H:%M")
+
+
+def _sql(mode: str, query: str) -> str:
+    return query.replace("?", "%s") if mode == "postgres" else query
+
+
+def _open_conn(mode: str, get_pg_conn, get_sqlite_db):
+    if mode == "postgres":
+        return get_pg_conn(), False
+    return get_sqlite_db(), True
+
+
+def _norm_key(val: str) -> str:
+    return re.sub(r"\s+", " ", str(val or "").strip().lower())
+
+
+def _parse_school_id_from_code(school_code: str) -> int:
+    s = str(school_code or "").strip().upper()
+    m = re.match(r"^(?:SUB-|SEK-)?(\d+)$", s)
+    if m:
+        return int(m.group(1))
+    return 0
+
+
+def init_portal_tables_sqlite(conn):
+    conn.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS portal_teachers (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            school_id INTEGER NOT NULL,
+            teacher_name TEXT NOT NULL,
+            nip TEXT NOT NULL,
+            subject_name TEXT NOT NULL,
+            subject_id TEXT DEFAULT '',
+            classes_json TEXT NOT NULL DEFAULT '[]',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_portal_teachers_school
+            ON portal_teachers (school_id, teacher_name);
+
+        CREATE TABLE IF NOT EXISTS portal_schedules (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            school_id INTEGER NOT NULL,
+            teacher_id INTEGER,
+            teacher_name TEXT NOT NULL,
+            teacher_nip TEXT DEFAULT '',
+            subject_name TEXT NOT NULL,
+            subject_id TEXT DEFAULT '',
+            grade TEXT NOT NULL,
+            exam_date TEXT NOT NULL,
+            start_time TEXT NOT NULL DEFAULT '00:00',
+            end_time TEXT NOT NULL DEFAULT '23:59',
+            duration_minutes INTEGER NOT NULL DEFAULT 60,
+            max_exits INTEGER NOT NULL DEFAULT 3,
+            is_active INTEGER NOT NULL DEFAULT 1,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_portal_schedules_school
+            ON portal_schedules (school_id, exam_date, start_time);
+
+        CREATE TABLE IF NOT EXISTS portal_questions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            school_id INTEGER NOT NULL,
+            grade_key TEXT NOT NULL,
+            subject_key TEXT NOT NULL,
+            grade_label TEXT NOT NULL,
+            subject_label TEXT NOT NULL,
+            question_text TEXT NOT NULL,
+            options_json TEXT NOT NULL,
+            correct_index INTEGER NOT NULL,
+            images_json TEXT NOT NULL DEFAULT '[]',
+            sort_order INTEGER NOT NULL DEFAULT 0,
+            updated_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_portal_questions_lookup
+            ON portal_questions (school_id, grade_key, subject_key, sort_order, id);
+
+        CREATE TABLE IF NOT EXISTS portal_submissions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            school_id INTEGER NOT NULL,
+            schedule_id INTEGER NOT NULL,
+            teacher_name TEXT NOT NULL,
+            teacher_nip TEXT DEFAULT '',
+            subject_name TEXT NOT NULL,
+            grade TEXT NOT NULL,
+            student_name TEXT NOT NULL,
+            nisn TEXT NOT NULL,
+            score INTEGER NOT NULL,
+            correct_count INTEGER NOT NULL,
+            total_questions INTEGER NOT NULL,
+            submit_mode TEXT NOT NULL,
+            submit_label TEXT NOT NULL,
+            reason_text TEXT DEFAULT '',
+            exit_count INTEGER NOT NULL DEFAULT 0,
+            max_exits INTEGER NOT NULL DEFAULT 3,
+            camera_violations INTEGER NOT NULL DEFAULT 0,
+            camera_simulated INTEGER NOT NULL DEFAULT 0,
+            answers_json TEXT NOT NULL,
+            logs_json TEXT NOT NULL,
+            snapshots_json TEXT NOT NULL,
+            submitted_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_portal_submissions_school
+            ON portal_submissions (school_id, schedule_id, submitted_at);
+        """
+    )
+
+
+def init_portal_tables_pg(cur):
+    cur.execute(
+        """
+        CREATE TABLE IF NOT EXISTS portal_teachers (
+            id SERIAL PRIMARY KEY,
+            school_id INTEGER NOT NULL REFERENCES subscriptions(id) ON DELETE CASCADE,
+            teacher_name TEXT NOT NULL,
+            nip TEXT NOT NULL,
+            subject_name TEXT NOT NULL,
+            subject_id TEXT DEFAULT '',
+            classes_json TEXT NOT NULL DEFAULT '[]',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_portal_teachers_school
+            ON portal_teachers (school_id, teacher_name);
+
+        CREATE TABLE IF NOT EXISTS portal_schedules (
+            id SERIAL PRIMARY KEY,
+            school_id INTEGER NOT NULL REFERENCES subscriptions(id) ON DELETE CASCADE,
+            teacher_id INTEGER,
+            teacher_name TEXT NOT NULL,
+            teacher_nip TEXT DEFAULT '',
+            subject_name TEXT NOT NULL,
+            subject_id TEXT DEFAULT '',
+            grade TEXT NOT NULL,
+            exam_date TEXT NOT NULL,
+            start_time TEXT NOT NULL DEFAULT '00:00',
+            end_time TEXT NOT NULL DEFAULT '23:59',
+            duration_minutes INTEGER NOT NULL DEFAULT 60,
+            max_exits INTEGER NOT NULL DEFAULT 3,
+            is_active INTEGER NOT NULL DEFAULT 1,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_portal_schedules_school
+            ON portal_schedules (school_id, exam_date, start_time);
+
+        CREATE TABLE IF NOT EXISTS portal_questions (
+            id SERIAL PRIMARY KEY,
+            school_id INTEGER NOT NULL REFERENCES subscriptions(id) ON DELETE CASCADE,
+            grade_key TEXT NOT NULL,
+            subject_key TEXT NOT NULL,
+            grade_label TEXT NOT NULL,
+            subject_label TEXT NOT NULL,
+            question_text TEXT NOT NULL,
+            options_json TEXT NOT NULL,
+            correct_index INTEGER NOT NULL,
+            images_json TEXT NOT NULL DEFAULT '[]',
+            sort_order INTEGER NOT NULL DEFAULT 0,
+            updated_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_portal_questions_lookup
+            ON portal_questions (school_id, grade_key, subject_key, sort_order, id);
+
+        CREATE TABLE IF NOT EXISTS portal_submissions (
+            id SERIAL PRIMARY KEY,
+            school_id INTEGER NOT NULL REFERENCES subscriptions(id) ON DELETE CASCADE,
+            schedule_id INTEGER NOT NULL,
+            teacher_name TEXT NOT NULL,
+            teacher_nip TEXT DEFAULT '',
+            subject_name TEXT NOT NULL,
+            grade TEXT NOT NULL,
+            student_name TEXT NOT NULL,
+            nisn TEXT NOT NULL,
+            score INTEGER NOT NULL,
+            correct_count INTEGER NOT NULL,
+            total_questions INTEGER NOT NULL,
+            submit_mode TEXT NOT NULL,
+            submit_label TEXT NOT NULL,
+            reason_text TEXT DEFAULT '',
+            exit_count INTEGER NOT NULL DEFAULT 0,
+            max_exits INTEGER NOT NULL DEFAULT 3,
+            camera_violations INTEGER NOT NULL DEFAULT 0,
+            camera_simulated INTEGER NOT NULL DEFAULT 0,
+            answers_json TEXT NOT NULL,
+            logs_json TEXT NOT NULL,
+            snapshots_json TEXT NOT NULL,
+            submitted_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_portal_submissions_school
+            ON portal_submissions (school_id, schedule_id, submitted_at);
+        """
+    )
+
+
+def _format_teacher(row) -> dict:
+    try:
+        classes = json.loads(row["classes_json"] or "[]")
+    except Exception:
+        classes = []
+    return {
+        "id": row["id"],
+        "teacherName": row["teacher_name"],
+        "nip": row["nip"],
+        "subjectName": row["subject_name"],
+        "subjectId": row["subject_id"] or "",
+        "classes": classes,
+        "updatedAt": row["updated_at"],
+    }
+
+
+def _get_question_counts_map(conn, mode: str, school_id: int) -> dict:
+    rows = conn.execute(
+        _sql(
+            mode,
+            """
+            SELECT grade_key, subject_key, COUNT(*) AS cnt
+            FROM portal_questions
+            WHERE school_id = ?
+            GROUP BY grade_key, subject_key
+            """,
+        ),
+        (school_id,),
+    ).fetchall()
+    counts = {}
+    for r in rows:
+        counts[f"{r['grade_key']}||{r['subject_key']}"] = int(r["cnt"])
+    return counts
+
+
+def _format_schedule(row, q_counts: dict = None) -> dict:
+    gk = _norm_key(row["grade"])
+    sk = _norm_key(row["subject_name"])
+    q_cnt = q_counts.get(f"{gk}||{sk}", 0) if q_counts is not None else 0
+    return {
+        "id": row["id"],
+        "teacherId": row["teacher_id"],
+        "teacherName": row["teacher_name"],
+        "teacherNip": row["teacher_nip"] or "",
+        "subjectName": row["subject_name"],
+        "subjectId": row["subject_id"] or "",
+        "grade": row["grade"],
+        "examDate": row["exam_date"],
+        "startTime": row["start_time"],
+        "endTime": row["end_time"],
+        "durationMinutes": int(row["duration_minutes"] or 60),
+        "maxExits": int(row["max_exits"] or 3),
+        "isActive": bool(row["is_active"]),
+        "questionCount": int(q_cnt),
+        "updatedAt": row["updated_at"],
+    }
+
+
+def _resolve_school_for_guru(conn, mode: str, headers, school_code: str, nip: str, get_active_subscription):
+    """Mengizinkan akses Portal Guru baik dari sesi berlangganan sekolah aktif maupun link ?guru=SUB-X dengan NIP guru terdaftar."""
+    sub, err = get_active_subscription(headers)
+    if not err and sub:
+        return sub["id"], sub["customer_name"], None
+
+    sid = _parse_school_id_from_code(school_code)
+    if sid <= 0:
+        return 0, "", "Silakan login berlangganan sekolah atau gunakan link Portal Guru yang valid."
+
+    sub_row = conn.execute(
+        _sql(mode, "SELECT id, customer_name, status FROM subscriptions WHERE id = ?"),
+        (sid,),
+    ).fetchone()
+    if not sub_row or sub_row["status"] != "active":
+        return 0, "", "Akun sekolah tidak ditemukan atau lisensi tidak aktif."
+
+    nip_clean = str(nip or "").strip()
+    if not nip_clean:
+        return 0, "", "Masukkan NIP Guru yang didaftarkan oleh Operator untuk membuka Portal Guru."
+
+    teacher_row = conn.execute(
+        _sql(mode, "SELECT id FROM portal_teachers WHERE school_id = ? AND LOWER(nip) = ?"),
+        (sid, nip_clean.lower()),
+    ).fetchone()
+    if not teacher_row:
+        return 0, "", "NIP Guru tidak terdaftar di sekolah ini. Hubungi Operator Sekolah."
+
+    return sid, sub_row["customer_name"], None
+
+
+def _get_school_by_code(conn, mode: str, school_code: str):
+    sid = _parse_school_id_from_code(school_code)
+    if sid <= 0:
+        return None
+    return conn.execute(
+        _sql(mode, "SELECT id, customer_name, status FROM subscriptions WHERE id = ?"),
+        (sid,),
+    ).fetchone()
+
+
+def _check_schedule_window(sched_row, client_date: str, client_time: str) -> tuple:
+    if not bool(sched_row["is_active"]):
+        return "closed", "Ujian ini sedang dinonaktifkan oleh Operator Sekolah."
+    today = client_date if (len(client_date) == 10 and client_date[4] == "-") else _wib_today_str()
+    now_hm = client_time if (len(client_time) == 5 and client_time[2] == ":") else _wib_time_str()
+    ex_date = sched_row["exam_date"]
+    if ex_date > today:
+        return "future", f"Jadwal tanggal {ex_date}"
+    if ex_date < today:
+        return "past", f"Jadwal tanggal {ex_date} sudah lewat"
+    st = sched_row["start_time"] or "00:00"
+    et = sched_row["end_time"] or "23:59"
+    if now_hm < st:
+        return "before_time", f"Ujian dimulai pukul {st}"
+    if now_hm > et:
+        return "after_time", f"Waktu ujian berakhir pukul {et}"
+    return "open", ""
+
+
+def handle_portal_get(route: str, qs: dict, headers, deps: dict):
+    mode = deps["get_storage_mode"]()
+    if mode == "ephemeral":
+        return deps["ephemeral_error"]()
+
+    conn, should_close = _open_conn(mode, deps["get_pg_conn"], deps["get_sqlite_db"])
+    try:
+        # ---- ENDPOINT KHUSUS PORTAL SISWA (Tanpa login paywall) ----
+        if route == "portal/student-info":
+            school_code = (qs.get("schoolCode") or [""])[0].strip()
+            sub_row = _get_school_by_code(conn, mode, school_code)
+            if not sub_row:
+                return 404, {"error": "Link Portal Siswa tidak valid atau sekolah tidak ditemukan."}, None
+            sid = sub_row["id"]
+            if sub_row["status"] != "active":
+                return 403, {"error": "Lisensi sekolah sedang tidak aktif. Hubungi Operator Sekolah."}, None
+
+            # Kumpulkan kelas dari jadwal & guru yang ada, minimal Kelas 7, 8, 9
+            class_set = {"Kelas 7", "Kelas 8", "Kelas 9"}
+            s_rows = conn.execute(
+                _sql(mode, "SELECT DISTINCT grade FROM portal_schedules WHERE school_id = ?"),
+                (sid,),
+            ).fetchall()
+            for r in s_rows:
+                if r["grade"] and r["grade"].strip():
+                    class_set.add(r["grade"].strip())
+            t_rows = conn.execute(
+                _sql(mode, "SELECT classes_json FROM portal_teachers WHERE school_id = ?"),
+                (sid,),
+            ).fetchall()
+            for r in t_rows:
+                try:
+                    for c in json.loads(r["classes_json"] or "[]"):
+                        if str(c).strip():
+                            class_set.add(str(c).strip())
+                except Exception:
+                    pass
+
+            return (
+                200,
+                {
+                    "schoolName": sub_row["customer_name"],
+                    "schoolCode": f"SUB-{sid}",
+                    "classes": sorted(class_set),
+                },
+                None,
+            )
+
+        if route == "portal/student-exams":
+            school_code = (qs.get("schoolCode") or [""])[0].strip()
+            grade = (qs.get("grade") or [""])[0].strip()
+            nisn = (qs.get("nisn") or [""])[0].strip()
+            client_date = (qs.get("clientDate") or [""])[0].strip()
+            client_time = (qs.get("clientTime") or [""])[0].strip()
+
+            sub_row = _get_school_by_code(conn, mode, school_code)
+            if not sub_row:
+                return 404, {"error": "Sekolah tidak ditemukan."}, None
+            if not grade:
+                return 400, {"error": "Pilih kelas Anda terlebih dahulu."}, None
+
+            sid = sub_row["id"]
+            today = client_date if (len(client_date) == 10 and client_date[4] == "-") else _wib_today_str()
+            q_counts = _get_question_counts_map(conn, mode, sid)
+
+            sched_rows = conn.execute(
+                _sql(
+                    mode,
+                    """
+                    SELECT * FROM portal_schedules
+                    WHERE school_id = ? AND LOWER(grade) = ?
+                    ORDER BY exam_date ASC, start_time ASC, id ASC
+                    """,
+                ),
+                (sid, _norm_key(grade)),
+            ).fetchall()
+
+            # Ambil riwayat ujian siswa yang sudah disubmit
+            done_map = {}
+            if nisn:
+                subm_rows = conn.execute(
+                    _sql(
+                        mode,
+                        """
+                        SELECT * FROM portal_submissions
+                        WHERE school_id = ? AND LOWER(nisn) = ? AND LOWER(grade) = ?
+                        ORDER BY submitted_at DESC
+                        """,
+                    ),
+                    (sid, nisn.lower(), _norm_key(grade)),
+                ).fetchall()
+                for sr in subm_rows:
+                    key = f"{sr['schedule_id']}"
+                    subj_key = _norm_key(sr["subject_name"])
+                    done_data = {
+                        "id": sr["id"],
+                        "scheduleId": sr["schedule_id"],
+                        "subjectName": sr["subject_name"],
+                        "teacherName": sr["teacher_name"],
+                        "grade": sr["grade"],
+                        "studentName": sr["student_name"],
+                        "nisn": sr["nisn"],
+                        "score": sr["score"],
+                        "correctCount": sr["correct_count"],
+                        "totalQuestions": sr["total_questions"],
+                        "submitMode": sr["submit_mode"],
+                        "submitLabel": sr["submit_label"],
+                        "reasonText": sr["reason_text"],
+                        "exitCount": sr["exit_count"],
+                        "maxExits": sr["max_exits"],
+                        "cameraViolations": sr["camera_violations"],
+                        "cameraSimulated": bool(sr["camera_simulated"]),
+                        "logs": json.loads(sr["logs_json"] or "[]"),
+                        "submittedAt": sr["submitted_at"],
+                    }
+                    done_map[key] = done_data
+                    done_map["subj:" + subj_key] = done_data
+
+            today_exams = []
+            other_exams = []
+            for r in sched_rows:
+                item = _format_schedule(r, q_counts)
+                win_status, win_reason = _check_schedule_window(r, client_date, client_time)
+                completed = done_map.get(str(r["id"])) or done_map.get("subj:" + _norm_key(r["subject_name"]))
+                item["windowStatus"] = win_status
+                item["windowReason"] = win_reason
+                item["completed"] = completed
+                if r["exam_date"] == today:
+                    today_exams.append(item)
+                else:
+                    other_exams.append(item)
+
+            return (
+                200,
+                {
+                    "schoolName": sub_row["customer_name"],
+                    "todayDate": today,
+                    "todayExams": today_exams,
+                    "otherExams": other_exams,
+                },
+                None,
+            )
+
+        if route == "portal/student-exam-start":
+            school_code = (qs.get("schoolCode") or [""])[0].strip()
+            nisn = (qs.get("nisn") or [""])[0].strip()
+            client_date = (qs.get("clientDate") or [""])[0].strip()
+            client_time = (qs.get("clientTime") or [""])[0].strip()
+            try:
+                schedule_id = int((qs.get("scheduleId") or ["0"])[0])
+            except ValueError:
+                schedule_id = 0
+
+            sub_row = _get_school_by_code(conn, mode, school_code)
+            if not sub_row or schedule_id <= 0 or not nisn:
+                return 400, {"error": "Data ujian atau NISN siswa tidak valid."}, None
+            sid = sub_row["id"]
+
+            sched = conn.execute(
+                _sql(mode, "SELECT * FROM portal_schedules WHERE id = ? AND school_id = ?"),
+                (schedule_id, sid),
+            ).fetchone()
+            if not sched:
+                return 404, {"error": "Jadwal ujian tidak ditemukan."}, None
+
+            prev = conn.execute(
+                _sql(
+                    mode,
+                    """
+                    SELECT * FROM portal_submissions
+                    WHERE school_id = ? AND schedule_id = ? AND LOWER(nisn) = ?
+                    """,
+                ),
+                (sid, schedule_id, nisn.lower()),
+            ).fetchone()
+            if prev:
+                return 409, {"error": "Anda sudah menyelesaikan ujian mata pelajaran ini."}, None
+
+            win_status, win_reason = _check_schedule_window(sched, client_date, client_time)
+            if win_status != "open":
+                return 403, {"error": win_reason or "Ujian tidak dapat diakses saat ini."}, None
+
+            q_rows = conn.execute(
+                _sql(
+                    mode,
+                    """
+                    SELECT id, question_text, options_json, images_json
+                    FROM portal_questions
+                    WHERE school_id = ? AND grade_key = ? AND subject_key = ?
+                    ORDER BY sort_order ASC, id ASC
+                    """,
+                ),
+                (sid, _norm_key(sched["grade"]), _norm_key(sched["subject_name"])),
+            ).fetchall()
+            if not q_rows:
+                return 400, {"error": "Guru pengampu belum memasukkan soal untuk mata pelajaran ini."}, None
+
+            questions = []
+            for qr in q_rows:
+                try:
+                    imgs = json.loads(qr["images_json"] or "[]")
+                except Exception:
+                    imgs = []
+                questions.append({
+                    "id": qr["id"],
+                    "q": qr["question_text"],
+                    "options": json.loads(qr["options_json"]),
+                    "images": imgs,
+                })
+
+            return (
+                200,
+                {
+                    "schedule": _format_schedule(sched),
+                    "questions": questions,
+                },
+                None,
+            )
+
+        # ---- ENDPOINT PORTAL GURU (Boleh via sas_session ATAU link ?guru=SUB-X + NIP) ----
+        if route == "portal/guru-bootstrap":
+            school_code = (qs.get("schoolCode") or [""])[0].strip()
+            nip = (qs.get("nip") or [""])[0].strip()
+            sid, school_name, err_msg = _resolve_school_for_guru(
+                conn, mode, headers, school_code, nip, deps["get_active_subscription"]
+            )
+            if err_msg:
+                return 401, {"error": err_msg}, None
+
+            q_counts = _get_question_counts_map(conn, mode, sid)
+            t_rows = conn.execute(
+                _sql(mode, "SELECT * FROM portal_teachers WHERE school_id = ? ORDER BY teacher_name ASC, id ASC"),
+                (sid,),
+            ).fetchall()
+            s_rows = conn.execute(
+                _sql(mode, "SELECT * FROM portal_schedules WHERE school_id = ? ORDER BY exam_date ASC, start_time ASC, id ASC"),
+                (sid,),
+            ).fetchall()
+
+            return (
+                200,
+                {
+                    "schoolName": school_name,
+                    "schoolCode": f"SUB-{sid}",
+                    "teachers": [_format_teacher(t) for t in t_rows],
+                    "schedules": [_format_schedule(s, q_counts) for s in s_rows],
+                    "questionCounts": q_counts,
+                    "serverWibDate": _wib_today_str(),
+                },
+                None,
+            )
+
+        if route == "portal/guru-questions":
+            school_code = (qs.get("schoolCode") or [""])[0].strip()
+            nip = (qs.get("nip") or [""])[0].strip()
+            grade = (qs.get("grade") or [""])[0].strip()
+            subject_name = (qs.get("subjectName") or [""])[0].strip()
+            sid, _, err_msg = _resolve_school_for_guru(
+                conn, mode, headers, school_code, nip, deps["get_active_subscription"]
+            )
+            if err_msg:
+                return 401, {"error": err_msg}, None
+            if not grade or not subject_name:
+                return 400, {"error": "Kelas dan mata pelajaran wajib dipilih."}, None
+
+            q_rows = conn.execute(
+                _sql(
+                    mode,
+                    """
+                    SELECT id, question_text, options_json, correct_index, images_json
+                    FROM portal_questions
+                    WHERE school_id = ? AND grade_key = ? AND subject_key = ?
+                    ORDER BY sort_order ASC, id ASC
+                    """,
+                ),
+                (sid, _norm_key(grade), _norm_key(subject_name)),
+            ).fetchall()
+            questions = []
+            for qr in q_rows:
+                try:
+                    imgs = json.loads(qr["images_json"] or "[]")
+                except Exception:
+                    imgs = []
+                questions.append({
+                    "id": qr["id"],
+                    "q": qr["question_text"],
+                    "options": json.loads(qr["options_json"]),
+                    "answer": int(qr["correct_index"]),
+                    "images": imgs,
+                })
+            return 200, {"questions": questions}, None
+
+        if route == "portal/submissions":
+            school_code = (qs.get("schoolCode") or [""])[0].strip()
+            nip = (qs.get("nip") or [""])[0].strip()
+            sid, _, err_msg = _resolve_school_for_guru(
+                conn, mode, headers, school_code, nip, deps["get_active_subscription"]
+            )
+            if err_msg:
+                return 401, {"error": err_msg}, None
+
+            grade_f = (qs.get("grade") or ["all"])[0].strip()
+            subj_f = (qs.get("subjectName") or ["all"])[0].strip()
+            q_search = (qs.get("q") or [""])[0].strip().lower()
+
+            rows = conn.execute(
+                _sql(
+                    mode,
+                    "SELECT * FROM portal_submissions WHERE school_id = ? ORDER BY submitted_at DESC, id DESC",
+                ),
+                (sid,),
+            ).fetchall()
+
+            items = []
+            recent_snapshots = []
+            for r in rows:
+                if grade_f != "all" and _norm_key(r["grade"]) != _norm_key(grade_f):
+                    continue
+                if subj_f != "all" and _norm_key(r["subject_name"]) != _norm_key(subj_f):
+                    continue
+                if q_search and q_search not in r["student_name"].lower() and q_search not in r["nisn"].lower():
+                    continue
+                try:
+                    snaps = json.loads(r["snapshots_json"] or "[]")
+                except Exception:
+                    snaps = []
+                items.append({
+                    "id": r["id"],
+                    "scheduleId": r["schedule_id"],
+                    "teacherName": r["teacher_name"],
+                    "teacherNip": r["teacher_nip"],
+                    "subjectName": r["subject_name"],
+                    "grade": r["grade"],
+                    "studentName": r["student_name"],
+                    "nisn": r["nisn"],
+                    "score": r["score"],
+                    "correctCount": r["correct_count"],
+                    "totalQuestions": r["total_questions"],
+                    "submitMode": r["submit_mode"],
+                    "submitLabel": r["submit_label"],
+                    "exitCount": r["exit_count"],
+                    "maxExits": r["max_exits"],
+                    "cameraViolations": r["camera_violations"],
+                    "cameraSimulated": bool(r["camera_simulated"]),
+                    "submittedAt": r["submitted_at"],
+                })
+                for s in snaps:
+                    if len(recent_snapshots) < 24:
+                        sc = dict(s)
+                        sc["subjectName"] = r["subject_name"]
+                        sc["studentName"] = s.get("studentName") or r["student_name"]
+                        sc["grade"] = s.get("grade") or r["grade"]
+                        recent_snapshots.append(sc)
+            return 200, {"submissions": items, "recentSnapshots": recent_snapshots}, None
+
+        if route == "portal/submission-detail":
+            school_code = (qs.get("schoolCode") or [""])[0].strip()
+            nip = (qs.get("nip") or [""])[0].strip()
+            sid, _, err_msg = _resolve_school_for_guru(
+                conn, mode, headers, school_code, nip, deps["get_active_subscription"]
+            )
+            if err_msg:
+                return 401, {"error": err_msg}, None
+            try:
+                subm_id = int((qs.get("id") or ["0"])[0])
+            except ValueError:
+                subm_id = 0
+            r = conn.execute(
+                _sql(mode, "SELECT * FROM portal_submissions WHERE id = ? AND school_id = ?"),
+                (subm_id, sid),
+            ).fetchone()
+            if not r:
+                return 404, {"error": "Data jawaban siswa tidak ditemukan."}, None
+            return (
+                200,
+                {
+                    "submission": {
+                        "id": r["id"],
+                        "teacherName": r["teacher_name"],
+                        "teacherNip": r["teacher_nip"],
+                        "subjectName": r["subject_name"],
+                        "grade": r["grade"],
+                        "studentName": r["student_name"],
+                        "nisn": r["nisn"],
+                        "score": r["score"],
+                        "correctCount": r["correct_count"],
+                        "totalQuestions": r["total_questions"],
+                        "submitMode": r["submit_mode"],
+                        "submitLabel": r["submit_label"],
+                        "reasonText": r["reason_text"],
+                        "exitCount": r["exit_count"],
+                        "maxExits": r["max_exits"],
+                        "cameraViolations": r["camera_violations"],
+                        "cameraSimulated": bool(r["camera_simulated"]),
+                        "answersDetail": json.loads(r["answers_json"] or "[]"),
+                        "logs": json.loads(r["logs_json"] or "[]"),
+                        "snapshots": json.loads(r["snapshots_json"] or "[]"),
+                        "submittedAt": r["submitted_at"],
+                    }
+                },
+                None,
+            )
+
+        # ---- ENDPOINT KHUSUS PORTAL OPERATOR (Wajib sesi sekolah aktif) ----
+        sub, err = deps["get_active_subscription"](headers)
+        if err:
+            return 402, {"error": "Berlangganan sekolah diperlukan untuk membuka Portal Operator.", "reason": err}, None
+        sid = sub["id"]
+
+        if route == "portal/operator-data":
+            q_counts = _get_question_counts_map(conn, mode, sid)
+            t_rows = conn.execute(
+                _sql(mode, "SELECT * FROM portal_teachers WHERE school_id = ? ORDER BY teacher_name ASC, id ASC"),
+                (sid,),
+            ).fetchall()
+            s_rows = conn.execute(
+                _sql(mode, "SELECT * FROM portal_schedules WHERE school_id = ? ORDER BY exam_date ASC, start_time ASC, id ASC"),
+                (sid,),
+            ).fetchall()
+            return (
+                200,
+                {
+                    "schoolName": sub["customer_name"],
+                    "schoolCode": f"SUB-{sid}",
+                    "teachers": [_format_teacher(t) for t in t_rows],
+                    "schedules": [_format_schedule(s, q_counts) for s in s_rows],
+                    "questionCounts": q_counts,
+                    "serverWibDate": _wib_today_str(),
+                },
+                None,
+            )
+
+        return 404, {"error": "Endpoint portal tidak ditemukan."}, None
+    finally:
+        if should_close:
+            conn.close()
+
+
+def handle_portal_post(route: str, headers, body: dict, deps: dict):
+    mode = deps["get_storage_mode"]()
+    if mode == "ephemeral":
+        return deps["ephemeral_error"]()
+
+    conn, should_close = _open_conn(mode, deps["get_pg_conn"], deps["get_sqlite_db"])
+    try:
+        # ---- SUBMIT JAWABAN SISWA DARI PORTAL SISWA ----
+        if route == "portal/student-exam-submit":
+            school_code = str(body.get("schoolCode") or "").strip()
+            student_name = str(body.get("studentName") or "").strip()
+            nisn = str(body.get("nisn") or "").strip()
+            submit_mode = str(body.get("submitMode") or "MANUAL").strip()
+            reason_text = str(body.get("reasonText") or "").strip()
+            answers_arr = body.get("answers") if isinstance(body.get("answers"), list) else []
+            question_ids = body.get("questionIds")
+            logs = body.get("logs") if isinstance(body.get("logs"), list) else []
+            snapshots = body.get("snapshots") if isinstance(body.get("snapshots"), list) else []
+            try:
+                schedule_id = int(body.get("scheduleId") or 0)
+            except (TypeError, ValueError):
+                schedule_id = 0
+
+            sub_row = _get_school_by_code(conn, mode, school_code)
+            if not sub_row or schedule_id <= 0 or len(student_name) < 2 or not nisn:
+                return 400, {"error": "Data pengumpulan ujian tidak lengkap."}, None
+            sid = sub_row["id"]
+
+            sched = conn.execute(
+                _sql(mode, "SELECT * FROM portal_schedules WHERE id = ? AND school_id = ?"),
+                (schedule_id, sid),
+            ).fetchone()
+            if not sched:
+                return 404, {"error": "Jadwal ujian tidak ditemukan."}, None
+
+            prev = conn.execute(
+                _sql(
+                    mode,
+                    "SELECT id FROM portal_submissions WHERE school_id = ? AND schedule_id = ? AND LOWER(nisn) = ?",
+                ),
+                (sid, schedule_id, nisn.lower()),
+            ).fetchone()
+            if prev:
+                return 409, {"error": "Anda sudah mengumpulkan ujian ini sebelumnya."}, None
+
+            q_rows = conn.execute(
+                _sql(
+                    mode,
+                    """
+                    SELECT id, question_text, options_json, correct_index, images_json
+                    FROM portal_questions
+                    WHERE school_id = ? AND grade_key = ? AND subject_key = ?
+                    ORDER BY sort_order ASC, id ASC
+                    """,
+                ),
+                (sid, _norm_key(sched["grade"]), _norm_key(sched["subject_name"])),
+            ).fetchall()
+            if not q_rows:
+                return 400, {"error": "Soal untuk ujian ini tidak ditemukan."}, None
+
+            ans_by_qid = {}
+            if isinstance(question_ids, list) and len(question_ids) == len(answers_arr):
+                for qid, val in zip(question_ids, answers_arr):
+                    ans_by_qid[str(qid)] = val
+
+            answers_detail = []
+            correct_count = 0
+            for idx, qr in enumerate(q_rows):
+                opts = json.loads(qr["options_json"])
+                try:
+                    imgs = json.loads(qr["images_json"] or "[]")
+                except Exception:
+                    imgs = []
+                raw_sel = ans_by_qid.get(str(qr["id"]), answers_arr[idx] if idx < len(answers_arr) else None)
+                sel_idx = (
+                    int(raw_sel)
+                    if isinstance(raw_sel, int) and not isinstance(raw_sel, bool) and 0 <= raw_sel < len(opts)
+                    else None
+                )
+                corr_idx = int(qr["correct_index"])
+                is_correct = sel_idx is not None and sel_idx == corr_idx
+                if is_correct:
+                    correct_count += 1
+                answers_detail.append({
+                    "no": idx + 1,
+                    "questionId": qr["id"],
+                    "q": qr["question_text"],
+                    "options": opts,
+                    "images": imgs,
+                    "selectedIndex": sel_idx,
+                    "correctIndex": corr_idx,
+                    "isCorrect": is_correct,
+                })
+
+            total_q = len(q_rows)
+            score = round((correct_count / total_q) * 100) if total_q > 0 else 0
+            if submit_mode == "AUTO_EXIT_LIMIT":
+                submit_label = "AUTO-SUBMIT (Melebihi Batas Keluar)"
+            elif submit_mode == "TIMEOUT":
+                submit_label = "Auto-Submit (Waktu Habis)"
+            else:
+                submit_label = "Submit Normal oleh Siswa"
+
+            try:
+                exit_count = max(0, int(body.get("exitCount") or 0))
+            except (TypeError, ValueError):
+                exit_count = 0
+            try:
+                cam_violations = max(0, int(body.get("cameraViolations") or 0))
+            except (TypeError, ValueError):
+                cam_violations = 0
+            cam_simulated = 1 if body.get("cameraSimulated") else 0
+
+            clean_logs = logs[:80]
+            clean_snaps = snapshots[:15]
+            now_str = _utc_iso()
+            max_exits = int(sched["max_exits"] or 3)
+
+            insert_sql = _sql(
+                mode,
+                """
+                INSERT INTO portal_submissions (
+                    school_id, schedule_id, teacher_name, teacher_nip, subject_name, grade,
+                    student_name, nisn, score, correct_count, total_questions,
+                    submit_mode, submit_label, reason_text, exit_count, max_exits,
+                    camera_violations, camera_simulated, answers_json, logs_json, snapshots_json, submitted_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+            )
+            params = (
+                sid,
+                schedule_id,
+                sched["teacher_name"],
+                sched["teacher_nip"] or "",
+                sched["subject_name"],
+                sched["grade"],
+                student_name,
+                nisn,
+                score,
+                correct_count,
+                total_q,
+                submit_mode,
+                submit_label,
+                reason_text,
+                exit_count,
+                max_exits,
+                cam_violations,
+                cam_simulated,
+                json.dumps(answers_detail, ensure_ascii=False),
+                json.dumps(clean_logs, ensure_ascii=False),
+                json.dumps(clean_snaps, ensure_ascii=False),
+                now_str,
+            )
+            if mode == "postgres":
+                row = conn.execute(insert_sql + " RETURNING id", params).fetchone()
+                subm_id = row["id"]
+            else:
+                cur = conn.cursor()
+                cur.execute(insert_sql, params)
+                subm_id = cur.lastrowid
+            conn.commit()
+
+            return (
+                200,
+                {
+                    "ok": True,
+                    "report": {
+                        "id": subm_id,
+                        "scheduleId": schedule_id,
+                        "teacherName": sched["teacher_name"],
+                        "subjectName": sched["subject_name"],
+                        "grade": sched["grade"],
+                        "studentName": student_name,
+                        "nisn": nisn,
+                        "score": score,
+                        "correctCount": correct_count,
+                        "totalQuestions": total_q,
+                        "submitMode": submit_mode,
+                        "submitLabel": submit_label,
+                        "reasonText": reason_text,
+                        "exitCount": exit_count,
+                        "maxExits": max_exits,
+                        "cameraViolations": cam_violations,
+                        "cameraSimulated": bool(cam_simulated),
+                        "logs": clean_logs,
+                        "submittedAt": now_str,
+                    },
+                },
+                None,
+            )
+
+        # ---- SIMPAN SOAL PORTAL GURU (Boleh via sas_session ATAU link ?guru=SUB-X + NIP) ----
+        if route == "portal/guru-questions-save":
+            school_code = str(body.get("schoolCode") or "").strip()
+            nip = str(body.get("nip") or "").strip()
+            sid, _, err_msg = _resolve_school_for_guru(
+                conn, mode, headers, school_code, nip, deps["get_active_subscription"]
+            )
+            if err_msg:
+                return 401, {"error": err_msg}, None
+
+            grade = str(body.get("grade") or "").strip()
+            subject_name = str(body.get("subjectName") or "").strip()
+            append_mode = bool(body.get("append", False))
+            allow_empty = bool(body.get("allowEmpty", False))
+            if not grade or not subject_name:
+                return 400, {"error": "Kelas dan mata pelajaran wajib dipilih."}, None
+
+            gk = _norm_key(grade)
+            sk = _norm_key(subject_name)
+            questions = _validate_questions_list(body.get("questions"))
+            if not questions and not allow_empty and append_mode:
+                return 400, {"error": "Tidak ada soal valid untuk disimpan."}, None
+
+            if not append_mode:
+                conn.execute(
+                    _sql(
+                        mode,
+                        "DELETE FROM portal_questions WHERE school_id = ? AND grade_key = ? AND subject_key = ?",
+                    ),
+                    (sid, gk, sk),
+                )
+
+            max_row = conn.execute(
+                _sql(
+                    mode,
+                    "SELECT COALESCE(MAX(sort_order), 0) AS m FROM portal_questions WHERE school_id = ? AND grade_key = ? AND subject_key = ?",
+                ),
+                (sid, gk, sk),
+            ).fetchone()
+            base_order = int((max_row["m"] if isinstance(max_row, dict) else max_row[0]) or 0)
+            now_str = _utc_iso()
+
+            q_rows = [
+                (
+                    sid,
+                    gk,
+                    sk,
+                    grade,
+                    subject_name,
+                    q["q"],
+                    json.dumps(q["options"], ensure_ascii=False),
+                    q["answer"],
+                    json.dumps(q.get("images") or [], ensure_ascii=False),
+                    base_order + idx + 1,
+                    now_str,
+                )
+                for idx, q in enumerate(questions)
+            ]
+            if q_rows:
+                q_sql = _sql(
+                    mode,
+                    """
+                    INSERT INTO portal_questions (
+                        school_id, grade_key, subject_key, grade_label, subject_label,
+                        question_text, options_json, correct_index, images_json, sort_order, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                )
+                if mode == "postgres":
+                    with conn.cursor() as cur:
+                        cur.executemany(q_sql, q_rows)
+                else:
+                    conn.executemany(q_sql, q_rows)
+
+            conn.commit()
+            cnt_row = conn.execute(
+                _sql(
+                    mode,
+                    "SELECT COUNT(*) AS cnt FROM portal_questions WHERE school_id = ? AND grade_key = ? AND subject_key = ?",
+                ),
+                (sid, gk, sk),
+            ).fetchone()
+            total_q = int(cnt_row["cnt"] if isinstance(cnt_row, dict) else cnt_row[0])
+            return 200, {"ok": True, "totalQuestions": total_q}, None
+
+        if route == "portal/submission-delete":
+            school_code = str(body.get("schoolCode") or "").strip()
+            nip = str(body.get("nip") or "").strip()
+            sid, _, err_msg = _resolve_school_for_guru(
+                conn, mode, headers, school_code, nip, deps["get_active_subscription"]
+            )
+            if err_msg:
+                return 401, {"error": err_msg}, None
+            if body.get("deleteAll"):
+                conn.execute(_sql(mode, "DELETE FROM portal_submissions WHERE school_id = ?"), (sid,))
+                conn.commit()
+                return 200, {"ok": True}, None
+            try:
+                subm_id = int(body.get("id") or 0)
+            except (TypeError, ValueError):
+                subm_id = 0
+            conn.execute(
+                _sql(mode, "DELETE FROM portal_submissions WHERE id = ? AND school_id = ?"),
+                (subm_id, sid),
+            )
+            conn.commit()
+            return 200, {"ok": True}, None
+
+        # ---- ENDPOINT OPERATOR (Wajib sesi langganan sekolah aktif) ----
+        sub, err = deps["get_active_subscription"](headers)
+        if err:
+            return 402, {"error": "Berlangganan sekolah diperlukan untuk mengubah data Operator.", "reason": err}, None
+        sid = sub["id"]
+        now_str = _utc_iso()
+
+        if route == "portal/teacher-save":
+            teacher_name = str(body.get("teacherName") or "").strip()
+            nip = str(body.get("nip") or "").strip()
+            subject_name = str(body.get("subjectName") or "").strip()
+            subject_id = str(body.get("subjectId") or "").strip()
+            classes = body.get("classes")
+            if not isinstance(classes, list):
+                classes = []
+            cleaned_classes = [str(c).strip() for c in classes if str(c).strip()]
+
+            if len(teacher_name) < 2 or not nip or not subject_name or not cleaned_classes:
+                return 400, {"error": "Nama Guru, NIP, Mata Pelajaran, dan minimal 1 Kelas wajib diisi."}, None
+
+            try:
+                tid = int(body.get("id") or 0)
+            except (TypeError, ValueError):
+                tid = 0
+
+            if tid > 0:
+                conn.execute(
+                    _sql(
+                        mode,
+                        """
+                        UPDATE portal_teachers
+                        SET teacher_name = ?, nip = ?, subject_name = ?, subject_id = ?, classes_json = ?, updated_at = ?
+                        WHERE id = ? AND school_id = ?
+                        """,
+                    ),
+                    (teacher_name, nip, subject_name, subject_id, json.dumps(cleaned_classes, ensure_ascii=False), now_str, tid, sid),
+                )
+            else:
+                insert_sql = _sql(
+                    mode,
+                    """
+                    INSERT INTO portal_teachers (school_id, teacher_name, nip, subject_name, subject_id, classes_json, created_at, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                )
+                params = (sid, teacher_name, nip, subject_name, subject_id, json.dumps(cleaned_classes, ensure_ascii=False), now_str, now_str)
+                if mode == "postgres":
+                    tid = conn.execute(insert_sql + " RETURNING id", params).fetchone()["id"]
+                else:
+                    cur = conn.cursor()
+                    cur.execute(insert_sql, params)
+                    tid = cur.lastrowid
+            conn.commit()
+            row = conn.execute(_sql(mode, "SELECT * FROM portal_teachers WHERE id = ?"), (tid,)).fetchone()
+            return 200, {"ok": True, "teacher": _format_teacher(row)}, None
+
+        if route == "portal/teacher-delete":
+            try:
+                tid = int(body.get("id") or 0)
+            except (TypeError, ValueError):
+                tid = 0
+            conn.execute(_sql(mode, "DELETE FROM portal_teachers WHERE id = ? AND school_id = ?"), (tid, sid))
+            conn.commit()
+            return 200, {"ok": True}, None
+
+        if route == "portal/schedule-save":
+            teacher_id = body.get("teacherId")
+            try:
+                tid = int(teacher_id) if teacher_id else None
+            except (TypeError, ValueError):
+                tid = None
+            teacher_name = str(body.get("teacherName") or "").strip()
+            teacher_nip = str(body.get("teacherNip") or "").strip()
+            subject_name = str(body.get("subjectName") or "").strip()
+            subject_id = str(body.get("subjectId") or "").strip()
+            grade = str(body.get("grade") or "").strip()
+            exam_date = str(body.get("examDate") or "").strip()
+            start_time = str(body.get("startTime") or "00:00").strip()
+            end_time = str(body.get("endTime") or "23:59").strip()
+            is_active = 1 if body.get("isActive", True) else 0
+            try:
+                duration_minutes = max(5, min(240, int(body.get("durationMinutes", 60))))
+            except (TypeError, ValueError):
+                duration_minutes = 60
+            try:
+                max_exits = max(1, min(10, int(body.get("maxExits", 3))))
+            except (TypeError, ValueError):
+                max_exits = 3
+
+            if tid and not teacher_name:
+                t_row = conn.execute(
+                    _sql(mode, "SELECT * FROM portal_teachers WHERE id = ? AND school_id = ?"),
+                    (tid, sid),
+                ).fetchone()
+                if t_row:
+                    teacher_name = t_row["teacher_name"]
+                    teacher_nip = t_row["nip"]
+
+            if not teacher_name or not subject_name or not grade or len(exam_date) != 10:
+                return 400, {"error": "Guru, Mata Pelajaran, Kelas, dan Tanggal Ujian wajib diisi."}, None
+
+            try:
+                sched_id = int(body.get("id") or 0)
+            except (TypeError, ValueError):
+                sched_id = 0
+
+            if sched_id > 0:
+                conn.execute(
+                    _sql(
+                        mode,
+                        """
+                        UPDATE portal_schedules
+                        SET teacher_id = ?, teacher_name = ?, teacher_nip = ?, subject_name = ?, subject_id = ?,
+                            grade = ?, exam_date = ?, start_time = ?, end_time = ?, duration_minutes = ?,
+                            max_exits = ?, is_active = ?, updated_at = ?
+                        WHERE id = ? AND school_id = ?
+                        """,
+                    ),
+                    (
+                        tid, teacher_name, teacher_nip, subject_name, subject_id,
+                        grade, exam_date, start_time, end_time, duration_minutes,
+                        max_exits, is_active, now_str, sched_id, sid,
+                    ),
+                )
+            else:
+                insert_sql = _sql(
+                    mode,
+                    """
+                    INSERT INTO portal_schedules (
+                        school_id, teacher_id, teacher_name, teacher_nip, subject_name, subject_id,
+                        grade, exam_date, start_time, end_time, duration_minutes, max_exits, is_active,
+                        created_at, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                )
+                params = (
+                    sid, tid, teacher_name, teacher_nip, subject_name, subject_id,
+                    grade, exam_date, start_time, end_time, duration_minutes, max_exits, is_active,
+                    now_str, now_str,
+                )
+                if mode == "postgres":
+                    sched_id = conn.execute(insert_sql + " RETURNING id", params).fetchone()["id"]
+                else:
+                    cur = conn.cursor()
+                    cur.execute(insert_sql, params)
+                    sched_id = cur.lastrowid
+            conn.commit()
+            q_counts = _get_question_counts_map(conn, mode, sid)
+            row = conn.execute(_sql(mode, "SELECT * FROM portal_schedules WHERE id = ?"), (sched_id,)).fetchone()
+            return 200, {"ok": True, "schedule": _format_schedule(row, q_counts)}, None
+
+        if route == "portal/schedule-delete":
+            try:
+                sched_id = int(body.get("id") or 0)
+            except (TypeError, ValueError):
+                sched_id = 0
+            conn.execute(_sql(mode, "DELETE FROM portal_schedules WHERE id = ? AND school_id = ?"), (sched_id, sid))
+            conn.commit()
+            return 200, {"ok": True}, None
+
+        return 404, {"error": "Endpoint portal tidak ditemukan."}, None
+    finally:
+        if should_close:
+            conn.close()
