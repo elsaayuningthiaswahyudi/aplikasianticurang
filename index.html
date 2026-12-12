@@ -263,6 +263,33 @@
           </div>
         </div>
 
+        <!-- Bagian 1B Operator: Pilihan Kelas untuk Login Portal Siswa -->
+        <div class="card" style="margin-bottom:18px;">
+          <div class="proctor-schedule-head">
+            <div>
+              <span class="pill-badge">PILIHAN KELAS PORTAL SISWA</span>
+              <h3 style="margin-top:6px;">Kelola Pilihan Kelas untuk Login Ujian Siswa</h3>
+              <p class="muted">Daftar kelas yang Anda tambahkan di sini akan tampil pada menu <strong>Pilih Kelas</strong> saat siswa login di Portal Ujian Siswa.</p>
+            </div>
+          </div>
+
+          <form id="op-class-form" class="adm-subpanel">
+            <div class="adm-form-footer" style="margin-top:0;align-items:flex-end;">
+              <div class="form-group" style="flex:1;min-width:240px;margin-bottom:0;">
+                <label for="op-c-name">Tambah Pilihan Kelas Baru *</label>
+                <input id="op-c-name" type="text" placeholder="Contoh: Kelas 7A atau 7A, 7B, 7C (pisahkan koma jika banyak)" required />
+              </div>
+              <div class="proctor-btns">
+                <button id="btn-op-save-class" type="submit" class="btn btn-primary">➕ Tambah Kelas</button>
+                <button id="btn-op-import-teacher-classes" type="button" class="btn btn-outline">📥 Ambil dari Data Guru</button>
+              </div>
+            </div>
+          </form>
+
+          <p id="op-classes-hint" class="muted" style="margin-bottom:10px;"></p>
+          <div id="op-classes-list" class="op-class-chip-list"></div>
+        </div>
+
         <!-- Bagian 2 Operator: Jadwal Ujian Siswa -->
         <div class="card">
           <div class="proctor-schedule-head">

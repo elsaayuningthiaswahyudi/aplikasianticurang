@@ -13,6 +13,7 @@ window.SchoolPortal = (function () {
 
   let teachersList = [];
   let schedulesList = [];
+  let classesList = [];
   let questionCounts = {};
   let examTokens = {};
   let currentQuestions = [];
@@ -54,6 +55,14 @@ window.SchoolPortal = (function () {
     btnOpSaveTeacher: document.getElementById('btn-op-save-teacher'),
     btnOpCancelTeacher: document.getElementById('btn-op-cancel-teacher'),
     opTeachersTbody: document.getElementById('op-teachers-tbody'),
+
+    // Operator Pilihan Kelas Siswa
+    opClassForm: document.getElementById('op-class-form'),
+    opCName: document.getElementById('op-c-name'),
+    btnOpSaveClass: document.getElementById('btn-op-save-class'),
+    btnOpImportTeacherClasses: document.getElementById('btn-op-import-teacher-classes'),
+    opClassesHint: document.getElementById('op-classes-hint'),
+    opClassesList: document.getElementById('op-classes-list'),
 
     // Operator Jadwal CRUD
     opScheduleForm: document.getElementById('op-schedule-form'),
@@ -282,11 +291,13 @@ window.SchoolPortal = (function () {
     schoolName = data.schoolName;
     teachersList = data.teachers || [];
     schedulesList = data.schedules || [];
+    classesList = data.classesList || [];
     questionCounts = data.questionCounts || {};
     examTokens = data.examTokens || {};
 
     updatePortalLinksUI();
     renderTeachersTable();
+    renderClassesList();
     refreshGradeDatalist();
     populateScheduleTeacherDropdown();
     renderSchedulesTable();
@@ -294,10 +305,32 @@ window.SchoolPortal = (function () {
     updateGuruScheduleBanner();
   }
 
+  function renderClassesList() {
+    if (!el.opClassesList) return;
+    el.opClassesList.innerHTML = '';
+    if (el.opClassesHint) {
+      if (classesList.length > 0) {
+        el.opClassesHint.textContent = `✅ Pilihan kelas aktif untuk login siswa (${classesList.length}):`;
+      } else {
+        el.opClassesHint.textContent = 'ℹ️ Belum ada pilihan kelas khusus ditambahkan (sementara Portal Siswa memakai kelas dari Data Guru / default Kelas 7, 8, 9).';
+      }
+    }
+    classesList.forEach(c => {
+      const chip = document.createElement('span');
+      chip.className = 'op-class-chip';
+      chip.innerHTML = `
+        <strong>${escapeHtml(c.gradeName)}</strong>
+        <button type="button" class="op-class-chip-del" data-op-c-delete="${c.id}" title="Hapus pilihan kelas">&times;</button>
+      `;
+      el.opClassesList.appendChild(chip);
+    });
+  }
+
   function refreshGradeDatalist() {
     const dl = document.getElementById('op-grade-datalist');
     if (!dl) return;
     const set = new Set(['Kelas 7', 'Kelas 8', 'Kelas 9', 'Kelas 10', 'Kelas 11', 'Kelas 12']);
+    classesList.forEach(c => { if (c.gradeName && c.gradeName.trim()) set.add(c.gradeName.trim()); });
     teachersList.forEach(t => (t.classes || []).forEach(c => { if (String(c).trim()) set.add(String(c).trim()); }));
     schedulesList.forEach(s => {
       if (s.grade && s.grade.trim() && normKey(s.grade) !== 'semua kelas') set.add(s.grade.trim());
@@ -397,10 +430,12 @@ window.SchoolPortal = (function () {
     schoolName = data.schoolName;
     teachersList = data.teachers || [];
     schedulesList = data.schedules || [];
+    classesList = data.classesList || [];
     questionCounts = data.questionCounts || {};
     examTokens = data.examTokens || {};
 
     updatePortalLinksUI();
+    refreshGradeDatalist();
     renderGuruAssignedPills();
     updateTokenBadgeUIForSelection();
     updateGuruScheduleBanner();
@@ -1231,6 +1266,80 @@ window.SchoolPortal = (function () {
       await loadOperatorData();
     }
   });
+
+  // Operator: Kelola Pilihan Kelas Login Siswa
+  if (el.opClassForm) {
+    el.opClassForm.addEventListener('submit', async e => {
+      e.preventDefault();
+      const raw = el.opCName.value.trim();
+      if (!raw) return;
+      el.btnOpSaveClass.disabled = true;
+      try {
+        const res = await apiJson('/api/portal/class-save', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ gradeName: raw })
+        });
+        classesList = res.classesList || [];
+        el.opCName.value = '';
+        renderClassesList();
+        refreshGradeDatalist();
+      } catch (err) {
+        alert(err.message);
+      } finally {
+        el.btnOpSaveClass.disabled = false;
+      }
+    });
+  }
+
+  if (el.btnOpImportTeacherClasses) {
+    el.btnOpImportTeacherClasses.addEventListener('click', async () => {
+      const fromTeachers = [];
+      teachersList.forEach(t => (t.classes || []).forEach(c => {
+        if (String(c).trim()) fromTeachers.push(String(c).trim());
+      }));
+      if (fromTeachers.length === 0) {
+        alert('Belum ada kelas pada Data Guru.');
+        return;
+      }
+      el.btnOpImportTeacherClasses.disabled = true;
+      try {
+        const res = await apiJson('/api/portal/class-save', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ grades: fromTeachers })
+        });
+        classesList = res.classesList || [];
+        renderClassesList();
+        refreshGradeDatalist();
+      } catch (err) {
+        alert(err.message);
+      } finally {
+        el.btnOpImportTeacherClasses.disabled = false;
+      }
+    });
+  }
+
+  if (el.opClassesList) {
+    el.opClassesList.addEventListener('click', async e => {
+      const btn = e.target.closest('button[data-op-c-delete]');
+      if (!btn) return;
+      const cid = Number(btn.dataset.opCDelete || 0);
+      if (!cid) return;
+      try {
+        const res = await apiJson('/api/portal/class-delete', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: cid })
+        });
+        classesList = res.classesList || [];
+        renderClassesList();
+        refreshGradeDatalist();
+      } catch (err) {
+        alert(err.message);
+      }
+    });
+  }
 
   // Operator: Simpan Jadwal Ujian
   el.opScheduleForm.addEventListener('submit', async e => {

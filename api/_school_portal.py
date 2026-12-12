@@ -159,6 +159,15 @@ def init_portal_tables_sqlite(conn):
         );
         CREATE UNIQUE INDEX IF NOT EXISTS idx_portal_tokens_unique
             ON portal_exam_tokens (school_id, grade_key, subject_key);
+
+        CREATE TABLE IF NOT EXISTS portal_classes (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            school_id INTEGER NOT NULL,
+            grade_name TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_portal_classes_school
+            ON portal_classes (school_id, id);
         """
     )
     cols = {r[1] if not isinstance(r, dict) else r["name"] for r in conn.execute("PRAGMA table_info(portal_schedules)").fetchall()}
@@ -262,6 +271,15 @@ def init_portal_tables_pg(cur):
         );
         CREATE UNIQUE INDEX IF NOT EXISTS idx_portal_tokens_unique
             ON portal_exam_tokens (school_id, grade_key, subject_key);
+
+        CREATE TABLE IF NOT EXISTS portal_classes (
+            id SERIAL PRIMARY KEY,
+            school_id INTEGER NOT NULL REFERENCES subscriptions(id) ON DELETE CASCADE,
+            grade_name TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_portal_classes_school
+            ON portal_classes (school_id, id);
         """
     )
     cur.execute("ALTER TABLE portal_schedules ADD COLUMN IF NOT EXISTS exam_title TEXT NOT NULL DEFAULT ''")
@@ -281,6 +299,42 @@ def _format_teacher(row) -> dict:
         "classes": classes,
         "updatedAt": row["updated_at"],
     }
+
+
+def _get_school_classes(conn, mode: str, school_id: int) -> list:
+    rows = conn.execute(
+        _sql(mode, "SELECT id, grade_name FROM portal_classes WHERE school_id = ? ORDER BY id ASC"),
+        (school_id,),
+    ).fetchall()
+    return [{"id": r["id"], "gradeName": r["grade_name"]} for r in rows]
+
+
+def _get_student_selectable_classes(conn, mode: str, school_id: int) -> list:
+    explicit = _get_school_classes(conn, mode, school_id)
+    if explicit:
+        return [c["gradeName"] for c in explicit]
+    class_set = set()
+    s_rows = conn.execute(
+        _sql(mode, "SELECT DISTINCT grade FROM portal_schedules WHERE school_id = ?"),
+        (school_id,),
+    ).fetchall()
+    for r in s_rows:
+        if r["grade"] and r["grade"].strip() and not _is_all_grades(r["grade"]):
+            class_set.add(r["grade"].strip())
+    t_rows = conn.execute(
+        _sql(mode, "SELECT classes_json FROM portal_teachers WHERE school_id = ?"),
+        (school_id,),
+    ).fetchall()
+    for r in t_rows:
+        try:
+            for c in json.loads(r["classes_json"] or "[]"):
+                if str(c).strip():
+                    class_set.add(str(c).strip())
+        except Exception:
+            pass
+    if not class_set:
+        return ["Kelas 7", "Kelas 8", "Kelas 9"]
+    return sorted(class_set)
 
 
 def _get_question_counts_map(conn, mode: str, school_id: int) -> dict:
@@ -516,35 +570,13 @@ def handle_portal_get(route: str, qs: dict, headers, deps: dict):
             if sub_row["status"] != "active":
                 return 403, {"error": "Lisensi sekolah sedang tidak aktif. Hubungi Operator Sekolah."}, None
 
-            # Kumpulkan seluruh kelas terdaftar di data guru & jadwal khusus (abaikan "Semua Kelas")
-            class_set = set()
-            s_rows = conn.execute(
-                _sql(mode, "SELECT DISTINCT grade FROM portal_schedules WHERE school_id = ?"),
-                (sid,),
-            ).fetchall()
-            for r in s_rows:
-                if r["grade"] and r["grade"].strip() and not _is_all_grades(r["grade"]):
-                    class_set.add(r["grade"].strip())
-            t_rows = conn.execute(
-                _sql(mode, "SELECT classes_json FROM portal_teachers WHERE school_id = ?"),
-                (sid,),
-            ).fetchall()
-            for r in t_rows:
-                try:
-                    for c in json.loads(r["classes_json"] or "[]"):
-                        if str(c).strip():
-                            class_set.add(str(c).strip())
-                except Exception:
-                    pass
-            if not class_set:
-                class_set = {"Kelas 7", "Kelas 8", "Kelas 9"}
-
+            classes_list = _get_student_selectable_classes(conn, mode, sid)
             return (
                 200,
                 {
                     "schoolName": sub_row["customer_name"],
                     "schoolCode": f"SUB-{sid}",
-                    "classes": sorted(class_set),
+                    "classes": classes_list,
                 },
                 None,
             )
@@ -761,6 +793,7 @@ def handle_portal_get(route: str, qs: dict, headers, deps: dict):
                     "schoolCode": f"SUB-{sid}",
                     "teachers": [_format_teacher(t) for t in matched_teachers],
                     "schedules": guru_schedules,
+                    "classesList": _get_school_classes(conn, mode, sid),
                     "questionCounts": q_counts,
                     "examTokens": tokens_map,
                     "serverWibDate": _wib_today_str(),
@@ -962,6 +995,7 @@ def handle_portal_get(route: str, qs: dict, headers, deps: dict):
                 (sid,),
             ).fetchall()
             tokens_map = _get_tokens_map(conn, mode, sid)
+            classes_list = _get_school_classes(conn, mode, sid)
             return (
                 200,
                 {
@@ -969,6 +1003,8 @@ def handle_portal_get(route: str, qs: dict, headers, deps: dict):
                     "schoolCode": f"SUB-{sid}",
                     "teachers": [_format_teacher(t) for t in t_rows],
                     "schedules": [_format_schedule(s, q_counts, tokens_map, include_token=True) for s in s_rows],
+                    "classesList": classes_list,
+                    "studentClasses": _get_student_selectable_classes(conn, mode, sid),
                     "questionCounts": q_counts,
                     "examTokens": tokens_map,
                     "serverWibDate": _wib_today_str(),
@@ -1521,6 +1557,51 @@ def handle_portal_post(route: str, headers, body: dict, deps: dict):
             conn.execute(_sql(mode, "DELETE FROM portal_schedules WHERE id = ? AND school_id = ?"), (sched_id, sid))
             conn.commit()
             return 200, {"ok": True}, None
+
+        if route == "portal/class-save":
+            raw_grade = str(body.get("gradeName") or body.get("grade") or "").strip()
+            raw_list = body.get("grades") if isinstance(body.get("grades"), list) else None
+            candidates = []
+            if raw_list is not None:
+                for x in raw_list:
+                    if str(x).strip():
+                        candidates.append(str(x).strip())
+            if raw_grade:
+                for part in raw_grade.split(","):
+                    if part.strip():
+                        candidates.append(part.strip())
+            if not candidates:
+                return 400, {"error": "Nama kelas wajib diisi (misalnya: Kelas 7A atau 7A, 7B)."}, None
+
+            existing_rows = _get_school_classes(conn, mode, sid)
+            existing_keys = {_norm_key(c["gradeName"]) for c in existing_rows}
+            added_count = 0
+            insert_sql = _sql(
+                mode,
+                "INSERT INTO portal_classes (school_id, grade_name, created_at) VALUES (?, ?, ?)",
+            )
+            for item in candidates:
+                k = _norm_key(item)
+                if not k or k in existing_keys or _is_all_grades(item):
+                    continue
+                existing_keys.add(k)
+                conn.execute(insert_sql, (sid, item, now_str))
+                added_count += 1
+            conn.commit()
+            return 200, {
+                "ok": True,
+                "addedCount": added_count,
+                "classesList": _get_school_classes(conn, mode, sid),
+            }, None
+
+        if route == "portal/class-delete":
+            try:
+                cid = int(body.get("id") or 0)
+            except (TypeError, ValueError):
+                cid = 0
+            conn.execute(_sql(mode, "DELETE FROM portal_classes WHERE id = ? AND school_id = ?"), (cid, sid))
+            conn.commit()
+            return 200, {"ok": True, "classesList": _get_school_classes(conn, mode, sid)}, None
 
         return 404, {"error": "Endpoint portal tidak ditemukan."}, None
     finally:
