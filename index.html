@@ -12,41 +12,46 @@
 <body>
   <!-- Top Bar Global (disembunyikan saat mode ujian fullscreen agar fokus) -->
   <header id="global-header" class="topbar">
-    <div class="topbar-brand">
-      <div class="brand-badge" aria-hidden="true">
-        <svg viewBox="0 0 64 64" width="28" height="28" fill="none" xmlns="http://www.w3.org/2000/svg">
-          <defs>
-            <linearGradient id="hdrShieldGold" x1="8" y1="6" x2="56" y2="58" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stop-color="#fef08a"/>
-              <stop offset="50%" stop-color="#f59e0b"/>
-              <stop offset="100%" stop-color="#b45309"/>
-            </linearGradient>
-          </defs>
-          <!-- Mahkota Siger di atas perisai -->
-          <path d="M12 22 C16 22 18 14 20 11 C22 14 24 18 26 19 C28 13 30 7 32 5 C34 7 36 13 38 19 C40 18 42 14 44 11 C46 14 48 22 52 22 L50 26 C40 24 24 24 14 26 Z" fill="url(#hdrShieldGold)" stroke="#fffbeb" stroke-width="1.3" stroke-linejoin="round"/>
-          <!-- Perisai Keamanan -->
-          <path d="M15 27 H49 V40 C49 50 40 56 32 60 C24 56 15 50 15 40 Z" fill="#0b2347" stroke="url(#hdrShieldGold)" stroke-width="2.4" stroke-linejoin="round"/>
-          <path d="M24 41 L30 47 L41 35" stroke="#fde047" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
-        </svg>
+    <div class="tapis-ribbon-top" aria-hidden="true"></div>
+    <div class="topbar-inner">
+      <div class="topbar-brand">
+        <div class="brand-badge" aria-hidden="true">
+          <svg viewBox="0 0 64 64" width="28" height="28" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <linearGradient id="hdrShieldGold" x1="8" y1="6" x2="56" y2="58" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#fef08a"/>
+                <stop offset="50%" stop-color="#f59e0b"/>
+                <stop offset="100%" stop-color="#b45309"/>
+              </linearGradient>
+            </defs>
+            <!-- Mahkota Siger di atas perisai -->
+            <path d="M12 22 C16 22 18 14 20 11 C22 14 24 18 26 19 C28 13 30 7 32 5 C34 7 36 13 38 19 C40 18 42 14 44 11 C46 14 48 22 52 22 L50 26 C40 24 24 24 14 26 Z" fill="url(#hdrShieldGold)" stroke="#fffbeb" stroke-width="1.3" stroke-linejoin="round"/>
+            <!-- Perisai Keamanan -->
+            <path d="M15 27 H49 V40 C49 50 40 56 32 60 C24 56 15 50 15 40 Z" fill="#0b2347" stroke="url(#hdrShieldGold)" stroke-width="2.4" stroke-linejoin="round"/>
+            <path d="M24 41 L30 47 L41 35" stroke="#fde047" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </div>
+        <div>
+          <h1 id="header-app-title">Sistem Ujian Sekolah Anti-Curang</h1>
+          <p id="header-app-subtitle" class="subtitle">Portal Operator, Portal Guru &amp; Portal Ujian Siswa</p>
+        </div>
       </div>
-      <div>
-        <h1 id="header-app-title">Sistem Ujian Sekolah Anti-Curang</h1>
-        <p id="header-app-subtitle" class="subtitle">Portal Operator, Portal Guru &amp; Portal Ujian Siswa</p>
-      </div>
-    </div>
-    <div class="topbar-actions">
-      <a id="topbar-contact-admin" href="https://wa.me/6285168069261?text=Halo%20Admin%2C%20saya%20ingin%20bertanya%20mengenai%20Aplikasi%20Ujian%20Anti-Curang." target="_blank" rel="noopener noreferrer" class="topbar-contact-link" title="Hubungi Admin via WhatsApp (085168069261)">
-        💬 Hubungi Admin
-      </a>
-      <button id="topbar-guide-btn" type="button" class="topbar-contact-link" title="Lihat Panduan Penggunaan Aplikasi">
-        📖 Panduan Penggunaan
-      </button>
-      <div id="subscription-pill" class="student-pill hidden" style="background:rgba(16,185,129,0.2);border-color:rgba(52,211,153,0.45);">
-        <span id="subscription-pill-text">💎 Lisensi Aktif</span>
-        <button id="btn-sub-logout" type="button" class="btn-ghost-sm" title="Keluar dari Lisensi">Keluar Lisensi</button>
-      </div>
-      <div id="student-pill" class="student-pill hidden">
-        <span id="student-pill-text"></span>
+      <div class="topbar-actions">
+        <nav id="topbar-nav-links" class="topbar-nav-links" aria-label="Navigasi Utama">
+          <button id="topbar-nav-home" type="button" class="topbar-nav-link">Beranda</button>
+          <button id="topbar-nav-features" type="button" class="topbar-nav-link">Fitur Utama</button>
+          <button id="topbar-guide-btn" type="button" class="topbar-nav-link" title="Lihat Panduan Penggunaan Aplikasi">Panduan</button>
+        </nav>
+        <a id="topbar-contact-admin" href="https://wa.me/6285168069261?text=Halo%20Admin%2C%20saya%20ingin%20bertanya%20mengenai%20Aplikasi%20Ujian%20Anti-Curang." target="_blank" rel="noopener noreferrer" class="topbar-contact-link" title="Hubungi Admin via WhatsApp (085168069261)">
+          Hubungi Admin via WhatsApp
+        </a>
+        <div id="subscription-pill" class="student-pill hidden" style="background:rgba(16,185,129,0.2);border-color:rgba(52,211,153,0.45);">
+          <span id="subscription-pill-text">💎 Lisensi Aktif</span>
+          <button id="btn-sub-logout" type="button" class="btn-ghost-sm" title="Keluar dari Lisensi">Keluar Lisensi</button>
+        </div>
+        <div id="student-pill" class="student-pill hidden">
+          <span id="student-pill-text"></span>
+        </div>
       </div>
     </div>
   </header>
@@ -946,6 +951,26 @@ Kunci: C"></textarea>
       </div>
     </section>
   </main>
+
+  <footer id="global-footer" class="site-footer">
+    <div class="tapis-ribbon-footer" aria-hidden="true"></div>
+    <div class="site-footer-bar">
+      <div class="site-footer-inner">
+        <div class="site-footer-copy">
+          &copy; 2026 Sistem Ujian Sekolah Anti-Curang &bull; Hak Cipta Dilindungi Undang-Undang
+        </div>
+        <div class="site-footer-links">
+          <button id="footer-btn-terms" type="button" class="site-footer-link">Syarat &amp; Ketentuan</button>
+          <span aria-hidden="true">&bull;</span>
+          <button id="footer-btn-privacy" type="button" class="site-footer-link">Kebijakan Privasi</button>
+          <span aria-hidden="true">&bull;</span>
+          <a href="https://wa.me/6285168069261?text=Halo%20Admin%2C%20saya%20ingin%20bertanya%20mengenai%20Aplikasi%20Ujian%20Anti-Curang." target="_blank" rel="noopener noreferrer" class="site-footer-link">Hubungi Kami</a>
+          <span aria-hidden="true">&bull;</span>
+          <button id="footer-btn-faq" type="button" class="site-footer-link">FAQ</button>
+        </div>
+      </div>
+    </div>
+  </footer>
 
   <!-- MODAL PRA-UJIAN: AKTIVASI KAMERA & ATURAN ANTI-CURANG -->
   <div id="modal-preexam" class="modal hidden">

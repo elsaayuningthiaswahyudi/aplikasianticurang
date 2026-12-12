@@ -43,12 +43,18 @@ body {
   color: var(--text);
   line-height: 1.5;
   min-height: 100vh;
+  display: flex;
+  flex-direction: column;
 }
 
 body.exam-lock-mode {
   user-select: none;
   -webkit-user-select: none;
   background-color: #f6efe0;
+}
+
+body.exam-lock-mode #global-footer {
+  display: none !important;
 }
 
 .hidden {
@@ -69,20 +75,34 @@ body.exam-lock-mode {
   background:
     repeating-linear-gradient(
       135deg,
-      rgba(250, 204, 21, 0.05) 0px,
-      rgba(250, 204, 21, 0.05) 10px,
+      rgba(250, 204, 21, 0.04) 0px,
+      rgba(250, 204, 21, 0.04) 10px,
       transparent 10px,
       transparent 22px
     ),
-    linear-gradient(135deg, #2d090f 0%, #5c111b 52%, #1e1018 100%);
+    linear-gradient(135deg, #3b070e 0%, #68101b 52%, #2c060c 100%);
   color: #fffbeb;
-  padding: 14px 24px;
+  border-bottom: 3px solid #d4a017;
+  box-shadow: 0 4px 18px rgba(69, 10, 18, 0.28);
+}
+
+.tapis-ribbon-top {
+  height: 18px;
+  width: 100%;
+  background-color: #f6e7c3;
+  background-image: url("data:image/svg+xml,%3Csvg width='36' height='18' viewBox='0 0 36 18' xmlns='http://www.w3.org/2000/svg'%3E%3Crect width='36' height='18' fill='%23f6e7c3'/%3E%3Cpath d='M0 16 L9 3 L18 16 L27 3 L36 16' fill='none' stroke='%237f1d1d' stroke-width='2'/%3E%3Cpolygon points='9,7 12,11 9,15 6,11' fill='%23991b1b'/%3E%3Cpolygon points='27,7 30,11 27,15 24,11' fill='%23991b1b'/%3E%3Cpolygon points='18,2 21,6 18,10 15,6' fill='%23b45309'/%3E%3Ccircle cx='9' cy='11' r='1.3' fill='%23fde047'/%3E%3Ccircle cx='27' cy='11' r='1.3' fill='%23fde047'/%3E%3Crect y='16' width='36' height='2' fill='%23b45309'/%3E%3C/svg%3E");
+  background-repeat: repeat-x;
+  background-size: 36px 18px;
+}
+
+.topbar-inner {
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 12px 24px;
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 16px;
-  border-bottom: 3px solid #d4a017;
-  box-shadow: 0 4px 18px rgba(69, 10, 18, 0.28);
 }
 
 .topbar-brand {
@@ -117,20 +137,43 @@ body.exam-lock-mode {
 .topbar-actions {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 18px;
   flex-wrap: wrap;
+}
+
+.topbar-nav-links {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+}
+
+.topbar-nav-link {
+  background: transparent;
+  border: none;
+  padding: 4px 2px;
+  color: #fde8d8;
+  font-size: 0.9rem;
+  font-weight: 500;
+  font-family: inherit;
+  cursor: pointer;
+  text-decoration: none;
+  transition: color 0.18s ease;
+}
+
+.topbar-nav-link:hover {
+  color: #fde047;
 }
 
 .topbar-contact-link {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 7px 14px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.12);
-  border: 1px solid rgba(253, 224, 71, 0.55);
+  padding: 8px 16px;
+  border-radius: 8px;
+  background: rgba(127, 29, 29, 0.35);
+  border: 1px solid rgba(253, 224, 71, 0.45);
   color: #fffbeb;
-  font-size: 0.86rem;
+  font-size: 0.88rem;
   font-weight: 600;
   font-family: inherit;
   cursor: pointer;
@@ -139,7 +182,7 @@ body.exam-lock-mode {
 }
 
 .topbar-contact-link:hover {
-  background: rgba(250, 204, 21, 0.22);
+  background: rgba(250, 204, 21, 0.2);
   border-color: #fde047;
   color: #ffffff;
   transform: translateY(-1px);
@@ -229,8 +272,10 @@ body.exam-lock-mode {
 /* Container & Views */
 .container {
   max-width: 1280px;
+  width: 100%;
   margin: 0 auto;
-  padding: 24px 18px 48px;
+  padding: 24px 18px 40px;
+  flex: 1 0 auto;
 }
 
 .view-section {
@@ -3146,6 +3191,97 @@ button {
   font-weight: 800;
   letter-spacing: 0.08em;
   color: #166534;
+}
+
+/* Footer — Tema Batik Tapis Lampung */
+.site-footer {
+  margin-top: auto;
+  width: 100%;
+  color-scheme: light only;
+}
+
+.tapis-ribbon-footer {
+  height: 32px;
+  width: 100%;
+  background-color: #f7e6bf;
+  border-top: 2px solid #d4a017;
+  border-bottom: 2px solid #854d0e;
+  background-image: url("data:image/svg+xml,%3Csvg width='56' height='32' viewBox='0 0 56 32' xmlns='http://www.w3.org/2000/svg'%3E%3Crect width='56' height='32' fill='%23f7e6bf'/%3E%3Cpolygon points='0,32 14,3 28,32' fill='%237f1d1d'/%3E%3Cpolygon points='28,32 42,3 56,32' fill='%237f1d1d'/%3E%3Cpolygon points='14,9 21,20 14,30 7,20' fill='%23f7e6bf' stroke='%23d4a017' stroke-width='1.5'/%3E%3Cpolygon points='42,9 49,20 42,30 35,20' fill='%23f7e6bf' stroke='%23d4a017' stroke-width='1.5'/%3E%3Cpolygon points='14,15 17,20 14,25 11,20' fill='%23991b1b'/%3E%3Cpolygon points='42,15 45,20 42,25 39,20' fill='%23991b1b'/%3E%3Cpolygon points='28,4 32,10 28,16 24,10' fill='%23b45309'/%3E%3Ccircle cx='28' cy='10' r='1.6' fill='%23fde047'/%3E%3Crect width='56' height='2.5' fill='%23b45309'/%3E%3C/svg%3E");
+  background-repeat: repeat-x;
+  background-size: 56px 32px;
+}
+
+.site-footer-bar {
+  background: linear-gradient(135deg, #2b060b 0%, #520e17 55%, #23050a 100%);
+  color: #f5e6c8;
+  padding: 15px 24px;
+}
+
+.site-footer-inner {
+  max-width: 1280px;
+  margin: 0 auto;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px 24px;
+  flex-wrap: wrap;
+  font-size: 0.84rem;
+}
+
+.site-footer-copy {
+  color: #f3e2c3;
+}
+
+.site-footer-links {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  color: #d4a017;
+}
+
+.site-footer-link {
+  background: transparent;
+  border: none;
+  padding: 0;
+  color: #f5e6c8;
+  font-size: 0.84rem;
+  font-family: inherit;
+  cursor: pointer;
+  text-decoration: none;
+  transition: color 0.18s ease;
+}
+
+.site-footer-link:hover {
+  color: #fde047;
+  text-decoration: underline;
+}
+
+@media (max-width: 820px) {
+  .topbar-inner {
+    flex-direction: column;
+    align-items: flex-start;
+    padding: 12px 16px;
+  }
+
+  .topbar-actions {
+    width: 100%;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .topbar-nav-links {
+    gap: 14px;
+  }
+
+  .site-footer-bar {
+    padding: 14px 16px;
+  }
+
+  .site-footer-inner {
+    flex-direction: column;
+    align-items: flex-start;
+  }
 }
 
 @media (prefers-color-scheme: dark) {

@@ -43,4 +43,36 @@
       closeUsageGuide();
     }
   });
+  const navHomeBtn = document.getElementById('topbar-nav-home');
+  const navFeaturesBtn = document.getElementById('topbar-nav-features');
+  const footerTermsBtn = document.getElementById('footer-btn-terms');
+  const footerPrivacyBtn = document.getElementById('footer-btn-privacy');
+  const footerFaqBtn = document.getElementById('footer-btn-faq');
+
+  if (navHomeBtn) {
+    navHomeBtn.addEventListener('click', () => {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+  }
+  if (navFeaturesBtn) {
+    navFeaturesBtn.addEventListener('click', () => {
+      const feat = document.querySelector('#view-paywall .feature-list') || document.querySelector('.view-section.active');
+      if (feat && typeof feat.scrollIntoView === 'function') {
+        feat.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    });
+  }
+  if (footerFaqBtn && guideModal) {
+    footerFaqBtn.addEventListener('click', () => guideModal.classList.remove('hidden'));
+  }
+  if (footerTermsBtn) {
+    footerTermsBtn.addEventListener('click', () => {
+      if (guideModal) guideModal.classList.remove('hidden');
+    });
+  }
+  if (footerPrivacyBtn) {
+    footerPrivacyBtn.addEventListener('click', () => {
+      if (guideModal) guideModal.classList.remove('hidden');
+    });
+  }
 })();

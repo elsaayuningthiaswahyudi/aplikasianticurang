@@ -297,6 +297,8 @@ window.StudentPortal = (function () {
 
   async function init(code) {
     schoolCode = String(code || '').trim().toUpperCase();
+    const navLinksEl = document.getElementById('topbar-nav-links');
+    if (navLinksEl) navLinksEl.classList.add('hidden');
     const contactAdminEl = document.getElementById('topbar-contact-admin');
     if (contactAdminEl) contactAdminEl.classList.add('hidden');
     const guideBtnEl = document.getElementById('topbar-guide-btn');
