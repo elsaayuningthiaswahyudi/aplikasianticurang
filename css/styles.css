@@ -1,5 +1,8 @@
 :root {
-  --bg: #f1f5f9;
+  color-scheme: light only;
+  -webkit-color-scheme: light only;
+  forced-color-adjust: none;
+  --bg: #fbf6eb;
   --surface: #ffffff;
   --text: #0f172a;
   --muted: #64748b;
@@ -14,6 +17,13 @@
   --shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
 }
 
+html {
+  color-scheme: light only;
+  -webkit-color-scheme: light only;
+  forced-color-adjust: none;
+  background-color: #fbf6eb;
+}
+
 * {
   box-sizing: border-box;
   margin: 0;
@@ -22,7 +32,14 @@
 
 body {
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
-  background: var(--bg);
+  color-scheme: light only;
+  -webkit-color-scheme: light only;
+  forced-color-adjust: none;
+  background-color: #fbf6eb;
+  background-image:
+    radial-gradient(circle at 12% 14%, rgba(217, 119, 6, 0.14) 0%, transparent 42%),
+    radial-gradient(circle at 88% 22%, rgba(127, 29, 29, 0.10) 0%, transparent 46%),
+    url("data:image/svg+xml,%3Csvg width='72' height='48' viewBox='0 0 72 48' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M0 48 L18 16 L36 48 L54 16 L72 48' fill='none' stroke='%23b45309' stroke-width='1' stroke-opacity='0.10'/%3E%3Cpolygon points='18,4 24,10 18,16 12,10' fill='%237f1d1d' fill-opacity='0.06'/%3E%3Cpolygon points='54,4 60,10 54,16 48,10' fill='%237f1d1d' fill-opacity='0.06'/%3E%3C/svg%3E");
   color: var(--text);
   line-height: 1.5;
   min-height: 100vh;
@@ -31,7 +48,7 @@ body {
 body.exam-lock-mode {
   user-select: none;
   -webkit-user-select: none;
-  background: #e2e8f0;
+  background-color: #f6efe0;
 }
 
 .hidden {
@@ -3076,4 +3093,40 @@ body.exam-lock-mode:has(#view-exam.active) {
 .pg-pill-del:hover {
   background: #dc2626;
   color: #ffffff;
+}
+
+/* Kunci tampilan terang identik di semua perangkat Android (mencegah Auto Dark Mode Android) */
+html,
+body,
+.topbar,
+.card,
+.modal-dialog,
+.subject-card,
+.adm-subpanel,
+.published-link-box,
+.alarm-overlay,
+input,
+select,
+textarea,
+button {
+  color-scheme: light only;
+  -webkit-color-scheme: light only;
+  forced-color-adjust: none;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root,
+  html,
+  body {
+    color-scheme: light only !important;
+    background-color: #fbf6eb !important;
+    color: #0f172a !important;
+  }
+
+  input,
+  select,
+  textarea {
+    background-color: #ffffff !important;
+    color: #0f172a !important;
+  }
 }

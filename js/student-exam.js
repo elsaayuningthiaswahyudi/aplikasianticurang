@@ -840,6 +840,14 @@ window.StudentExam = (function () {
     }
   });
 
+  if (el.overlayAlarm) {
+    el.overlayAlarm.addEventListener('pointerdown', e => {
+      if (e.target && e.target.closest('#btn-dismiss-alarm')) return;
+      window.AlarmSystem.unlock();
+      window.AlarmSystem.replayAlertVoiceIfActive();
+    });
+  }
+
   el.btnDismissAlarm.addEventListener('click', async () => {
     window.AlarmSystem.stopSiren();
     el.overlayAlarm.classList.add('hidden');

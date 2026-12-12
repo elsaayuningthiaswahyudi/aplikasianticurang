@@ -11,9 +11,14 @@ window.AlarmSystem = (function () {
   let burstTimeout = null;
   let voiceRepeatInterval = null;
   let voiceStartTimeout = null;
+  let speechPendingTimer = null;
+  let speechWatchdogTimer = null;
   let speechRestoreTimeout = null;
   let currentAlertState = null;
   let cachedIndonesianVoice = null;
+  let isSpeechInFlight = false;
+  let lastSpeakRequestedAt = 0;
+  let speechSeq = 0;
 
   function pickIndonesianVoice() {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return null;
@@ -66,11 +71,13 @@ window.AlarmSystem = (function () {
       if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
         try {
           pickIndonesianVoice();
-          if (!window.speechSynthesis.speaking && typeof SpeechSynthesisUtterance !== 'undefined') {
-            const warm = new SpeechSynthesisUtterance(' ');
+          if (window.speechSynthesis.paused) {
+            window.speechSynthesis.resume();
+          }
+          if (!isSpeechInFlight && !window.speechSynthesis.speaking && typeof SpeechSynthesisUtterance !== 'undefined') {
+            const warm = new SpeechSynthesisUtterance('');
             warm.lang = 'id-ID';
             warm.volume = 0;
-            warm.rate = 2;
             window.speechSynthesis.speak(warm);
           }
         } catch (e) {}
@@ -84,9 +91,24 @@ window.AlarmSystem = (function () {
   function duckSiren(ducked) {
     if (!ctx || !activeGain) return;
     try {
-      const target = ducked ? 0.05 : 0.35;
-      activeGain.gain.setTargetAtTime(target, ctx.currentTime, 0.04);
+      const target = ducked ? 0.0001 : 0.35;
+      activeGain.gain.setTargetAtTime(target, ctx.currentTime, 0.03);
     } catch (e) {}
+  }
+
+  function clearSpeechPendingTimers() {
+    if (speechPendingTimer) {
+      clearTimeout(speechPendingTimer);
+      speechPendingTimer = null;
+    }
+    if (speechWatchdogTimer) {
+      clearTimeout(speechWatchdogTimer);
+      speechWatchdogTimer = null;
+    }
+    if (speechRestoreTimeout) {
+      clearTimeout(speechRestoreTimeout);
+      speechRestoreTimeout = null;
+    }
   }
 
   function clearVoiceTimers(cancelSpeech = true) {
@@ -98,13 +120,13 @@ window.AlarmSystem = (function () {
       clearInterval(voiceRepeatInterval);
       voiceRepeatInterval = null;
     }
-    if (speechRestoreTimeout) {
-      clearTimeout(speechRestoreTimeout);
-      speechRestoreTimeout = null;
-    }
+    clearSpeechPendingTimers();
+    isSpeechInFlight = false;
     if (cancelSpeech && typeof window !== 'undefined' && 'speechSynthesis' in window) {
       try {
-        window.speechSynthesis.cancel();
+        if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
+          window.speechSynthesis.cancel();
+        }
       } catch (e) {}
     }
   }
@@ -121,42 +143,138 @@ window.AlarmSystem = (function () {
     return `Peringatan! Anda keluar dari halaman ujian. Ini adalah pelanggaran ke ${count} dari maksimal ${maxVal} kali. Segera kembali ke layar penuh ujian.`;
   }
 
-  function speakText(text) {
+  function triggerVibrationAndFallbackChimes(count) {
+    try {
+      if (navigator && typeof navigator.vibrate === 'function') {
+        navigator.vibrate([260, 120, 260, 120, 360]);
+      }
+    } catch (e) {}
+    const audioCtx = ensureContext();
+    if (!audioCtx) return;
+    const pulses = Math.max(1, Math.min(5, Number(count || 1)));
+    try {
+      const now = audioCtx.currentTime;
+      for (let i = 0; i < pulses; i++) {
+        const start = now + i * 0.24;
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(1180, start);
+        gain.gain.setValueAtTime(0.28, start);
+        gain.gain.exponentialRampToValueAtTime(0.001, start + 0.16);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start(start);
+        osc.stop(start + 0.17);
+      }
+    } catch (e) {}
+  }
+
+  function speakText(text, opts) {
+    const options = opts || {};
     if (typeof window === 'undefined' || !('speechSynthesis' in window) || typeof SpeechSynthesisUtterance === 'undefined') {
       return false;
     }
     try {
-      if (speechRestoreTimeout) {
-        clearTimeout(speechRestoreTimeout);
-        speechRestoreTimeout = null;
+      clearSpeechPendingTimers();
+      speechSeq += 1;
+      const mySeq = speechSeq;
+      lastSpeakRequestedAt = Date.now();
+      isSpeechInFlight = true;
+
+      const synth = window.speechSynthesis;
+      const wasBusy = Boolean(synth.speaking || synth.pending);
+      if (wasBusy) {
+        try {
+          synth.cancel();
+        } catch (e) {}
       }
-      window.speechSynthesis.cancel();
-      const utter = new SpeechSynthesisUtterance(text);
-      utter.lang = 'id-ID';
-      const voice = pickIndonesianVoice();
-      if (voice) utter.voice = voice;
-      utter.rate = 1.0;
-      utter.pitch = 1.0;
-      utter.volume = 1.0;
 
-      duckSiren(true);
-      const restoreGain = () => {
-        if (speechRestoreTimeout) {
-          clearTimeout(speechRestoreTimeout);
-          speechRestoreTimeout = null;
+      const dispatchUtterance = () => {
+        if (mySeq !== speechSeq) return;
+        let started = false;
+        let finished = false;
+        const utter = new SpeechSynthesisUtterance(text);
+        if (!options.retryBare) {
+          utter.lang = 'id-ID';
         }
-        duckSiren(false);
-      };
-      utter.onend = restoreGain;
-      utter.onerror = restoreGain;
-      speechRestoreTimeout = setTimeout(restoreGain, 6500);
+        if (!options.retryWithoutVoice && !options.retryBare) {
+          const voice = pickIndonesianVoice();
+          if (voice) utter.voice = voice;
+        }
+        utter.rate = 0.98;
+        utter.pitch = 1.0;
+        utter.volume = 1.0;
 
-      window.speechSynthesis.speak(utter);
-      if (window.speechSynthesis.paused) {
-        window.speechSynthesis.resume();
+        duckSiren(true);
+
+        const cleanupSpeak = () => {
+          if (finished) return;
+          finished = true;
+          clearSpeechPendingTimers();
+          if (mySeq === speechSeq) {
+            isSpeechInFlight = false;
+          }
+          duckSiren(false);
+        };
+
+        utter.onstart = () => {
+          if (mySeq !== speechSeq) return;
+          started = true;
+          if (currentAlertState) {
+            currentAlertState.hasSpoken = true;
+          }
+          if (speechWatchdogTimer) {
+            clearTimeout(speechWatchdogTimer);
+            speechWatchdogTimer = null;
+          }
+        };
+
+        utter.onend = cleanupSpeak;
+
+        utter.onerror = () => {
+          if (mySeq !== speechSeq) return;
+          cleanupSpeak();
+          if (!options.retryWithoutVoice) {
+            speakText(text, { retryWithoutVoice: true });
+          } else if (!options.retryBare) {
+            speakText(text, { retryWithoutVoice: true, retryBare: true });
+          }
+        };
+
+        // Android WebView / Chrome kadang gagal memicu onstart jika engine TTS lambat atau voice tidak tersedia
+        speechWatchdogTimer = setTimeout(() => {
+          if (mySeq !== speechSeq || started || finished) return;
+          cleanupSpeak();
+          if (!options.retryWithoutVoice) {
+            speakText(text, { retryWithoutVoice: true });
+          } else if (!options.retryBare) {
+            speakText(text, { retryWithoutVoice: true, retryBare: true });
+          } else if (currentAlertState) {
+            triggerVibrationAndFallbackChimes(currentAlertState.exitCount);
+          }
+        }, 1100);
+
+        speechRestoreTimeout = setTimeout(cleanupSpeak, 8500);
+
+        try {
+          if (synth.paused) synth.resume();
+          synth.speak(utter);
+          if (synth.paused) synth.resume();
+        } catch (err) {
+          cleanupSpeak();
+        }
+      };
+
+      // Android Chromium membatalkan speak() bila dipanggil bersamaan tanpa jeda setelah cancel()
+      if (wasBusy) {
+        speechPendingTimer = setTimeout(dispatchUtterance, 110);
+      } else {
+        dispatchUtterance();
       }
       return true;
     } catch (e) {
+      isSpeechInFlight = false;
       duckSiren(false);
       return false;
     }
@@ -268,28 +386,39 @@ window.AlarmSystem = (function () {
     currentAlertState = {
       exitCount: Number(exitCount || 1),
       maxAllowed: Number(maxAllowed || 3),
-      isAutoSubmit: false
+      isAutoSubmit: false,
+      hasSpoken: false
     };
     startSiren();
-    voiceStartTimeout = setTimeout(() => {
-      if (!currentAlertState) return;
-      speakViolationWarning(currentAlertState.exitCount, currentAlertState.maxAllowed, false);
-    }, 250);
+    if (!document.hidden) {
+      voiceStartTimeout = setTimeout(() => {
+        if (!currentAlertState) return;
+        speakViolationWarning(currentAlertState.exitCount, currentAlertState.maxAllowed, false);
+      }, 650);
+    }
     voiceRepeatInterval = setInterval(() => {
       if (!isSirenPlaying || !currentAlertState || currentAlertState.isAutoSubmit) return;
+      if (document.hidden) return;
+      if (isSpeechInFlight || Date.now() - lastSpeakRequestedAt < 2500) return;
       if (typeof window !== 'undefined' && 'speechSynthesis' in window && window.speechSynthesis.speaking) {
         return;
       }
       speakViolationWarning(currentAlertState.exitCount, currentAlertState.maxAllowed, false);
-    }, 6500);
+    }, 7500);
   }
 
   function replayAlertVoiceIfActive() {
-    if (!isSirenPlaying || !currentAlertState || currentAlertState.isAutoSubmit) return;
+    if (!currentAlertState) return;
+    if (currentAlertState.isAutoSubmit && currentAlertState.hasSpoken) return;
+    if (!currentAlertState.isAutoSubmit && !isSirenPlaying) return;
+    if (document.hidden) return;
+    if (isSpeechInFlight || Date.now() - lastSpeakRequestedAt < 1800) {
+      return;
+    }
     if (typeof window !== 'undefined' && 'speechSynthesis' in window && window.speechSynthesis.speaking) {
       return;
     }
-    speakViolationWarning(currentAlertState.exitCount, currentAlertState.maxAllowed, false);
+    speakViolationWarning(currentAlertState.exitCount, currentAlertState.maxAllowed, Boolean(currentAlertState.isAutoSubmit));
   }
 
   function playAutoSubmitAlert(exitCount, maxAllowed = 3) {
@@ -297,15 +426,17 @@ window.AlarmSystem = (function () {
     currentAlertState = {
       exitCount: Number(exitCount || 1),
       maxAllowed: Number(maxAllowed || 3),
-      isAutoSubmit: true
+      isAutoSubmit: true,
+      hasSpoken: false
     };
     startSiren();
     burstTimeout = setTimeout(() => {
       stopSiren({ keepSpeech: true });
-    }, 5500);
+    }, 6000);
     voiceStartTimeout = setTimeout(() => {
+      if (!currentAlertState) return;
       speakViolationWarning(exitCount, maxAllowed, true);
-    }, 250);
+    }, 450);
   }
 
   function testAlarm() {
@@ -318,6 +449,15 @@ window.AlarmSystem = (function () {
 
   function isPlaying() {
     return isSirenPlaying;
+  }
+
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) replayAlertVoiceIfActive();
+    });
+  }
+  if (typeof window !== 'undefined') {
+    window.addEventListener('focus', replayAlertVoiceIfActive);
   }
 
   return {
