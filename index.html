@@ -11,16 +11,19 @@
   <header id="global-header" class="topbar">
     <div class="topbar-brand">
       <div class="brand-badge" aria-hidden="true">
-        <svg viewBox="0 0 64 44" width="30" height="22" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <svg viewBox="0 0 64 64" width="28" height="28" fill="none" xmlns="http://www.w3.org/2000/svg">
           <defs>
-            <linearGradient id="hdrSigerGold" x1="0" y1="6" x2="64" y2="40" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stop-color="#fde68a"/>
+            <linearGradient id="hdrShieldGold" x1="8" y1="6" x2="56" y2="58" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#fef08a"/>
               <stop offset="50%" stop-color="#f59e0b"/>
               <stop offset="100%" stop-color="#b45309"/>
             </linearGradient>
           </defs>
-          <path d="M6 34 C10 34 12 20 14 14 C16 20 18 25 20 26 C21 17 23 10 25 8 C27 14 28 21 30 23 C31 11 32 4 32 4 C32 4 33 11 34 23 C36 21 37 14 39 8 C41 10 43 17 44 26 C46 25 48 20 50 14 C52 20 54 34 58 34 L56 39 C42 36 22 36 8 39 Z" fill="url(#hdrSigerGold)" stroke="#fef3c7" stroke-width="1.3" stroke-linejoin="round"/>
-          <circle cx="32" cy="28" r="2.6" fill="#7f1d1d" stroke="#fde68a" stroke-width="1"/>
+          <!-- Mahkota Siger di atas perisai -->
+          <path d="M12 22 C16 22 18 14 20 11 C22 14 24 18 26 19 C28 13 30 7 32 5 C34 7 36 13 38 19 C40 18 42 14 44 11 C46 14 48 22 52 22 L50 26 C40 24 24 24 14 26 Z" fill="url(#hdrShieldGold)" stroke="#fffbeb" stroke-width="1.3" stroke-linejoin="round"/>
+          <!-- Perisai Keamanan -->
+          <path d="M15 27 H49 V40 C49 50 40 56 32 60 C24 56 15 50 15 40 Z" fill="#0b2347" stroke="url(#hdrShieldGold)" stroke-width="2.4" stroke-linejoin="round"/>
+          <path d="M24 41 L30 47 L41 35" stroke="#fde047" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
         </svg>
       </div>
       <div>
@@ -42,160 +45,12 @@
   <main class="container">
     <!-- 0. VIEW PAYWALL / PENJELASAN APLIKASI & PEMBAYARAN SEKOLAH -->
     <section id="view-paywall" class="view-section lampung-front-theme">
-      <!-- Dekorasi Animasi Khas Batik Tapis, Siger, Kapal Jung & Way Kambas Lampung -->
-      <div class="lampung-hero-art" aria-hidden="true">
-        <svg class="lampung-panorama-svg" viewBox="0 0 1200 156" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg">
-          <defs>
-            <linearGradient id="tapisBg" x1="0%" y1="0%" x2="100%" y2="100%">
-              <stop offset="0%" stop-color="#3b0a10"/>
-              <stop offset="38%" stop-color="#6b111c"/>
-              <stop offset="70%" stop-color="#4c0d16"/>
-              <stop offset="100%" stop-color="#1f1018"/>
-            </linearGradient>
-            <linearGradient id="sigerGold" x1="0%" y1="0%" x2="100%" y2="100%">
-              <stop offset="0%" stop-color="#fff4b8"/>
-              <stop offset="32%" stop-color="#f7c948"/>
-              <stop offset="68%" stop-color="#d97706"/>
-              <stop offset="100%" stop-color="#facc15"/>
-            </linearGradient>
-            <linearGradient id="sigerDarkGold" x1="0%" y1="0%" x2="0%" y2="100%">
-              <stop offset="0%" stop-color="#fde047"/>
-              <stop offset="100%" stop-color="#92400e"/>
-            </linearGradient>
-            <radialGradient id="sigerAura" cx="50%" cy="54%" r="48%">
-              <stop offset="0%" stop-color="#fbbf24" stop-opacity="0.48"/>
-              <stop offset="55%" stop-color="#dc2626" stop-opacity="0.18"/>
-              <stop offset="100%" stop-color="#3b0a10" stop-opacity="0"/>
-            </radialGradient>
-            <linearGradient id="goldShineSweep" x1="0%" y1="0%" x2="100%" y2="0%">
-              <stop offset="0%" stop-color="#ffffff" stop-opacity="0"/>
-              <stop offset="50%" stop-color="#fffbeb" stop-opacity="0.65"/>
-              <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
-            </linearGradient>
-            <!-- Pola Batik Tapis & Pucuk Rebung (Tumpal) Lampung -->
-            <pattern id="batikTapisPattern" width="60" height="40" patternUnits="userSpaceOnUse">
-              <path d="M0 40 L15 12 L30 40 M30 40 L45 12 L60 40" fill="none" stroke="#eab308" stroke-width="1.2" stroke-opacity="0.24"/>
-              <path d="M15 0 L30 22 L45 0" fill="none" stroke="#f59e0b" stroke-width="1" stroke-opacity="0.18"/>
-              <polygon points="30,22 35,28 30,34 25,28" fill="#fbbf24" fill-opacity="0.18"/>
-              <line x1="0" y1="8" x2="60" y2="8" stroke="#fde68a" stroke-width="0.6" stroke-dasharray="4 4" stroke-opacity="0.2"/>
-            </pattern>
-            <pattern id="tapisBorderStrip" width="40" height="12" patternUnits="userSpaceOnUse">
-              <rect width="40" height="12" fill="#450a12"/>
-              <polygon points="0,12 10,2 20,12 30,2 40,12" fill="#d97706" fill-opacity="0.65"/>
-              <polygon points="10,12 20,4 30,12" fill="#fde047" fill-opacity="0.8"/>
-              <line x1="0" y1="1.5" x2="40" y2="1.5" stroke="#fcd34d" stroke-width="1.2" stroke-opacity="0.7"/>
-            </pattern>
-          </defs>
-
-          <!-- Latar kain Tapis & pola Pucuk Rebung -->
-          <rect width="1200" height="156" fill="url(#tapisBg)"/>
-          <rect width="1200" height="156" fill="url(#batikTapisPattern)" class="lampung-pattern-drift"/>
-          <rect x="0" y="0" width="1200" height="11" fill="url(#tapisBorderStrip)"/>
-          <rect x="0" y="145" width="1200" height="11" fill="url(#tapisBorderStrip)"/>
-
-          <!-- Cahaya aura keemasan di belakang Siger -->
-          <ellipse cx="600" cy="80" rx="260" ry="74" fill="url(#sigerAura)" class="lampung-aura-pulse"/>
-
-          <!-- Ornamen Kiri: Perahu Jung / Kapal Kain Tapis Lampung -->
-          <g transform="translate(88, 34)">
-            <g class="lampung-ship-float">
-              <path d="M18 74 C44 92 146 92 174 74 L156 88 C124 96 68 96 36 88 Z" fill="url(#sigerGold)" stroke="#fef3c7" stroke-width="1.2"/>
-              <path d="M36 74 L56 44 L96 74 Z" fill="#991b1b" stroke="#fcd34d" stroke-width="1.3"/>
-              <path d="M98 74 L98 24 L144 62 L98 74 Z" fill="url(#sigerGold)" fill-opacity="0.88" stroke="#fef3c7" stroke-width="1.2"/>
-              <line x1="98" y1="18" x2="98" y2="76" stroke="#fde68a" stroke-width="2"/>
-              <!-- Ombak motif Tapis -->
-              <path d="M0 98 Q24 90 48 98 T96 98 T144 98 T192 98" fill="none" stroke="#fcd34d" stroke-width="1.8" stroke-opacity="0.72"/>
-              <path d="M14 106 Q36 99 58 106 T102 106 T146 106 T182 106" fill="none" stroke="#f59e0b" stroke-width="1.2" stroke-opacity="0.5"/>
-            </g>
-          </g>
-
-          <!-- Pucuk Rebung / Tumpal Batik Kiri & Kanan Tengah -->
-          <g opacity="0.82" class="lampung-sway-left">
-            <path d="M342 138 L374 44 L406 138 Z" fill="#7f1d1d" stroke="#f59e0b" stroke-width="1.6"/>
-            <path d="M356 138 L374 70 L392 138 Z" fill="url(#sigerGold)" fill-opacity="0.3"/>
-            <circle cx="374" cy="40" r="5" fill="#fde047"/>
-          </g>
-          <g opacity="0.82" class="lampung-sway-right">
-            <path d="M794 138 L826 44 L858 138 Z" fill="#7f1d1d" stroke="#f59e0b" stroke-width="1.6"/>
-            <path d="M808 138 L826 70 L844 138 Z" fill="url(#sigerGold)" fill-opacity="0.3"/>
-            <circle cx="826" cy="40" r="5" fill="#fde047"/>
-          </g>
-
-          <!-- Centerpiece: Mahkota Siger Lampung 9 Pucuk Beranimasi -->
-          <g transform="translate(476, 16)">
-            <g class="lampung-siger-float">
-              <!-- Sinar mahkota -->
-              <g class="lampung-rays" opacity="0.45">
-                <line x1="124" y1="62" x2="124" y2="-6" stroke="#fde68a" stroke-width="1.4" stroke-dasharray="3 4"/>
-                <line x1="124" y1="62" x2="54" y2="10" stroke="#fcd34d" stroke-width="1.2" stroke-dasharray="3 4"/>
-                <line x1="124" y1="62" x2="194" y2="10" stroke="#fcd34d" stroke-width="1.2" stroke-dasharray="3 4"/>
-                <line x1="124" y1="62" x2="14" y2="42" stroke="#f59e0b" stroke-width="1.1" stroke-dasharray="3 4"/>
-                <line x1="124" y1="62" x2="234" y2="42" stroke="#f59e0b" stroke-width="1.1" stroke-dasharray="3 4"/>
-              </g>
-
-              <!-- Lengkung Siger 9 Lekuk -->
-              <path d="M12 94 C22 94 30 56 36 38 C42 54 48 68 54 70 C58 46 65 26 72 20 C78 38 83 58 88 64 C92 38 98 16 104 12 C110 32 114 54 118 60 C121 30 124 6 124 6 C124 6 127 30 130 60 C134 54 138 32 144 12 C150 16 156 38 160 64 C165 58 170 38 176 20 C183 26 190 46 194 70 C200 68 206 54 212 38 C218 56 226 94 236 94 L228 110 C184 99 64 99 20 110 Z"
-                    fill="url(#sigerGold)" stroke="#fffbeb" stroke-width="2" stroke-linejoin="round"/>
-
-              <!-- Ukiran dalam Siger & Ornamen Bunga Melur -->
-              <path d="M28 96 C68 86 180 86 220 96" fill="none" stroke="#92400e" stroke-width="2.2"/>
-              <path d="M40 86 C76 77 172 77 208 86" fill="none" stroke="#b45309" stroke-width="1.4" stroke-dasharray="5 3"/>
-
-              <!-- Permata Merah Tapis & Lingkaran Tengah -->
-              <circle cx="124" cy="68" r="11" fill="#7f1d1d" stroke="#fffbeb" stroke-width="1.8"/>
-              <circle cx="124" cy="68" r="5" fill="#fde047"/>
-              <circle cx="88" cy="76" r="5.5" fill="#7f1d1d" stroke="#fef3c7" stroke-width="1.2"/>
-              <circle cx="160" cy="76" r="5.5" fill="#7f1d1d" stroke="#fef3c7" stroke-width="1.2"/>
-              <circle cx="56" cy="83" r="4" fill="#991b1b" stroke="#fde68a" stroke-width="1"/>
-              <circle cx="192" cy="83" r="4" fill="#991b1b" stroke="#fde68a" stroke-width="1"/>
-
-              <!-- Rumbai / Genta Emas Siger -->
-              <g class="lampung-tassels">
-                <line x1="44" y1="106" x2="44" y2="120" stroke="#fde68a" stroke-width="1.5"/><circle cx="44" cy="122" r="2.5" fill="#fde047"/>
-                <line x1="74" y1="103" x2="74" y2="118" stroke="#fde68a" stroke-width="1.5"/><circle cx="74" cy="120" r="2.5" fill="#fde047"/>
-                <line x1="104" y1="101" x2="104" y2="117" stroke="#fde68a" stroke-width="1.5"/><circle cx="104" cy="119" r="2.5" fill="#fde047"/>
-                <line x1="124" y1="100" x2="124" y2="120" stroke="#fffbeb" stroke-width="1.8"/><circle cx="124" cy="123" r="3.2" fill="#facc15"/>
-                <line x1="144" y1="101" x2="144" y2="117" stroke="#fde68a" stroke-width="1.5"/><circle cx="144" cy="119" r="2.5" fill="#fde047"/>
-                <line x1="174" y1="103" x2="174" y2="118" stroke="#fde68a" stroke-width="1.5"/><circle cx="174" cy="120" r="2.5" fill="#fde047"/>
-                <line x1="204" y1="106" x2="204" y2="120" stroke="#fde68a" stroke-width="1.5"/><circle cx="204" cy="122" r="2.5" fill="#fde047"/>
-              </g>
-
-              <!-- Efek kilau emas melintas -->
-              <rect class="lampung-shine-bar" x="-40" y="0" width="44" height="130" fill="url(#goldShineSweep)"/>
-            </g>
-          </g>
-
-          <!-- Ornamen Kanan: Siluet Gajah Way Kambas Berselendang Tapis & Siger -->
-          <g transform="translate(932, 32)">
-            <g class="lampung-elephant-bob">
-              <!-- Badan & Belalai Gajah Way Kambas -->
-              <path d="M58 88 L58 60 C58 38 78 24 106 24 C132 24 148 36 154 52 C164 56 170 68 168 78 C166 86 156 90 150 84 C148 76 152 72 146 68 L144 88 L128 88 L128 70 L108 70 L108 88 L92 88 L92 72 L74 72 L74 88 Z"
-                    fill="url(#sigerDarkGold)" stroke="#fde68a" stroke-width="1.5" stroke-linejoin="round"/>
-              <!-- Telinga & Gading -->
-              <path d="M126 30 C114 32 108 46 116 58 C126 60 136 52 134 38 Z" fill="#7f1d1d" stroke="#fcd34d" stroke-width="1.2"/>
-              <path d="M148 64 C158 68 164 62 166 56" fill="none" stroke="#fffbeb" stroke-width="2.4" stroke-linecap="round"/>
-              <!-- Kain Tapis Lampung di Punggung Gajah -->
-              <path d="M74 36 C88 30 112 30 124 38 L120 62 L72 62 Z" fill="#991b1b" stroke="#fde047" stroke-width="1.4"/>
-              <path d="M76 48 L88 38 L100 48 L112 38 L120 48" fill="none" stroke="#fde047" stroke-width="1.5"/>
-              <!-- Mahkota Siger kecil di Kepala Gajah -->
-              <path d="M128 24 L132 14 L138 20 L143 10 L148 20 L153 15 L155 26 Z" fill="url(#sigerGold)" stroke="#fffbeb" stroke-width="0.9"/>
-              <!-- Hiasan rumput Tapis bawah -->
-              <path d="M24 94 Q88 86 184 94" fill="none" stroke="#fcd34d" stroke-width="1.6" stroke-opacity="0.68"/>
-            </g>
-          </g>
-
-          <!-- Kilau bintang batik beterbangan -->
-          <g class="lampung-sparkles" fill="#fef08a">
-            <polygon class="sp1" points="300,36 303,43 310,46 303,49 300,56 297,49 290,46 297,43"/>
-            <polygon class="sp2" points="434,26 436,31 441,33 436,35 434,40 432,35 427,33 432,31"/>
-            <polygon class="sp3" points="762,28 765,34 771,36 765,38 762,44 759,38 753,36 759,34"/>
-            <polygon class="sp4" points="894,40 897,46 903,48 897,50 894,56 891,50 885,48 891,46"/>
-          </g>
-        </svg>
-      </div>
-
       <div class="paywall-grid">
         <div class="paywall-pitch card">
+          <div class="lampung-hero-art">
+            <img src="assets/lampung-hero.jpg" alt="Ilustrasi Pelajar Lampung dengan Menara Siger dan Batik Tapis" class="lampung-hero-img" />
+            <div class="lampung-hero-shine" aria-hidden="true"></div>
+          </div>
           <span class="pill-badge">AKSES PREMIUM BERLANGGANAN SEKOLAH</span>
           <h2>Aplikasi Ujian Anti-Curang — Pegangan Sekolah &amp; Guru</h2>
           <div class="price-tag-box">

@@ -2038,20 +2038,40 @@ body:has(#view-paywall.active) {
 
 .lampung-hero-art {
   width: 100%;
-  height: 152px;
-  border-radius: 18px;
+  aspect-ratio: 16 / 9;
+  border-radius: 16px;
   overflow: hidden;
   border: 2px solid #d4a017;
-  box-shadow: 0 14px 34px rgba(69, 10, 18, 0.22), inset 0 0 28px rgba(253, 224, 71, 0.16);
-  margin-bottom: 22px;
-  background: #3b0a10;
+  box-shadow: 0 12px 30px rgba(11, 35, 71, 0.22), inset 0 0 24px rgba(253, 224, 71, 0.14);
+  margin-bottom: 18px;
+  background: linear-gradient(135deg, #071935 0%, #0d2b57 100%);
   position: relative;
 }
 
-.lampung-panorama-svg {
+.lampung-hero-img {
   width: 100%;
   height: 100%;
   display: block;
+  object-fit: cover;
+  object-position: center;
+  animation: lampungHeroBreathe 9s ease-in-out infinite;
+  will-change: transform;
+}
+
+.lampung-hero-shine {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    115deg,
+    transparent 30%,
+    rgba(253, 224, 71, 0.16) 48%,
+    rgba(255, 255, 255, 0.22) 50%,
+    rgba(253, 224, 71, 0.12) 52%,
+    transparent 70%
+  );
+  transform: translateX(-120%);
+  animation: lampungHeroSheen 5.8s ease-in-out infinite;
 }
 
 .lampung-front-theme .paywall-pitch {
@@ -2155,103 +2175,29 @@ body:has(#view-paywall.active) {
   box-shadow: 0 8px 22px rgba(127, 29, 29, 0.34);
 }
 
-/* Animasi Ornamen Lampung */
-@keyframes lampungSigerFloat {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-6px); }
+/* Animasi Gambar Ilustrasi Lampung */
+@keyframes lampungHeroBreathe {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.035); }
 }
 
-@keyframes lampungShipFloat {
-  0%, 100% { transform: translate(0, 0) rotate(0deg); }
-  50% { transform: translate(5px, -4px) rotate(-1.2deg); }
+@keyframes lampungHeroSheen {
+  0% { transform: translateX(-120%); opacity: 0; }
+  20% { opacity: 1; }
+  55% { transform: translateX(120%); opacity: 0; }
+  100% { transform: translateX(120%); opacity: 0; }
 }
-
-@keyframes lampungElephantBob {
-  0%, 100% { transform: translate(0, 0); }
-  50% { transform: translate(-4px, -4px); }
-}
-
-@keyframes lampungAuraPulse {
-  0%, 100% { opacity: 0.72; transform: scale(1); }
-  50% { opacity: 1; transform: scale(1.06); }
-}
-
-@keyframes lampungShineSweep {
-  0% { transform: translateX(-60px) skewX(-18deg); opacity: 0; }
-  20% { opacity: 0.75; }
-  55% { transform: translateX(300px) skewX(-18deg); opacity: 0; }
-  100% { transform: translateX(300px) skewX(-18deg); opacity: 0; }
-}
-
-@keyframes lampungSway {
-  0%, 100% { transform: rotate(0deg); }
-  50% { transform: rotate(2deg); }
-}
-
-@keyframes lampungSparkle {
-  0%, 100% { opacity: 0.25; transform: scale(0.8); }
-  50% { opacity: 1; transform: scale(1.22); }
-}
-
-.lampung-siger-float {
-  animation: lampungSigerFloat 4.2s ease-in-out infinite;
-}
-
-.lampung-ship-float {
-  animation: lampungShipFloat 5.2s ease-in-out infinite;
-}
-
-.lampung-elephant-bob {
-  animation: lampungElephantBob 4.6s ease-in-out infinite;
-}
-
-.lampung-aura-pulse {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: lampungAuraPulse 3.6s ease-in-out infinite;
-}
-
-.lampung-shine-bar {
-  animation: lampungShineSweep 4.8s ease-in-out infinite;
-}
-
-.lampung-sway-left,
-.lampung-sway-right {
-  transform-box: fill-box;
-  transform-origin: bottom center;
-  animation: lampungSway 4.8s ease-in-out infinite;
-}
-
-.lampung-sway-right {
-  animation-delay: -2.4s;
-}
-
-.lampung-sparkles polygon {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: lampungSparkle 2.8s ease-in-out infinite;
-}
-.lampung-sparkles .sp2 { animation-delay: 0.7s; }
-.lampung-sparkles .sp3 { animation-delay: 1.4s; }
-.lampung-sparkles .sp4 { animation-delay: 2.1s; }
 
 @media (max-width: 720px) {
   .lampung-hero-art {
-    height: 112px;
-    border-radius: 14px;
-    margin-bottom: 16px;
+    border-radius: 12px;
+    margin-bottom: 14px;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .lampung-siger-float,
-  .lampung-ship-float,
-  .lampung-elephant-bob,
-  .lampung-aura-pulse,
-  .lampung-shine-bar,
-  .lampung-sway-left,
-  .lampung-sway-right,
-  .lampung-sparkles polygon {
+  .lampung-hero-img,
+  .lampung-hero-shine {
     animation: none !important;
   }
 }
