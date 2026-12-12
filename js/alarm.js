@@ -27,7 +27,7 @@ window.AlarmSystem = (function () {
   let activeHtmlAudio = null;
 
   function getClipUrl(clipKey) {
-    return `/assets/audio/${clipKey}.m4a`;
+    return `assets/audio/${clipKey}.m4a`;
   }
 
   function decodeAudioCompat(audioCtx, arrayBuf) {
@@ -412,48 +412,59 @@ window.AlarmSystem = (function () {
     const shouldLoop = Boolean(options.loop);
     const audioCtx = ensureContext();
     if (!audioCtx || !decoded) return false;
-    try {
-      stopVoiceBuffers();
-      if (audioCtx.state === 'suspended') {
-        audioCtx.resume().catch(() => {});
-      }
-      const src = audioCtx.createBufferSource();
-      const vGain = audioCtx.createGain();
-      src.buffer = decoded;
-      src.loop = shouldLoop;
-      vGain.gain.setValueAtTime(1.25, audioCtx.currentTime);
-      src.connect(vGain);
-      vGain.connect(audioCtx.destination);
-      activeVoiceSource = src;
 
-      // Hentikan oscillator sementara agar trek gabungan sirine+suara terdengar jernih tanpa tumpang tindih
-      stopRawOscillatorOnly();
+    const startPlayback = () => {
+      if (mySeq !== speechSeq) return false;
+      try {
+        stopVoiceBuffers();
+        const src = audioCtx.createBufferSource();
+        const vGain = audioCtx.createGain();
+        src.buffer = decoded;
+        src.loop = shouldLoop;
+        vGain.gain.setValueAtTime(1.4, audioCtx.currentTime);
+        src.connect(vGain);
+        vGain.connect(audioCtx.destination);
+        activeVoiceSource = src;
+        isSirenPlaying = true;
 
-      let cleaned = false;
-      const done = () => {
-        if (cleaned) return;
-        cleaned = true;
-        clearSpeechPendingTimers();
-        if (activeVoiceSource === src) activeVoiceSource = null;
-        if (mySeq === speechSeq) isSpeechInFlight = false;
-        if (!shouldLoop && !options.keepSirenFlag) {
-          isSirenPlaying = false;
+        // Hentikan oscillator sementara hanya setelah konteks audio aktif dan sumber gabungan siap berbunyi
+        stopRawOscillatorOnly();
+
+        let cleaned = false;
+        const done = () => {
+          if (cleaned) return;
+          cleaned = true;
+          clearSpeechPendingTimers();
+          if (activeVoiceSource === src) activeVoiceSource = null;
+          if (mySeq === speechSeq) isSpeechInFlight = false;
+          if (!shouldLoop && !options.keepSirenFlag) {
+            isSirenPlaying = false;
+          }
+          duckSiren(false);
+        };
+
+        src.onended = done;
+        if (!shouldLoop) {
+          speechRestoreTimeout = setTimeout(done, Math.max(4500, Math.ceil((decoded.duration || 6) * 1000) + 1200));
         }
+        if (currentAlertState) currentAlertState.hasSpoken = true;
+        src.start(0);
+        return true;
+      } catch (e) {
+        isSpeechInFlight = false;
         duckSiren(false);
-      };
-
-      src.onended = done;
-      if (!shouldLoop) {
-        speechRestoreTimeout = setTimeout(done, Math.max(4500, Math.ceil((decoded.duration || 6) * 1000) + 1200));
+        return false;
       }
-      if (currentAlertState) currentAlertState.hasSpoken = true;
-      src.start(0);
+    };
+
+    if (audioCtx.state === 'suspended' && typeof audioCtx.resume === 'function') {
+      audioCtx.resume().then(startPlayback).catch(() => {
+        isSpeechInFlight = false;
+        if (!activeOsc && options.keepSirenFlag) startSiren();
+      });
       return true;
-    } catch (e) {
-      isSpeechInFlight = false;
-      duckSiren(false);
-      return false;
     }
+    return startPlayback();
   }
 
   function playHtmlAudioClip(clipKey, fallbackText, mySeq, playOpts) {
@@ -469,32 +480,33 @@ window.AlarmSystem = (function () {
       audioEl.loop = shouldLoop;
       activeHtmlAudio = audioEl;
       let cleaned = false;
-      const done = () => {
+      const done = keepSirenOnFail => {
         if (cleaned) return;
         cleaned = true;
         clearSpeechPendingTimers();
         if (activeHtmlAudio === audioEl) activeHtmlAudio = null;
         if (mySeq === speechSeq) isSpeechInFlight = false;
-        if (!shouldLoop && !options.keepSirenFlag) {
+        if (!keepSirenOnFail && !shouldLoop && !options.keepSirenFlag && !activeOsc) {
           isSirenPlaying = false;
         }
         duckSiren(false);
       };
-      audioEl.onended = done;
+      audioEl.onended = () => done(false);
       audioEl.onerror = () => {
-        done();
+        done(true);
         speakText(fallbackText);
       };
       if (!shouldLoop) {
-        speechRestoreTimeout = setTimeout(done, 10000);
+        speechRestoreTimeout = setTimeout(() => done(false), 10000);
       }
       const p = audioEl.play();
       if (p && typeof p.then === 'function') {
         p.then(() => {
+          isSirenPlaying = true;
           stopRawOscillatorOnly();
           if (currentAlertState) currentAlertState.hasSpoken = true;
         }).catch(() => {
-          done();
+          done(true);
           speakText(fallbackText);
         });
       }
@@ -652,15 +664,14 @@ window.AlarmSystem = (function () {
       hasSpoken: false,
       needsRestartOnVisible: Boolean(document.hidden)
     };
-    isSirenPlaying = true;
 
-    // Jika trek gabungan sirine+suara sudah ter-cache di RAM, langsung putar dalam 1 trek berulang
-    if (clipKey && decodedBufferCache[clipKey]) {
+    // Jika trek gabungan sirine+suara sudah ter-cache & AudioContext siap, langsung putar berulang
+    if (clipKey && decodedBufferCache[clipKey] && ctx && ctx.state === 'running') {
       speakViolationWarning(count, currentAlertState.maxAllowed, false, { loop: true, keepSirenFlag: true });
       return;
     }
 
-    // Fallback cepat bila masih proses decode atau melebihi 10
+    // Nyalakan sirine WebAudio segera agar tidak pernah hening sambil memuat/mendecode trek gabungan
     startSiren();
     if (clipKey) {
       speakViolationWarning(count, currentAlertState.maxAllowed, false, { loop: true, keepSirenFlag: true });
@@ -715,8 +726,7 @@ window.AlarmSystem = (function () {
       hasSpoken: false,
       needsRestartOnVisible: Boolean(document.hidden)
     };
-    isSirenPlaying = true;
-    if (clipKey && decodedBufferCache[clipKey]) {
+    if (clipKey && decodedBufferCache[clipKey] && ctx && ctx.state === 'running') {
       speakViolationWarning(count, maxAllowed, true, { loop: false });
       return;
     }
@@ -730,7 +740,6 @@ window.AlarmSystem = (function () {
   function testAlarm() {
     unlock();
     stopSiren();
-    isSirenPlaying = true;
     const testText = 'Tes alarm dan suara peringatan pelanggaran ujian aktif. Ini adalah contoh peringatan pelanggaran ke satu.';
     clearSpeechPendingTimers();
     speechSeq += 1;
@@ -738,7 +747,7 @@ window.AlarmSystem = (function () {
     lastSpeakRequestedAt = Date.now();
     isSpeechInFlight = true;
     const cached = decodedBufferCache['test'];
-    if (cached) {
+    if (cached && ctx && ctx.state === 'running') {
       playAudioBufferClip(cached, mySeq, { loop: false });
     } else {
       startSiren();
