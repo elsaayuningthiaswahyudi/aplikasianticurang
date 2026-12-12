@@ -2478,3 +2478,305 @@ body:has(#view-school-system.active) {
 #view-school-system .stat-val {
   color: #7f1d1d;
 }
+
+/* ==================== TEMA BATIK TAPIS & SIGER: PORTAL UJIAN SISWA, LAYAR UJIAN & HASIL ==================== */
+body:has(#view-student-portal.active),
+body:has(#view-student-landing.active),
+body:has(#view-result.active) {
+  background-color: #fbf6eb;
+  background-image:
+    radial-gradient(circle at 12% 14%, rgba(217, 119, 6, 0.14) 0%, transparent 42%),
+    radial-gradient(circle at 88% 22%, rgba(127, 29, 29, 0.10) 0%, transparent 46%),
+    url("data:image/svg+xml,%3Csvg width='72' height='48' viewBox='0 0 72 48' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M0 48 L18 16 L36 48 L54 16 L72 48' fill='none' stroke='%23b45309' stroke-width='1' stroke-opacity='0.10'/%3E%3Cpolygon points='18,4 24,10 18,16 12,10' fill='%237f1d1d' fill-opacity='0.06'/%3E%3Cpolygon points='54,4 60,10 54,16 48,10' fill='%237f1d1d' fill-opacity='0.06'/%3E%3C/svg%3E");
+}
+
+body.exam-lock-mode:has(#view-exam.active) {
+  background-color: #f6efe0;
+}
+
+#view-student-portal .pill-badge,
+#view-student-landing .pill-badge,
+#view-exam .pill-badge,
+#modal-preexam .pill-badge {
+  background: linear-gradient(135deg, #7f1d1d 0%, #991b1b 100%);
+  color: #fef08a;
+  border: 1px solid #d4a017;
+  box-shadow: 0 2px 8px rgba(127, 29, 29, 0.18);
+}
+
+#view-student-portal .login-hero h2,
+#view-student-landing .login-hero h2,
+#view-student-portal .section-title-row h3,
+#view-student-portal .card h2,
+#view-student-portal .card h3,
+#view-student-landing .card h3,
+#view-result .card h4 {
+  color: #450a0a;
+}
+
+#view-student-portal .feature-list li,
+#view-student-landing .feature-list li {
+  background: rgba(255, 253, 248, 0.92);
+  border: 1px solid #ead4a6;
+  border-left: 4px solid #d4a017;
+  box-shadow: 0 3px 10px rgba(120, 53, 15, 0.05);
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+#view-student-portal .feature-list li:hover,
+#view-student-landing .feature-list li:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 18px rgba(127, 29, 29, 0.10);
+}
+
+#view-student-portal .card,
+#view-student-landing .card,
+#view-exam .card,
+#view-result .card {
+  background: linear-gradient(170deg, #fffdf8 0%, #fdf5e4 100%);
+  border: 1.5px solid #e6c687;
+  border-top: 5px solid #881337;
+  box-shadow: 0 12px 30px rgba(92, 17, 27, 0.08);
+}
+
+#view-student-portal .form-group label,
+#view-student-landing .form-group label {
+  color: #451a03;
+}
+
+#view-student-portal input,
+#view-student-portal select,
+#view-student-landing input,
+#view-student-landing select {
+  background: #ffffff;
+  border-color: #dec596;
+  color: #291408;
+}
+
+#view-student-portal input:focus,
+#view-student-portal select:focus,
+#view-student-landing input:focus,
+#view-student-landing select:focus {
+  outline: 2px solid #eab308;
+  border-color: #d97706;
+}
+
+#view-student-portal .btn-primary,
+#view-student-landing .btn-primary,
+#view-exam .btn-primary,
+#view-result .btn-primary,
+#modal-preexam .btn-primary {
+  background: linear-gradient(135deg, #7f1d1d 0%, #b45309 62%, #d97706 100%);
+  border-color: #f59e0b;
+  color: #fffbeb;
+  box-shadow: 0 4px 14px rgba(127, 29, 29, 0.22);
+}
+
+#view-student-portal .btn-primary:hover:not(:disabled),
+#view-student-landing .btn-primary:hover:not(:disabled),
+#view-exam .btn-primary:hover:not(:disabled),
+#view-result .btn-primary:hover:not(:disabled),
+#modal-preexam .btn-primary:hover:not(:disabled) {
+  background: linear-gradient(135deg, #691414 0%, #92400e 60%, #b45309 100%);
+  transform: translateY(-1px);
+  box-shadow: 0 6px 18px rgba(127, 29, 29, 0.30);
+}
+
+#view-student-portal .btn-outline,
+#view-exam .btn-outline,
+#view-result .btn-outline,
+#modal-preexam .btn-outline {
+  background: #fffdf8;
+  color: #5c1a1b;
+  border-color: #dec596;
+}
+
+#view-student-portal .btn-outline:hover:not(:disabled),
+#view-exam .btn-outline:hover:not(:disabled),
+#view-result .btn-outline:hover:not(:disabled),
+#modal-preexam .btn-outline:hover:not(:disabled) {
+  background: #fdf2d6;
+  border-color: #d4a017;
+}
+
+/* Dashboard Kartu Mapel Siswa */
+#view-student-portal .subject-card {
+  background: linear-gradient(170deg, #fffdf8 0%, #fdf5e4 100%);
+  border: 1.5px solid #e4cb98;
+  border-top: 4px solid #d4a017;
+}
+
+#view-student-portal .subject-card.status-available:hover {
+  box-shadow: 0 12px 26px rgba(127, 29, 29, 0.13);
+  border-color: #d4a017;
+}
+
+#view-student-portal .subject-card.status-active {
+  border: 2px solid #d97706;
+  border-top: 4px solid #991b1b;
+  background: #fffbeb;
+}
+
+#view-student-portal .subject-card.status-locked {
+  background: #f5ecda;
+  border-color: #dfd0b0;
+  border-top: 4px solid #a8997c;
+}
+
+#view-student-portal .subject-card.status-done {
+  border-color: #86efac;
+  border-top: 4px solid #059669;
+  background: linear-gradient(170deg, #f0fdf4 0%, #fdfbf3 100%);
+}
+
+#view-student-portal .badge-available {
+  background: #fef3c7;
+  color: #7f1d1d;
+  border: 1px solid #d4a017;
+}
+
+#view-student-landing .invoice-summary-box {
+  background: #fffdf8;
+  border: 1.5px solid #ead4a6;
+  border-left: 4px solid #d4a017;
+}
+
+#view-student-landing .detail-row,
+#view-result .detail-row {
+  border-bottom-color: #ead4a6;
+}
+
+/* Layar Pengerjaan Ujian Siswa */
+#view-exam .exam-topbar {
+  background:
+    repeating-linear-gradient(
+      135deg,
+      rgba(250, 204, 21, 0.05) 0px,
+      rgba(250, 204, 21, 0.05) 10px,
+      transparent 10px,
+      transparent 22px
+    ),
+    linear-gradient(135deg, #2d090f 0%, #5c111b 52%, #1e1018 100%);
+  border-bottom: 3px solid #d4a017;
+  box-shadow: 0 6px 20px rgba(69, 10, 18, 0.24);
+}
+
+#view-exam .exam-meta small {
+  color: #fcd34d;
+}
+
+#view-exam .q-number {
+  color: #7f1d1d;
+}
+
+#view-exam .q-answered-badge {
+  background: #fef3c7;
+  color: #7f1d1d;
+  border: 1px solid #d4a017;
+}
+
+#view-exam .option-item {
+  background: #fffdf9;
+  border-color: #ead4a6;
+}
+
+#view-exam .option-item:hover {
+  border-color: #d4a017;
+  background: #fef9ec;
+}
+
+#view-exam .option-item.selected {
+  border-color: #991b1b;
+  background: #fef4dd;
+  box-shadow: 0 4px 12px rgba(127, 29, 29, 0.10);
+}
+
+#view-exam .option-letter {
+  background: #faeccd;
+  color: #5c1a1b;
+}
+
+#view-exam .option-item.selected .option-letter {
+  background: linear-gradient(135deg, #7f1d1d 0%, #b45309 100%);
+  color: #fffbeb;
+}
+
+#view-exam .q-nav-btn {
+  background: #fffdf8;
+  border-color: #dec596;
+  color: #450a0a;
+}
+
+#view-exam .q-nav-btn.current {
+  outline: 2px solid #991b1b;
+  border-color: #d4a017;
+}
+
+#view-exam .question-footer,
+#view-exam .question-header {
+  border-color: #ead4a6;
+}
+
+/* Hasil Nilai Siswa */
+#view-result .result-score-box {
+  background:
+    repeating-linear-gradient(
+      -45deg,
+      rgba(253, 224, 71, 0.06) 0px,
+      rgba(253, 224, 71, 0.06) 8px,
+      transparent 8px,
+      transparent 18px
+    ),
+    linear-gradient(135deg, #580f18 0%, #8b1a24 55%, #3d0b12 100%);
+  border: 2px solid #eab308;
+  box-shadow: 0 10px 26px rgba(92, 17, 27, 0.22);
+}
+
+#view-result .result-score-box .label,
+#view-result .result-score-box .muted {
+  color: #fef3c7;
+}
+
+#view-result .result-score-box .score-big {
+  color: #fde047;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+}
+
+#view-result .result-details-box {
+  background: rgba(255, 253, 248, 0.9);
+  border: 1.5px solid #e4cb98;
+}
+
+#view-result .alert-banner.info {
+  background: #fef8e7;
+  border: 1.5px solid #e4b855;
+  color: #5c1a1b;
+}
+
+/* Modal Pra-Ujian & Konfirmasi Selesai */
+#modal-preexam .modal-dialog,
+#modal-finish-confirm .modal-dialog {
+  background: linear-gradient(170deg, #fffdf8 0%, #fdf5e4 100%);
+  border: 1.5px solid #d4a017;
+  border-top: 5px solid #881337;
+}
+
+#modal-preexam .modal-header,
+#modal-finish-confirm .modal-header {
+  border-bottom-color: #ead4a6;
+}
+
+#modal-preexam .modal-header h3,
+#modal-finish-confirm .modal-header h3 {
+  color: #450a0a;
+}
+
+#modal-preexam .preexam-subject-box {
+  background: #fef8e7;
+  border: 1.5px solid #ead4a6;
+}
+
+#modal-preexam .rules-box {
+  background: #fffbeb;
+  border-color: #e4b855;
+}
