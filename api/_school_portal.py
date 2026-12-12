@@ -319,7 +319,7 @@ def _get_student_selectable_classes(conn, mode: str, school_id: int) -> list:
         (school_id,),
     ).fetchall()
     for r in s_rows:
-        if r["grade"] and r["grade"].strip() and not _is_all_grades(r["grade"]):
+        if r["grade"] and r["grade"].strip() and not _is_broad_grade(r["grade"]):
             class_set.add(r["grade"].strip())
     t_rows = conn.execute(
         _sql(mode, "SELECT classes_json FROM portal_teachers WHERE school_id = ?"),
@@ -356,6 +356,11 @@ def _get_question_counts_map(conn, mode: str, school_id: int) -> dict:
         sk = r["subject_key"]
         cnt = int(r["cnt"])
         counts[f"{gk}||{sk}"] = cnt
+        lvl = _extract_grade_level(gk)
+        if lvl:
+            lk = f"lvl{lvl}||{sk}"
+            if lk not in counts or cnt > counts[lk]:
+                counts[lk] = cnt
         if f"*||{sk}" not in counts or cnt > counts[f"*||{sk}"]:
             counts[f"*||{sk}"] = cnt
     return counts
@@ -378,13 +383,44 @@ def _get_tokens_map(conn, mode: str, school_id: int) -> dict:
         tok = str(r["exam_token"] or "").strip().upper()
         if tok:
             tokens[f"{r['grade_key']}||{r['subject_key']}"] = tok
+            lvl = _extract_grade_level(r["grade_key"])
+            if lvl and f"lvl{lvl}||{r['subject_key']}" not in tokens:
+                tokens[f"lvl{lvl}||{r['subject_key']}"] = tok
             if f"*||{r['subject_key']}" not in tokens:
                 tokens[f"*||{r['subject_key']}"] = tok
     return tokens
 
 
+def _extract_grade_level(grade_val: str) -> str:
+    s = _norm_key(grade_val)
+    if not s:
+        return ""
+    if re.search(r"(?:^|\b)viii(?:[a-z\s\-]|$)", s):
+        return "8"
+    if re.search(r"(?:^|\b)vii(?:[a-z\s\-]|$)", s):
+        return "7"
+    if re.search(r"(?:^|\b)ix(?:[a-z\s\-]|$)", s):
+        return "9"
+    m = re.search(r"(?:^|\b)(7|8|9)(?=$|[a-z\s\-])", s)
+    return m.group(1) if m else ""
+
+
 def _is_all_grades(grade_val: str) -> bool:
     return _norm_key(grade_val) in ("", "semua kelas", "all")
+
+
+def _is_broad_grade(grade_val: str) -> bool:
+    nk = _norm_key(grade_val)
+    return _is_all_grades(nk) or nk in ("seluruh kelas 7", "seluruh kelas 8", "seluruh kelas 9")
+
+
+def _schedule_matches_student_grade(sched_grade: str, student_grade: str) -> bool:
+    if _is_all_grades(sched_grade):
+        return True
+    sg = _norm_key(sched_grade)
+    if sg in ("seluruh kelas 7", "seluruh kelas 8", "seluruh kelas 9"):
+        return _extract_grade_level(student_grade) == sg[-1]
+    return sg == _norm_key(student_grade)
 
 
 def _resolve_questions_rows(conn, mode: str, school_id: int, sched_grade: str, subject_name: str, student_grade: str = "", include_answers: bool = False):
@@ -395,10 +431,14 @@ def _resolve_questions_rows(conn, mode: str, school_id: int, sched_grade: str, s
         f"SELECT {cols} FROM portal_questions WHERE school_id = ? AND grade_key = ? AND subject_key = ? ORDER BY sort_order ASC, id ASC",
     )
     candidates = []
-    if not _is_all_grades(sched_grade):
+    if not _is_broad_grade(sched_grade):
         candidates.append(_norm_key(sched_grade))
-    if student_grade and not _is_all_grades(student_grade):
+    if student_grade and not _is_broad_grade(student_grade):
         candidates.append(_norm_key(student_grade))
+    lvl = _extract_grade_level(sched_grade) or _extract_grade_level(student_grade)
+    if lvl:
+        candidates.append(f"kelas {lvl}")
+        candidates.append(f"seluruh kelas {lvl}")
     candidates.append(_norm_key("Semua Kelas"))
 
     seen = set()
@@ -410,13 +450,25 @@ def _resolve_questions_rows(conn, mode: str, school_id: int, sched_grade: str, s
         if rows:
             return rows
 
+    if lvl:
+        lvl_banks = conn.execute(
+            _sql(mode, "SELECT DISTINCT grade_key FROM portal_questions WHERE school_id = ? AND subject_key = ? ORDER BY id ASC"),
+            (school_id, sk),
+        ).fetchall()
+        for br in lvl_banks:
+            if _extract_grade_level(br["grade_key"]) == lvl:
+                rows = conn.execute(sql_exact, (school_id, br["grade_key"], sk)).fetchall()
+                if rows:
+                    return rows
+
     # Fallback bila jadwal berlaku untuk semua kelas: ambil bank soal mapel ini yang tersedia
-    first_row = conn.execute(
-        _sql(mode, "SELECT grade_key FROM portal_questions WHERE school_id = ? AND subject_key = ? ORDER BY id ASC LIMIT 1"),
-        (school_id, sk),
-    ).fetchone()
-    if first_row:
-        return conn.execute(sql_exact, (school_id, first_row["grade_key"], sk)).fetchall()
+    if _is_all_grades(sched_grade):
+        first_row = conn.execute(
+            _sql(mode, "SELECT grade_key FROM portal_questions WHERE school_id = ? AND subject_key = ? ORDER BY id ASC LIMIT 1"),
+            (school_id, sk),
+        ).fetchone()
+        if first_row:
+            return conn.execute(sql_exact, (school_id, first_row["grade_key"], sk)).fetchall()
     return []
 
 
@@ -424,10 +476,14 @@ def _get_exam_token(conn, mode: str, school_id: int, grade: str, subject_name: s
     sk = _norm_key(subject_name)
     sql_tok = _sql(mode, "SELECT exam_token FROM portal_exam_tokens WHERE school_id = ? AND grade_key = ? AND subject_key = ?")
     candidates = []
-    if not _is_all_grades(grade):
+    if not _is_broad_grade(grade):
         candidates.append(_norm_key(grade))
-    if student_grade and not _is_all_grades(student_grade):
+    if student_grade and not _is_broad_grade(student_grade):
         candidates.append(_norm_key(student_grade))
+    lvl = _extract_grade_level(grade) or _extract_grade_level(student_grade)
+    if lvl:
+        candidates.append(f"kelas {lvl}")
+        candidates.append(f"seluruh kelas {lvl}")
     candidates.append(_norm_key("Semua Kelas"))
     seen = set()
     for gk in candidates:
@@ -437,6 +493,14 @@ def _get_exam_token(conn, mode: str, school_id: int, grade: str, subject_name: s
         row = conn.execute(sql_tok, (school_id, gk, sk)).fetchone()
         if row and str(row["exam_token"] or "").strip():
             return str(row["exam_token"]).strip().upper()
+    if lvl:
+        lvl_rows = conn.execute(
+            _sql(mode, "SELECT grade_key, exam_token FROM portal_exam_tokens WHERE school_id = ? AND subject_key = ? AND exam_token <> '' ORDER BY id ASC"),
+            (school_id, sk),
+        ).fetchall()
+        for lr in lvl_rows:
+            if _extract_grade_level(lr["grade_key"]) == lvl:
+                return str(lr["exam_token"]).strip().upper()
     if _is_all_grades(grade):
         any_row = conn.execute(
             _sql(mode, "SELECT exam_token FROM portal_exam_tokens WHERE school_id = ? AND subject_key = ? AND exam_token <> '' ORDER BY id ASC LIMIT 1"),
@@ -450,18 +514,23 @@ def _get_exam_token(conn, mode: str, school_id: int, grade: str, subject_name: s
 def _format_schedule(row, q_counts: dict = None, tokens_map: dict = None, include_token: bool = False, fallback_grade: str = "") -> dict:
     gk = _norm_key(row["grade"])
     sk = _norm_key(row["subject_name"])
+    lvl = _extract_grade_level(row["grade"]) or _extract_grade_level(fallback_grade)
     q_cnt = 0
     tok = ""
     if q_counts is not None:
         q_cnt = q_counts.get(f"{gk}||{sk}", 0)
         if q_cnt == 0 and fallback_grade:
             q_cnt = q_counts.get(f"{_norm_key(fallback_grade)}||{sk}", 0)
+        if q_cnt == 0 and lvl:
+            q_cnt = q_counts.get(f"kelas {lvl}||{sk}", 0) or q_counts.get(f"lvl{lvl}||{sk}", 0)
         if q_cnt == 0 and _is_all_grades(row["grade"]):
             q_cnt = q_counts.get(f"*||{sk}", 0)
     if tokens_map is not None:
         tok = tokens_map.get(f"{gk}||{sk}", "")
         if not tok and fallback_grade:
             tok = tokens_map.get(f"{_norm_key(fallback_grade)}||{sk}", "")
+        if not tok and lvl:
+            tok = tokens_map.get(f"kelas {lvl}||{sk}", "") or tokens_map.get(f"lvl{lvl}||{sk}", "")
         if not tok and _is_all_grades(row["grade"]):
             tok = tokens_map.get(f"*||{sk}", "")
     try:
@@ -601,18 +670,18 @@ def handle_portal_get(route: str, qs: dict, headers, deps: dict):
             q_counts = _get_question_counts_map(conn, mode, sid)
             tokens_map = _get_tokens_map(conn, mode, sid)
 
-            sched_rows = conn.execute(
+            all_sched_rows = conn.execute(
                 _sql(
                     mode,
                     """
                     SELECT * FROM portal_schedules
                     WHERE school_id = ?
-                      AND (LOWER(grade) = ? OR LOWER(TRIM(grade)) IN ('', 'semua kelas', 'all'))
                     ORDER BY exam_date ASC, start_time ASC, id ASC
                     """,
                 ),
-                (sid, _norm_key(grade)),
+                (sid,),
             ).fetchall()
+            sched_rows = [r for r in all_sched_rows if _schedule_matches_student_grade(r["grade"], grade)]
 
             # Ambil riwayat ujian siswa yang sudah disubmit untuk kombinasi Nama + Nomor Ujian ini
             done_map = {}
