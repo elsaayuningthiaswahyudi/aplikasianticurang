@@ -12,6 +12,7 @@ window.AntiCheatGuard = (function () {
   const DEBOUNCE_MS = 1200;
 
   let active = false;
+  let paused = false;
   let exitCount = 0;
   let lastExitTimestamp = 0;
   let ignoreBlurUntil = 0;
@@ -58,7 +59,7 @@ window.AntiCheatGuard = (function () {
   }
 
   function recordExitViolation(reason) {
-    if (!active) return;
+    if (!active || paused) return;
     const now = Date.now();
     if (now - lastExitTimestamp < DEBOUNCE_MS) {
       return;
@@ -67,8 +68,8 @@ window.AntiCheatGuard = (function () {
     exitCount += 1;
 
     if (exitCount > MAX_ALLOWED_EXITS) {
-      // Melebihi 3x keluar -> bunyikan alarm singkat & langsung auto-submit!
-      window.AlarmSystem.playSirenBurst(3800);
+      // Melebihi batas keluar -> bunyikan alarm + suara peringatan ke-X & langsung auto-submit!
+      window.AlarmSystem.playAutoSubmitAlert(exitCount, MAX_ALLOWED_EXITS);
       callbacks.onAutoSubmit({
         exitCount,
         maxAllowed: MAX_ALLOWED_EXITS,
@@ -76,8 +77,8 @@ window.AntiCheatGuard = (function () {
         timestamp: new Date().toISOString()
       });
     } else {
-      // Keluar 1..3 -> alarm terus berbunyi sampai siswa kembali & menutup peringatan!
-      window.AlarmSystem.startSiren();
+      // Keluar 1..MAX -> alarm + suara peringatan ke-X terus berbunyi sampai siswa kembali & menutup peringatan!
+      window.AlarmSystem.startExitAlert(exitCount, MAX_ALLOWED_EXITS);
       callbacks.onExitViolation({
         exitCount,
         maxAllowed: MAX_ALLOWED_EXITS,
@@ -88,21 +89,30 @@ window.AntiCheatGuard = (function () {
   }
 
   function handleVisibilityChange() {
-    if (!active) return;
+    if (!active || paused) return;
     if (document.hidden || document.visibilityState === 'hidden') {
       recordExitViolation('Berpindah tab atau meminimalkan jendela browser ujian');
+    } else if (window.AlarmSystem && window.AlarmSystem.isPlaying()) {
+      window.AlarmSystem.replayAlertVoiceIfActive();
     }
   }
 
   function handleWindowBlur() {
-    if (!active) return;
+    if (!active || paused) return;
     if (Date.now() < ignoreBlurUntil) return;
     // Jika fokus keluar ke aplikasi lain atau jendela lain
     recordExitViolation('Keluar dari jendela web ujian (berpindah jendela/aplikasi)');
   }
 
+  function handleWindowFocus() {
+    if (!active || paused) return;
+    if (window.AlarmSystem && window.AlarmSystem.isPlaying()) {
+      window.AlarmSystem.replayAlertVoiceIfActive();
+    }
+  }
+
   function handleFullscreenChange() {
-    if (!active) return;
+    if (!active || paused) return;
     if (!isFullscreen()) {
       recordExitViolation('Keluar dari mode layar penuh (Fullscreen) ujian');
     }
@@ -153,10 +163,12 @@ window.AntiCheatGuard = (function () {
       : 3;
     lastExitTimestamp = 0;
     ignoreBlurUntil = Date.now() + 1500;
+    paused = false;
     active = true;
 
     document.addEventListener('visibilitychange', handleVisibilityChange);
     window.addEventListener('blur', handleWindowBlur);
+    window.addEventListener('focus', handleWindowFocus);
     document.addEventListener('fullscreenchange', handleFullscreenChange);
     document.addEventListener('webkitfullscreenchange', handleFullscreenChange);
     document.addEventListener('contextmenu', handleContextMenu);
@@ -168,8 +180,10 @@ window.AntiCheatGuard = (function () {
 
   function stop(opts) {
     active = false;
+    paused = false;
     document.removeEventListener('visibilitychange', handleVisibilityChange);
     window.removeEventListener('blur', handleWindowBlur);
+    window.removeEventListener('focus', handleWindowFocus);
     document.removeEventListener('fullscreenchange', handleFullscreenChange);
     document.removeEventListener('webkitfullscreenchange', handleFullscreenChange);
     document.removeEventListener('contextmenu', handleContextMenu);
@@ -184,6 +198,13 @@ window.AntiCheatGuard = (function () {
 
   function setIgnoreBlurWindow(ms = 1000) {
     ignoreBlurUntil = Date.now() + ms;
+  }
+
+  function setPaused(val) {
+    paused = Boolean(val);
+    if (!paused) {
+      ignoreBlurUntil = Date.now() + 800;
+    }
   }
 
   function getExitCount() {
@@ -201,6 +222,7 @@ window.AntiCheatGuard = (function () {
     exitFullscreenSafe,
     isFullscreen,
     setIgnoreBlurWindow,
+    setPaused,
     getExitCount,
     getMaxExits
   };

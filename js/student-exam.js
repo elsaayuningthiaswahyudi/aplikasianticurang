@@ -388,6 +388,10 @@ window.StudentExam = (function () {
 
     el.alarmReasonText.textContent = info.reason;
     el.alarmExitBadge.textContent = `${info.exitCount} / ${info.maxAllowed}`;
+    const alarmVoiceBadge = document.getElementById('alarm-voice-badge');
+    if (alarmVoiceBadge) {
+      alarmVoiceBadge.textContent = `🔊 Suara Peringatan Aktif: Pelanggaran ke-${info.exitCount} dari ${info.maxAllowed}`;
+    }
     if (info.exitCount === info.maxAllowed) {
       el.alarmWarningNote.innerHTML =
         `<strong>PERINGATAN TERAKHIR!</strong> Ini adalah pelanggaran ke-${info.maxAllowed}. Jika Anda keluar 1 kali lagi, <strong>seluruh jawaban langsung tersubmit otomatis!</strong>`;
@@ -404,7 +408,7 @@ window.StudentExam = (function () {
     saveActiveExamLocal();
     addExamLog('danger', `AUTO-SUBMIT! Pelanggaran keluar ke-${info.exitCount} (melebihi batas ${info.maxAllowed}x): ${info.reason}`);
     el.overlayAlarm.classList.add('hidden');
-    finalizeExamSubmit('AUTO_EXIT_LIMIT', `Melebihi batas ${info.maxAllowed}x keluar dari web ujian. Jawaban disubmit otomatis!`);
+    finalizeExamSubmit('AUTO_EXIT_LIMIT', `Pelanggaran keluar ke-${info.exitCount} (melebihi batas ${info.maxAllowed}x keluar dari web ujian). Jawaban disubmit otomatis!`);
   }
 
   function renderQuestion() {
@@ -495,6 +499,9 @@ window.StudentExam = (function () {
       clearInterval(timerInterval);
       timerInterval = null;
     }
+    el.overlayAlarm.classList.add('hidden');
+    const finishConfirmModalEl = document.getElementById('modal-finish-confirm');
+    if (finishConfirmModalEl) finishConfirmModalEl.classList.add('hidden');
     if (submitMode === 'AUTO_EXIT_LIMIT') {
       window.AntiCheatGuard.stop({ keepAlarm: true });
     } else {
@@ -560,20 +567,30 @@ window.StudentExam = (function () {
 
   function showResultView(report, synced) {
     switchView('result');
+    try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch (e) {}
     el.resultStatusBanner.classList.remove('success', 'auto-danger');
     if (report.submitMode === 'AUTO_EXIT_LIMIT') {
       el.resultStatusBanner.classList.add('auto-danger');
       el.resultIcon.textContent = '🚨';
       el.resultHeading.textContent = 'Ujian Dihentikan & Otomatis Tersubmit!';
       el.resultSubheading.textContent = report.reasonText;
+    } else if (report.submitMode === 'TIMEOUT') {
+      el.resultStatusBanner.classList.add('auto-danger');
+      el.resultIcon.textContent = '⏱️';
+      el.resultHeading.textContent = 'Waktu Ujian Telah Habis & Tersubmit!';
+      el.resultSubheading.textContent = 'Nilai pengerjaan Anda ditampilkan di bawah ini dan hasil telah masuk ke rekapitulasi Guru/Pengawas.';
     } else {
       el.resultStatusBanner.classList.add('success');
       el.resultIcon.textContent = '✅';
       el.resultHeading.textContent = 'Ujian Berhasil Disubmit!';
-      el.resultSubheading.textContent = 'Hasil Anda telah masuk ke dalam panel rekapitulasi Guru/Pengawas.';
+      el.resultSubheading.textContent = 'Nilai pengerjaan Anda ditampilkan di bawah ini dan hasil telah masuk ke rekapitulasi Guru/Pengawas.';
     }
-    el.resultScore.textContent = report.score;
-    el.resultCorrectDetail.textContent = `${report.correctCount} dari ${report.totalQuestions} soal benar`;
+    const hasScore = report.score !== undefined && report.score !== null && report.score !== '-';
+    el.resultScore.textContent = hasScore ? report.score : 'Menunggu';
+    const correctTxt = `${report.correctCount} dari ${report.totalQuestions} soal benar`;
+    el.resultCorrectDetail.textContent = correctTxt;
+    const resCorrectRow = document.getElementById('res-correct-row');
+    if (resCorrectRow) resCorrectRow.textContent = correctTxt;
     el.resStudent.textContent = `${report.studentName} (${report.nisn})`;
     el.resSubject.textContent = `${report.grade} • ${report.subjectName}`;
     el.resTeacher.textContent = report.teacherName || (publicExamInfo && publicExamInfo.teacherName) || '-';
@@ -734,15 +751,46 @@ window.StudentExam = (function () {
     renderQuestionNav();
   });
 
+  const modalFinishConfirm = document.getElementById('modal-finish-confirm');
+  const finishConfirmMsg = document.getElementById('finish-confirm-msg');
+  const btnFinishConfirmOk = document.getElementById('btn-finish-confirm-ok');
+  const btnFinishConfirmCancel = document.getElementById('btn-finish-confirm-cancel');
+  const btnFinishConfirmClose = document.getElementById('btn-finish-confirm-close');
+
+  function closeFinishConfirmModal() {
+    if (modalFinishConfirm) modalFinishConfirm.classList.add('hidden');
+    window.AntiCheatGuard.setPaused(false);
+  }
+
+  if (btnFinishConfirmCancel) btnFinishConfirmCancel.addEventListener('click', closeFinishConfirmModal);
+  if (btnFinishConfirmClose) btnFinishConfirmClose.addEventListener('click', closeFinishConfirmModal);
+  if (btnFinishConfirmOk) {
+    btnFinishConfirmOk.addEventListener('click', () => {
+      if (modalFinishConfirm) modalFinishConfirm.classList.add('hidden');
+      if (!activeExam) {
+        window.AntiCheatGuard.setPaused(false);
+        return;
+      }
+      finalizeExamSubmit('MANUAL', 'Disubmit oleh siswa secara normal.');
+    });
+  }
+
   el.btnFinishExam.addEventListener('click', () => {
     if (!activeExam) return;
+    const total = activeExam.questions.length;
     const unanswered = activeExam.answers.filter(a => a === null).length;
-    window.AntiCheatGuard.setIgnoreBlurWindow(1500);
+    const answered = total - unanswered;
     const msg = unanswered > 0
-      ? `Masih ada ${unanswered} soal belum terjawab. Yakin ingin mengakhiri & submit ujian sekarang?`
-      : 'Semua soal sudah terjawab. Submit ujian ini sekarang?';
-    if (confirm(msg)) {
+      ? `Anda sudah menjawab ${answered} dari ${total} soal (masih ada ${unanswered} soal belum terjawab). Yakin ingin mengakhiri ujian & melihat nilai sekarang?`
+      : `Semua ${total} soal sudah terjawab. Yakin ingin mengakhiri ujian & melihat nilai sekarang?`;
+    window.AntiCheatGuard.setPaused(true);
+    if (modalFinishConfirm && finishConfirmMsg) {
+      finishConfirmMsg.textContent = msg;
+      modalFinishConfirm.classList.remove('hidden');
+    } else if (confirm(msg)) {
       finalizeExamSubmit('MANUAL', 'Disubmit oleh siswa secara normal.');
+    } else {
+      window.AntiCheatGuard.setPaused(false);
     }
   });
 

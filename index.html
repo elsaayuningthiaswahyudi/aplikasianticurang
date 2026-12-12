@@ -687,7 +687,7 @@ Kunci: C"></textarea>
 
           <ul class="feature-list">
             <li><span>📷</span><div><strong>Kamera Pengawas Aktif:</strong> Memantau posisi wajah, menoleh berlebihan, atau meninggalkan tempat duduk secara real-time.</div></li>
-            <li><span>🚨</span><div><strong>Alarm &amp; Batas Keluar Web (<span id="s-info-max-exits">3</span>x):</strong> Setiap berpindah tab, minimize, atau keluar fullscreen, alarm sirine langsung berbunyi. Melebihi batas keluar, jawaban otomatis tersubmit!</div></li>
+            <li><span>🚨</span><div><strong>Alarm &amp; Suara Peringatan Pelanggaran (<span id="s-info-max-exits">3</span>x):</strong> Setiap berpindah tab, minimize, atau keluar fullscreen, alarm sirine langsung berbunyi beserta suara peringatan pelanggaran ke berapa kali terjadi. Melebihi batas keluar, jawaban otomatis tersubmit!</div></li>
             <li><span>📊</span><div><strong>Terkirim ke Rekap Guru:</strong> Jawaban dan catatan pengawasan langsung masuk ke panel rekapitulasi guru pengampu.</div></li>
           </ul>
         </div>
@@ -810,7 +810,7 @@ Kunci: C"></textarea>
 
         <div class="result-summary-grid">
           <div class="result-score-box">
-            <span class="label">Nilai Akhir</span>
+            <span class="label">Nilai Pengerjaan Anda</span>
             <div id="result-score" class="score-big">0</div>
             <span id="result-correct-detail" class="muted">0 dari 10 soal benar</span>
           </div>
@@ -818,6 +818,7 @@ Kunci: C"></textarea>
             <div class="detail-row"><span>Peserta</span><strong id="res-student">-</strong></div>
             <div class="detail-row"><span>Kelas / Mapel</span><strong id="res-subject">-</strong></div>
             <div class="detail-row"><span>Guru Pengawas</span><strong id="res-teacher">-</strong></div>
+            <div class="detail-row"><span>Jawaban Benar</span><strong id="res-correct-row">-</strong></div>
             <div class="detail-row"><span>Status Submit</span><strong id="res-submit-type">Normal</strong></div>
             <div class="detail-row"><span>Keluar Web Ujian</span><strong id="res-exit-count">0 / 3</strong></div>
             <div class="detail-row"><span>Deteksi Kamera Curang</span><strong id="res-cam-count">0 kali</strong></div>
@@ -875,7 +876,7 @@ Kunci: C"></textarea>
             <h5>Aturan Ketat Anti-Curang:</h5>
             <ol>
               <li><strong>Kamera Aktif Penuh:</strong> Kamera mendeteksi pergerakan mencurigakan, menoleh berlebih, wajah menghilang, atau orang lain di layar.</li>
-              <li><strong>Alarm Setiap Keluar Web:</strong> Jika keluar tab, pindah aplikasi, minimize, atau keluar layar penuh, <strong>alarm sirine langsung berbunyi keras</strong>.</li>
+              <li><strong>Alarm &amp; Suara Peringatan Setiap Keluar Web:</strong> Jika keluar tab, pindah aplikasi, minimize, atau keluar layar penuh, <strong>alarm sirine dan suara peringatan pelanggaran ke-X langsung berbunyi keras</strong>.</li>
               <li><strong>Batas Maksimal <span id="pre-max-exits">3</span>x Keluar:</strong> Anda hanya diberi batas <strong id="pre-max-exits-2">3</strong> kali peringatan keluar. Melebihi batas keluar, seluruh jawaban <strong>langsung tersubmit otomatis!</strong></li>
             </ol>
           </div>
@@ -897,12 +898,38 @@ Kunci: C"></textarea>
         <span>Pelanggaran Keluar Ke:</span>
         <strong id="alarm-exit-badge">1 / 3</strong>
       </div>
+      <div id="alarm-voice-badge" style="display:inline-block;margin:4px 0 10px;padding:6px 14px;border-radius:999px;background:rgba(255,255,255,0.18);color:#fff;font-weight:700;font-size:0.9rem;">
+        🔊 Suara Peringatan Aktif: Pelanggaran ke-1 dari 3
+      </div>
       <p id="alarm-warning-note" class="alarm-note">
         Peringatan! Jika melebihi batas keluar, ujian langsung tersubmit otomatis!
       </p>
       <button id="btn-dismiss-alarm" class="btn btn-light-danger">
         🔇 Matikan Alarm &amp; Kembali ke Ujian (Fullscreen)
       </button>
+    </div>
+  </div>
+
+  <!-- MODAL KONFIRMASI SELESAI UJIAN (DALAM HALAMAN AGAR TIDAK TRIGGER BLUR) -->
+  <div id="modal-finish-confirm" class="modal hidden">
+    <div class="modal-backdrop"></div>
+    <div class="modal-dialog" style="max-width:480px;">
+      <div class="modal-header">
+        <h3>✅ Konfirmasi Selesai Ujian</h3>
+        <button id="btn-finish-confirm-close" type="button" class="modal-close">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p id="finish-confirm-msg" style="margin:0 0 12px;font-size:1rem;line-height:1.5;">
+          Yakin ingin mengakhiri &amp; mengirim jawaban ujian sekarang?
+        </p>
+        <p class="muted" style="margin:0 0 18px;font-size:0.9rem;">
+          Setelah disubmit, nilai pengerjaan Anda langsung ditampilkan di layar dan hasil tersimpan ke rekapitulasi Guru/Pengawas.
+        </p>
+        <div style="display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap;">
+          <button id="btn-finish-confirm-cancel" type="button" class="btn btn-secondary">← Kembali Mengerjakan</button>
+          <button id="btn-finish-confirm-ok" type="button" class="btn btn-danger-solid">✅ Ya, Selesai &amp; Lihat Nilai</button>
+        </div>
+      </div>
     </div>
   </div>
 
