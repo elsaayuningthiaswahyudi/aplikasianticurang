@@ -297,6 +297,8 @@ window.StudentPortal = (function () {
 
   async function init(code) {
     schoolCode = String(code || '').trim().toUpperCase();
+    const contactAdminEl = document.getElementById('topbar-contact-admin');
+    if (contactAdminEl) contactAdminEl.classList.add('hidden');
     showPortalView();
     el.spLoginWrap.classList.remove('hidden');
     el.spDashboard.classList.add('hidden');

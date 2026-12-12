@@ -104,6 +104,28 @@ body.exam-lock-mode {
   flex-wrap: wrap;
 }
 
+.topbar-contact-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(253, 224, 71, 0.55);
+  color: #fffbeb;
+  font-size: 0.86rem;
+  font-weight: 600;
+  text-decoration: none;
+  transition: background 0.2s ease, border-color 0.2s ease, transform 0.15s ease;
+}
+
+.topbar-contact-link:hover {
+  background: rgba(250, 204, 21, 0.22);
+  border-color: #fde047;
+  color: #ffffff;
+  transform: translateY(-1px);
+}
+
 .student-pill {
   background: rgba(255, 255, 255, 0.1);
   border: 1px solid rgba(255, 255, 255, 0.2);
