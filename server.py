@@ -2,7 +2,7 @@
 """
 Server HTTP Aplikasi Pembeli/Sekolah — SAS SMP Anti-Curang.
 Menyediakan:
-- Gerbang langganan berbayar Rp 100.000 / bulan (30 hari) berbasis SQLite (lokal) atau Postgres (cloud).
+- Gerbang langganan berbayar Rp 300.000 / bulan (30 hari) berbasis SQLite (lokal) atau Postgres (cloud).
 - Proteksi server-side terhadap bank soal (/api/questions/*.js) agar tidak dapat diakses tanpa langganan aktif.
 - Berbagi logika API yang sama dengan Vercel Serverless Function di api/app.py.
 """
@@ -170,7 +170,7 @@ def main():
         httpd_v6 = None
 
     with httpd:
-        safe_print(f"SAS SMP Anti-Curang (Berbayar Rp 100.000/bulan) berjalan di {url}")
+        safe_print(f"SAS SMP Anti-Curang (Berbayar Rp 300.000/bulan) berjalan di {url}")
         safe_print(f"Mode penyimpanan: {get_storage_mode()}")
         safe_print("Tekan Ctrl+C untuk menghentikan server.")
         if "--open" in sys.argv:

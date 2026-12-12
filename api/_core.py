@@ -30,7 +30,7 @@ DATA_DIR = os.path.join(BASE_DIR, "data")
 DB_PATH = os.environ.get("SAS_BILLING_DB", os.path.join(DATA_DIR, "sas_billing.db"))
 QUESTIONS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "_questions")
 
-DEFAULT_PRICE_IDR = 100000
+DEFAULT_PRICE_IDR = 300000
 DEFAULT_DURATION_DAYS = 30
 SESSION_COOKIE_NAME = "sas_session"
 
@@ -137,7 +137,7 @@ def init_sqlite_db():
             phone TEXT DEFAULT '',
             license_key TEXT UNIQUE NOT NULL,
             status TEXT NOT NULL,
-            price_idr INTEGER NOT NULL DEFAULT 100000,
+            price_idr INTEGER NOT NULL DEFAULT 300000,
             starts_at TEXT,
             expires_at TEXT,
             created_at TEXT NOT NULL
@@ -192,7 +192,7 @@ def init_pg_db():
                     phone TEXT DEFAULT '',
                     license_key TEXT UNIQUE NOT NULL,
                     status TEXT NOT NULL,
-                    price_idr INTEGER NOT NULL DEFAULT 100000,
+                    price_idr INTEGER NOT NULL DEFAULT 300000,
                     starts_at TEXT,
                     expires_at TEXT,
                     created_at TEXT NOT NULL
@@ -368,7 +368,7 @@ def _get_active_subscription(headers):
         conn.close()
 
     if sub["status"] == "expired":
-        return sub, "Masa langganan 1 bulan (30 hari) telah habis. Silakan perpanjang Rp 100.000/bulan."
+        return sub, "Masa langganan 1 bulan (30 hari) telah habis. Silakan perpanjang Rp 300.000/bulan."
     if sub["status"] == "suspended":
         return sub, "Akses lisensi sedang dinonaktifkan oleh pengelola aplikasi."
     if sub["status"] != "active":
@@ -538,7 +538,7 @@ def handle_api_get(route: str, qs: dict, headers):
     if route in ("questions/7.js", "questions/8.js", "questions/9.js"):
         _, err = _get_active_subscription(headers)
         if err:
-            return 402, {"error": "Berlangganan Rp 100.000/bulan diperlukan", "reason": err}, None
+            return 402, {"error": "Berlangganan Rp 300.000/bulan diperlukan", "reason": err}, None
         grade = route.split("/")[-1].replace(".js", "")
         q_file = os.path.join(QUESTIONS_DIR, f"questions-{grade}.js")
         if not os.path.isfile(q_file):
@@ -734,9 +734,9 @@ def handle_api_post(route: str, headers, body: dict):
                 if email and sub["email"].lower() != email:
                     return 403, {"error": "Email tidak cocok dengan pemilik kode lisensi tersebut."}, None
                 if sub["status"] == "expired":
-                    return 402, {"error": "Masa aktif kode lisensi (1 bulan) sudah habis. Silakan perpanjang Rp 100.000/bulan."}, None
+                    return 402, {"error": "Masa aktif kode lisensi (1 bulan) sudah habis. Silakan perpanjang Rp 300.000/bulan."}, None
                 if sub["status"] != "active":
-                    return 402, {"error": f"Lisensi belum aktif (status: {sub['status']}). Selesaikan pembayaran Rp 100.000 terlebih dahulu."}, None
+                    return 402, {"error": f"Lisensi belum aktif (status: {sub['status']}). Selesaikan pembayaran Rp 300.000 terlebih dahulu."}, None
                 conn.execute(
                     "INSERT INTO sessions (token, subscription_id, created_at) VALUES (%s, %s, %s)",
                     (sess_token, sub["id"], utc_iso()),
@@ -757,10 +757,10 @@ def handle_api_post(route: str, headers, body: dict):
                 return 403, {"error": "Email tidak cocok dengan pemilik kode lisensi tersebut."}, None
             if sub["status"] == "expired":
                 conn.close()
-                return 402, {"error": "Masa aktif kode lisensi (1 bulan) sudah habis. Silakan perpanjang Rp 100.000/bulan."}, None
+                return 402, {"error": "Masa aktif kode lisensi (1 bulan) sudah habis. Silakan perpanjang Rp 300.000/bulan."}, None
             if sub["status"] != "active":
                 conn.close()
-                return 402, {"error": f"Lisensi belum aktif (status: {sub['status']}). Selesaikan pembayaran Rp 100.000 terlebih dahulu."}, None
+                return 402, {"error": f"Lisensi belum aktif (status: {sub['status']}). Selesaikan pembayaran Rp 300.000 terlebih dahulu."}, None
             conn.execute(
                 "INSERT INTO sessions (token, subscription_id, created_at) VALUES (?, ?, ?)",
                 (sess_token, sub["id"], utc_iso()),

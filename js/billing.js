@@ -1,5 +1,5 @@
 /**
- * Modul Gerbang Berlangganan Berbayar (Rp 100.000 / Bulan).
+ * Modul Gerbang Berlangganan Berbayar (Rp 300.000 / Bulan).
  * Mengelola pemeriksaan lisensi dari server, pembuatan tagihan (invoice),
  * konfirmasi pembayaran, aktivasi kode lisensi, dan pemuatan bank soal terproteksi.
  */
@@ -18,7 +18,10 @@
     subName: document.getElementById('sub-customer-name'),
     subEmail: document.getElementById('sub-customer-email'),
     subPhone: document.getElementById('sub-customer-phone'),
+    subMethodLabel: document.getElementById('sub-payment-method-label'),
     subMethod: document.getElementById('sub-payment-method'),
+    btnCreateInvoiceSubmit: document.getElementById('btn-create-invoice-submit'),
+    actPriceNote: document.getElementById('act-price-note'),
 
     invoiceBox: document.getElementById('invoice-payment-box'),
     invIdDisplay: document.getElementById('inv-id-display'),
@@ -84,7 +87,14 @@
       const res = await fetch('/api/billing/info', { credentials: 'same-origin' });
       if (!res.ok) return;
       billingInfo = await res.json();
-      el.paywallPriceText.textContent = `${formatRupiah(billingInfo.priceIdr)} / bulan`;
+      const priceNum = Number(billingInfo.priceIdr || 300000);
+      const priceText = formatRupiah(priceNum);
+      const shortRb = priceNum >= 1000 ? Math.round(priceNum / 1000) + 'rb' : priceText;
+      el.paywallPriceText.textContent = `${priceText} / bulan`;
+      if (el.tabBtnSubscribe) el.tabBtnSubscribe.textContent = `💳 Berlangganan (${shortRb}/Bln)`;
+      if (el.subMethodLabel) el.subMethodLabel.textContent = `Metode Pembayaran (${priceText}/bulan)`;
+      if (el.btnCreateInvoiceSubmit) el.btnCreateInvoiceSubmit.textContent = `Buat Tagihan Pembayaran ${priceText} →`;
+      if (el.actPriceNote) el.actPriceNote.textContent = `Masukkan kode lisensi bulanan yang diberikan oleh pemilik aplikasi setelah pembayaran ${priceText} terverifikasi.`;
     } catch (e) {}
   }
 
@@ -106,14 +116,15 @@
     el.invDestInfo.innerHTML = destLines.join('<br>');
 
     const waNumber = (invoiceData.whatsappAdmin || info.whatsappAdmin || '6281200000000').replace(/[^0-9]/g, '');
+    const amtText = formatRupiah(invoiceData.amountIdr || info.priceIdr || 300000);
     const waText = encodeURIComponent(
-      `Halo Admin, saya sudah melakukan pembayaran Rp 100.000/bulan untuk Aplikasi SAS SMP Anti-Curang.\nNo. Tagihan: ${invoiceData.invoiceId}\nMohon verifikasi dan aktifkan lisensi saya.`
+      `Halo Admin, saya sudah melakukan pembayaran ${amtText}/bulan untuk Aplikasi Ujian Anti-Curang.\nNo. Tagihan: ${invoiceData.invoiceId}\nMohon verifikasi dan aktifkan lisensi saya.`
     );
     el.invWaLink.href = `https://wa.me/${waNumber}?text=${waText}`;
-    updateInvoiceStatusBadge(invoiceData.invoiceStatus || 'waiting_payment');
+    updateInvoiceStatusBadge(invoiceData.invoiceStatus || 'waiting_payment', invoiceData.amountIdr || info.priceIdr || 300000);
   }
 
-  function updateInvoiceStatusBadge(status) {
+  function updateInvoiceStatusBadge(status, amountIdr) {
     el.invStatusBadge.className = 'inv-badge';
     if (status === 'paid') {
       el.invStatusBadge.classList.add('paid');
@@ -126,7 +137,8 @@
       el.invStatusBadge.textContent = '❌ Ditolak';
     } else {
       el.invStatusBadge.classList.add('waiting');
-      el.invStatusBadge.textContent = '💳 Menunggu Pembayaran Rp 100.000';
+      const amtText = formatRupiah(amountIdr || (billingInfo && billingInfo.priceIdr) || 300000);
+      el.invStatusBadge.textContent = `💳 Menunggu Pembayaran ${amtText}`;
     }
   }
 

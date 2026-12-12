@@ -39,7 +39,7 @@
           <span class="pill-badge">AKSES PREMIUM BERLANGGANAN SEKOLAH</span>
           <h2>Aplikasi Ujian Anti-Curang — Pegangan Sekolah &amp; Guru</h2>
           <div class="price-tag-box">
-            <strong id="paywall-price-text">Rp 100.000 / bulan</strong>
+            <strong id="paywall-price-text">Rp 300.000 / bulan</strong>
             <span>Masa aktif 30 hari penuh • Tanpa batas jumlah guru &amp; siswa</span>
           </div>
           <p class="muted">
@@ -58,7 +58,7 @@
           </div>
 
           <div class="paywall-tabs">
-            <button id="tab-btn-subscribe" type="button" class="paywall-tab active">💳 Berlangganan (100rb/Bln)</button>
+            <button id="tab-btn-subscribe" type="button" class="paywall-tab active">💳 Berlangganan (300rb/Bln)</button>
             <button id="tab-btn-activate" type="button" class="paywall-tab">🔑 Sudah Punya Kode Lisensi</button>
           </div>
 
@@ -78,20 +78,20 @@
                 <input id="sub-customer-phone" type="text" placeholder="081234567890" required />
               </div>
               <div class="form-group">
-                <label for="sub-payment-method">Metode Pembayaran (Rp 100.000/bulan)</label>
+                <label id="sub-payment-method-label" for="sub-payment-method">Metode Pembayaran (Rp 300.000/bulan)</label>
                 <select id="sub-payment-method" class="select-full">
                   <option value="QRIS / E-Wallet">QRIS / DANA / GoPay / OVO</option>
                   <option value="Transfer Bank BCA/BRI/Mandiri">Transfer Bank (BCA / BRI / Mandiri)</option>
                 </select>
               </div>
-              <button type="submit" class="btn btn-primary btn-block">Buat Tagihan Pembayaran Rp 100.000 →</button>
+              <button id="btn-create-invoice-submit" type="submit" class="btn btn-primary btn-block">Buat Tagihan Pembayaran Rp 300.000 →</button>
             </form>
 
             <!-- Kotak Instruksi Tagihan -->
             <div id="invoice-payment-box" class="hidden">
               <div class="invoice-summary-box">
                 <div class="detail-row"><span>Nomor Tagihan</span><strong id="inv-id-display">-</strong></div>
-                <div class="detail-row"><span>Nominal Tagihan</span><strong id="inv-amount-display" style="color:#2563eb;">Rp 100.000</strong></div>
+                <div class="detail-row"><span>Nominal Tagihan</span><strong id="inv-amount-display" style="color:#2563eb;">Rp 300.000</strong></div>
                 <div class="detail-row"><span>Metode</span><strong id="inv-method-display">-</strong></div>
                 <div class="detail-row"><span>Status</span><span id="inv-status-badge" class="inv-badge waiting">Menunggu Pembayaran</span></div>
               </div>
@@ -100,7 +100,7 @@
               <form id="inv-proof-form" style="margin-top:12px;">
                 <div class="form-group">
                   <label for="inv-proof-note">Konfirmasi Pembayaran (Nama Pengirim / No. Referensi Transfer)</label>
-                  <input id="inv-proof-note" type="text" placeholder="Contoh: Transfer a.n. Budi 100.000 Ref 88291" required minlength="3" />
+                  <input id="inv-proof-note" type="text" placeholder="Contoh: Transfer a.n. Budi 300.000 Ref 88291" required minlength="3" />
                 </div>
                 <div class="preexam-cam-btns">
                   <button type="submit" class="btn btn-success" style="flex:1;">✅ Saya Sudah Bayar (Kirim Konfirmasi)</button>
@@ -119,7 +119,7 @@
           <!-- TAB 2: AKTIVASI KODE LISENSI -->
           <div id="tab-pane-activate" class="hidden">
             <form id="license-activate-form">
-              <p class="muted" style="margin-bottom:12px;">Masukkan kode lisensi bulanan yang diberikan oleh pemilik aplikasi setelah pembayaran Rp 100.000 terverifikasi.</p>
+              <p id="act-price-note" class="muted" style="margin-bottom:12px;">Masukkan kode lisensi bulanan yang diberikan oleh pemilik aplikasi setelah pembayaran Rp 300.000 terverifikasi.</p>
               <div class="form-group">
                 <label for="act-license-key">Kode Lisensi</label>
                 <input id="act-license-key" type="text" placeholder="Contoh: SAS-ABCD-EFGH-JKLM" required style="text-transform:uppercase;" />
