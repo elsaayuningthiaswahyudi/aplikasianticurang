@@ -452,7 +452,7 @@ window.SchoolPortal = (function () {
         <td><strong>${escapeHtml(t.teacherName)}</strong></td>
         <td><code>${escapeHtml(t.nip)}</code></td>
         <td>${escapeHtml(t.subjectName)}</td>
-        <td>${escapeHtml((t.classes || []).join(', '))}</td>
+        <td>${(t.classes && t.classes.length) ? escapeHtml(t.classes.join(', ')) : '<span class="muted">-</span>'}</td>
         <td>
           <div class="proctor-btns">
             <button type="button" class="btn btn-outline btn-xs" data-op-t-action="edit" data-id="${t.id}">✏️ Ubah</button>
@@ -586,7 +586,7 @@ window.SchoolPortal = (function () {
         const k = `${normKey(cls)}||${normKey(t.subjectName)}`;
         if (!seenKeys.has(k)) {
           seenKeys.add(k);
-          pairs.push({ scheduleId: 0, grade: cls, subjectName: t.subjectName, examTitle: '', extra: t.teacherName });
+          pairs.push({ scheduleId: 0, teacherId: t.id, grade: cls, subjectName: t.subjectName, examTitle: '', extra: t.teacherName });
         }
       });
     });
@@ -619,7 +619,26 @@ window.SchoolPortal = (function () {
       const titlePrefix = p.examTitle ? `${p.examTitle} • ` : '';
       const timeSuffix = p.scheduleId > 0 ? ` (${p.extra})` : '';
       btn.textContent = `${titlePrefix}${p.subjectName} — ${p.grade}${timeSuffix} • ${cnt} soal${tok ? ' • 🔑 ' + tok : ''}`;
-      el.pgAssignedPills.appendChild(btn);
+
+      if (p.scheduleId === 0) {
+        const chip = document.createElement('span');
+        chip.className = 'pg-pill-chip';
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'pg-pill-del';
+        delBtn.dataset.delMapel = '1';
+        delBtn.dataset.teacherId = String(p.teacherId || 0);
+        delBtn.dataset.delGrade = p.grade;
+        delBtn.dataset.delSubj = p.subjectName;
+        delBtn.title = `Hapus mapel terdaftar "${p.subjectName} — ${p.grade}"`;
+        delBtn.setAttribute('aria-label', `Hapus mapel terdaftar ${p.subjectName} ${p.grade}`);
+        delBtn.textContent = '✕';
+        chip.appendChild(btn);
+        chip.appendChild(delBtn);
+        el.pgAssignedPills.appendChild(chip);
+      } else {
+        el.pgAssignedPills.appendChild(btn);
+      }
     });
   }
 
@@ -1312,6 +1331,14 @@ window.SchoolPortal = (function () {
     return `sas_guru_login_${schoolCode}`;
   }
 
+  function updateGuruLoggedBannerInfo() {
+    if (!el.guruLoggedBanner || el.guruLoggedBanner.classList.contains('hidden')) return;
+    const teacherObj = teachersList[0];
+    el.guruLoggedTitle.textContent = `👨‍🏫 Selamat Datang, ${teacherObj ? teacherObj.teacherName : guruName} (${schoolName})`;
+    const mapelInfo = teachersList.map(t => (t.classes && t.classes.length) ? `${t.subjectName} (${t.classes.join(', ')})` : t.subjectName).join(' • ');
+    el.guruLoggedDesc.textContent = `NIP: ${guruNip} • Mengampu: ${mapelInfo || '-'}`;
+  }
+
   async function completeGuruLogin(nameVal, nipVal) {
     guruName = nameVal;
     guruNip = nipVal;
@@ -1325,10 +1352,7 @@ window.SchoolPortal = (function () {
     el.guruNipGate.classList.add('hidden');
     el.guruWorkspace.classList.remove('hidden');
     el.guruLoggedBanner.classList.remove('hidden');
-    const teacherObj = teachersList[0];
-    el.guruLoggedTitle.textContent = `👨‍🏫 Selamat Datang, ${teacherObj ? teacherObj.teacherName : guruName} (${schoolName})`;
-    const mapelInfo = teachersList.map(t => `${t.subjectName} (${(t.classes || []).join(', ')})`).join(' • ');
-    el.guruLoggedDesc.textContent = `NIP: ${guruNip} • Mengampu: ${mapelInfo || '-'}`;
+    updateGuruLoggedBannerInfo();
 
     const firstPill = el.pgAssignedPills.querySelector('button[data-pick-pair-grade]');
     if (firstPill) {
@@ -1716,7 +1740,60 @@ window.SchoolPortal = (function () {
     loadGuruQuestionsForSelection();
   }
 
-  el.pgAssignedPills.addEventListener('click', e => {
+  el.pgAssignedPills.addEventListener('click', async e => {
+    const delBtn = e.target.closest('button[data-del-mapel]');
+    if (delBtn) {
+      const teacherId = Number(delBtn.dataset.teacherId || 0);
+      const delGrade = delBtn.dataset.delGrade || '';
+      const delSubj = delBtn.dataset.delSubj || '';
+      if (!confirm(`Hapus mapel terdaftar "${delSubj} — ${delGrade}"? Soal draf & token yang belum terjadwal untuk kelas ini (jika ada) juga akan dihapus.`)) {
+        return;
+      }
+      delBtn.disabled = true;
+      try {
+        await apiJson('/api/portal/guru-registered-mapel-delete', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            schoolCode,
+            guruName,
+            nip: guruNip,
+            teacherId,
+            grade: delGrade,
+            subjectName: delSubj
+          })
+        });
+        const wasCurrent = activeScheduleId === 0
+          && normKey(el.pgGradeInput.value) === normKey(delGrade)
+          && normKey(getSubjectFromControls(el.pgSubjectSelect, el.pgSubjectCustom).subjectName) === normKey(delSubj);
+        if (isGuruOnlyMode) {
+          await loadGuruBootstrap();
+        } else {
+          await loadOperatorData();
+        }
+        updateGuruLoggedBannerInfo();
+        if (wasCurrent) {
+          const firstPill = el.pgAssignedPills.querySelector('button[data-pick-pair-grade]');
+          if (firstPill) {
+            activeScheduleId = Number(firstPill.dataset.pickSchedId || 0);
+            el.pgGradeInput.value = firstPill.dataset.pickPairGrade;
+            setSubjectControls(el.pgSubjectSelect, el.pgSubjectCustom, firstPill.dataset.pickPairSubj);
+            await loadGuruQuestionsForSelection();
+          } else {
+            activeScheduleId = 0;
+            currentQuestions = [];
+            renderGuruQuestionsList();
+            updateTokenBadgeUI('');
+          }
+        }
+      } catch (err) {
+        alert(err.message);
+      } finally {
+        delBtn.disabled = false;
+      }
+      return;
+    }
+
     const btn = e.target.closest('button[data-pick-pair-grade]');
     if (!btn) return;
     activeScheduleId = Number(btn.dataset.pickSchedId || 0);

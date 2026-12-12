@@ -2873,3 +2873,36 @@ body.exam-lock-mode:has(#view-exam.active) {
   background: #991b1b;
   color: #fffbeb;
 }
+
+.pg-pill-chip {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid #d4a373;
+  background: #fffdf9;
+  box-shadow: 0 1px 4px rgba(127, 29, 29, 0.08);
+}
+
+.pg-pill-chip .btn {
+  border: none;
+  border-radius: 0;
+  margin: 0;
+}
+
+.pg-pill-del {
+  border: none;
+  border-left: 1px solid rgba(180, 83, 9, 0.25);
+  background: #fef2f2;
+  color: #b91c1c;
+  font-size: 0.78rem;
+  font-weight: 800;
+  padding: 5px 8px;
+  cursor: pointer;
+  line-height: 1.2;
+}
+
+.pg-pill-del:hover {
+  background: #dc2626;
+  color: #ffffff;
+}

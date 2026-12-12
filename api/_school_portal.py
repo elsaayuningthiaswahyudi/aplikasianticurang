@@ -1492,6 +1492,114 @@ def handle_portal_post(route: str, headers, body: dict, deps: dict):
                 "key": f"{gk}||{sk}",
             }, None
 
+        # ---- HAPUS MAPEL TERDAFTAR DARI MENU PILIH CEPAT PORTAL GURU ----
+        if route == "portal/guru-registered-mapel-delete":
+            school_code = str(body.get("schoolCode") or "").strip()
+            guru_name = str(body.get("guruName") or "").strip()
+            nip = str(body.get("nip") or "").strip()
+            if guru_name or nip:
+                sid, _, _, err_msg = _resolve_school_for_guru(
+                    conn, mode, school_code, guru_name, nip
+                )
+                if err_msg:
+                    return 401, {"error": err_msg}, None
+            else:
+                sub_op, err_op = deps["get_active_subscription"](headers)
+                if err_op:
+                    return 401, {"error": "Silakan login Portal Guru dengan Nama & NIP Anda."}, None
+                sid = sub_op["id"]
+
+            grade = str(body.get("grade") or "").strip()
+            subject_name = str(body.get("subjectName") or "").strip()
+            try:
+                teacher_id = int(body.get("teacherId") or 0)
+            except (TypeError, ValueError):
+                teacher_id = 0
+
+            if not grade or not subject_name:
+                return 400, {"error": "Kelas dan mata pelajaran yang ingin dihapus wajib ditentukan."}, None
+
+            gk = _norm_key(grade)
+            sk = _norm_key(subject_name)
+            nip_norm = _norm_key(nip)
+            now_str = _utc_iso()
+
+            t_rows = conn.execute(
+                _sql(mode, "SELECT * FROM portal_teachers WHERE school_id = ?"),
+                (sid,),
+            ).fetchall()
+            updated_teachers = 0
+            for tr in t_rows:
+                match_id = teacher_id > 0 and tr["id"] == teacher_id
+                match_nip_subj = (
+                    (not nip_norm or _norm_key(tr["nip"]) == nip_norm)
+                    and _norm_key(tr["subject_name"]) == sk
+                )
+                if not (match_id or match_nip_subj):
+                    continue
+                try:
+                    cur_classes = json.loads(tr["classes_json"] or "[]")
+                except Exception:
+                    cur_classes = []
+                new_classes = [c for c in cur_classes if _norm_key(c) != gk]
+                if len(new_classes) != len(cur_classes):
+                    conn.execute(
+                        _sql(
+                            mode,
+                            "UPDATE portal_teachers SET classes_json = ?, updated_at = ? WHERE id = ? AND school_id = ?",
+                        ),
+                        (json.dumps(new_classes, ensure_ascii=False), now_str, tr["id"], sid),
+                    )
+                    updated_teachers += 1
+
+            # Bersihkan juga soal/token draf (schedule_id = 0) untuk kombinasi kelas+mapel milik guru ini
+            if nip_norm:
+                conn.execute(
+                    _sql(
+                        mode,
+                        """
+                        DELETE FROM portal_questions
+                        WHERE school_id = ? AND schedule_id = 0 AND grade_key = ? AND subject_key = ?
+                          AND (LOWER(teacher_nip) = ? OR teacher_nip = '')
+                        """,
+                    ),
+                    (sid, gk, sk, nip_norm),
+                )
+                conn.execute(
+                    _sql(
+                        mode,
+                        """
+                        DELETE FROM portal_exam_tokens
+                        WHERE school_id = ? AND schedule_id = 0 AND grade_key = ? AND subject_key = ?
+                          AND (LOWER(teacher_nip) = ? OR teacher_nip = '')
+                        """,
+                    ),
+                    (sid, gk, sk, nip_norm),
+                )
+            else:
+                conn.execute(
+                    _sql(
+                        mode,
+                        """
+                        DELETE FROM portal_questions
+                        WHERE school_id = ? AND schedule_id = 0 AND grade_key = ? AND subject_key = ?
+                        """,
+                    ),
+                    (sid, gk, sk),
+                )
+                conn.execute(
+                    _sql(
+                        mode,
+                        """
+                        DELETE FROM portal_exam_tokens
+                        WHERE school_id = ? AND schedule_id = 0 AND grade_key = ? AND subject_key = ?
+                        """,
+                    ),
+                    (sid, gk, sk),
+                )
+            conn.commit()
+            return 200, {"ok": True, "updatedTeachers": updated_teachers}, None
+
         if route == "portal/submission-delete":
             school_code = str(body.get("schoolCode") or "").strip()
             guru_name = str(body.get("guruName") or "").strip()
