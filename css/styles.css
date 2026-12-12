@@ -2753,27 +2753,42 @@ body.exam-lock-mode:has(#view-exam.active) {
   color: #5c1a1b;
 }
 
-/* Modal Pra-Ujian & Konfirmasi Selesai */
+/* Modal Pra-Ujian, Token Siswa & Konfirmasi Selesai */
 #modal-preexam .modal-dialog,
-#modal-finish-confirm .modal-dialog {
+#modal-finish-confirm .modal-dialog,
+#modal-student-token .modal-dialog {
   background: linear-gradient(170deg, #fffdf8 0%, #fdf5e4 100%);
   border: 1.5px solid #d4a017;
   border-top: 5px solid #881337;
 }
 
 #modal-preexam .modal-header,
-#modal-finish-confirm .modal-header {
+#modal-finish-confirm .modal-header,
+#modal-student-token .modal-header {
   border-bottom-color: #ead4a6;
 }
 
 #modal-preexam .modal-header h3,
-#modal-finish-confirm .modal-header h3 {
+#modal-finish-confirm .modal-header h3,
+#modal-student-token .modal-header h3 {
   color: #450a0a;
 }
 
-#modal-preexam .preexam-subject-box {
+#modal-preexam .preexam-subject-box,
+#modal-student-token .preexam-subject-box {
   background: #fef8e7;
   border: 1.5px solid #ead4a6;
+}
+
+#modal-student-token .btn-primary {
+  background: linear-gradient(135deg, #7f1d1d 0%, #b45309 62%, #d97706 100%);
+  border-color: #f59e0b;
+  color: #fffbeb;
+}
+
+#modal-student-token input:focus {
+  outline: 2px solid #eab308;
+  border-color: #d97706;
 }
 
 #modal-preexam .rules-box {

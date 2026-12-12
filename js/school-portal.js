@@ -14,6 +14,7 @@ window.SchoolPortal = (function () {
   let teachersList = [];
   let schedulesList = [];
   let questionCounts = {};
+  let examTokens = {};
   let currentQuestions = [];
   let draftFormImages = [];
   let recapCache = [];
@@ -90,6 +91,13 @@ window.SchoolPortal = (function () {
     pgSubjectCustom: document.getElementById('pg-subject-custom'),
     pgScheduleInfoBanner: document.getElementById('pg-schedule-info-banner'),
     pgScheduleInfoText: document.getElementById('pg-schedule-info-text'),
+    pgTokenInput: document.getElementById('pg-token-input'),
+    pgTokenStatusBadge: document.getElementById('pg-token-status-badge'),
+    pgTokenStatusMsg: document.getElementById('pg-token-status-msg'),
+    btnPgGenToken: document.getElementById('btn-pg-gen-token'),
+    btnPgSaveToken: document.getElementById('btn-pg-save-token'),
+    btnPgCopyToken: document.getElementById('btn-pg-copy-token'),
+    btnPgClearToken: document.getElementById('btn-pg-clear-token'),
 
     btnTToggleFile: document.getElementById('btn-t-toggle-file'),
     btnTToggleImport: document.getElementById('btn-t-toggle-import'),
@@ -274,6 +282,7 @@ window.SchoolPortal = (function () {
     teachersList = data.teachers || [];
     schedulesList = data.schedules || [];
     questionCounts = data.questionCounts || {};
+    examTokens = data.examTokens || {};
 
     updatePortalLinksUI();
     renderTeachersTable();
@@ -346,13 +355,16 @@ window.SchoolPortal = (function () {
       const qBadge = s.questionCount > 0
         ? `<span class="inv-badge paid">${s.questionCount} Soal</span>`
         : `<span class="inv-badge waiting">0 Soal</span>`;
+      const tokBadge = s.examToken
+        ? `<br><small style="color:#7f1d1d;font-weight:700;">🔑 ${escapeHtml(s.examToken)}</small>`
+        : '';
       tr.innerHTML = `
         <td><strong>${escapeHtml(formatDateIndo(s.examDate))}</strong><br><small class="muted">${escapeHtml(s.examDate)}</small></td>
         <td><strong>${escapeHtml(s.startTime)} – ${escapeHtml(s.endTime)}</strong><br><small>${s.durationMinutes} mnt</small></td>
         <td><strong>${escapeHtml(s.grade)}</strong></td>
         <td>${escapeHtml(s.subjectName)}</td>
         <td>${escapeHtml(s.teacherName)}<br><small>${escapeHtml(s.teacherNip)}</small></td>
-        <td>${qBadge}</td>
+        <td>${qBadge}${tokBadge}</td>
         <td>${statusBadge}</td>
         <td>
           <div class="proctor-btns">
@@ -373,9 +385,11 @@ window.SchoolPortal = (function () {
     teachersList = data.teachers || [];
     schedulesList = data.schedules || [];
     questionCounts = data.questionCounts || {};
+    examTokens = data.examTokens || {};
 
     updatePortalLinksUI();
     renderGuruAssignedPills();
+    updateTokenBadgeUIForSelection();
     updateGuruScheduleBanner();
   }
 
@@ -416,14 +430,84 @@ window.SchoolPortal = (function () {
     pairs.forEach(p => {
       const k = `${normKey(p.grade)}||${normKey(p.subjectName)}`;
       const cnt = questionCounts[k] || 0;
+      const tok = examTokens[k] || '';
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'btn btn-outline btn-xs';
       btn.dataset.pickPairGrade = p.grade;
       btn.dataset.pickPairSubj = p.subjectName;
-      btn.textContent = `${p.subjectName} — ${p.grade} (${cnt} soal)`;
+      btn.textContent = `${p.subjectName} — ${p.grade} (${cnt} soal${tok ? ' • 🔑 ' + tok : ''})`;
       el.pgAssignedPills.appendChild(btn);
     });
+  }
+
+  function updateTokenBadgeUI(tokenVal) {
+    const clean = String(tokenVal || '').trim().toUpperCase();
+    if (el.pgTokenInput) el.pgTokenInput.value = clean;
+    if (!el.pgTokenStatusBadge) return;
+    if (clean) {
+      el.pgTokenStatusBadge.className = 'inv-badge paid';
+      el.pgTokenStatusBadge.textContent = `🔑 Token Aktif: ${clean}`;
+    } else {
+      el.pgTokenStatusBadge.className = 'inv-badge waiting';
+      el.pgTokenStatusBadge.textContent = '🔓 Tanpa Token';
+    }
+  }
+
+  function updateTokenBadgeUIForSelection() {
+    const grade = el.pgGradeInput.value.trim();
+    const { subjectName } = getSubjectFromControls(el.pgSubjectSelect, el.pgSubjectCustom);
+    const k = `${normKey(grade)}||${normKey(subjectName)}`;
+    updateTokenBadgeUI(examTokens[k] || '');
+  }
+
+  function generateRandomToken() {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    let out = '';
+    for (let i = 0; i < 6; i++) {
+      out += chars.charAt(Math.floor(Math.random() * chars.length));
+    }
+    return out;
+  }
+
+  async function saveGuruTokenToServer(tokenValue) {
+    const grade = el.pgGradeInput.value.trim();
+    const { subjectName } = getSubjectFromControls(el.pgSubjectSelect, el.pgSubjectCustom);
+    if (!grade || !subjectName) {
+      alert('Pilih Kelas dan Mata Pelajaran terlebih dahulu.');
+      return;
+    }
+    const clean = String(tokenValue || '').replace(/\s+/g, '').toUpperCase();
+    el.btnPgSaveToken.disabled = true;
+    el.pgTokenStatusMsg.textContent = '⏳ Menyimpan pengaturan token...';
+    el.pgTokenStatusMsg.style.color = '#64748b';
+    try {
+      const res = await apiJson('/api/portal/guru-token-save', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          schoolCode,
+          guruName,
+          nip: guruNip,
+          grade,
+          subjectName,
+          examToken: clean
+        })
+      });
+      examTokens[res.key] = res.examToken || '';
+      updateTokenBadgeUI(res.examToken || '');
+      renderGuruAssignedPills();
+      if (!isGuruOnlyMode) renderSchedulesTable();
+      el.pgTokenStatusMsg.textContent = res.examToken
+        ? `✅ Token ujian "${res.examToken}" berhasil disimpan! Bagikan token ini ke siswa untuk memulai ujian.`
+        : '✅ Token dinonaktifkan. Siswa dapat langsung memulai ujian tanpa memasukkan token.';
+      el.pgTokenStatusMsg.style.color = '#059669';
+    } catch (err) {
+      el.pgTokenStatusMsg.textContent = '❌ ' + err.message;
+      el.pgTokenStatusMsg.style.color = '#dc2626';
+    } finally {
+      el.btnPgSaveToken.disabled = false;
+    }
   }
 
   function updateGuruScheduleBanner() {
@@ -455,6 +539,10 @@ window.SchoolPortal = (function () {
       const url = `/api/portal/guru-questions?schoolCode=${encodeURIComponent(schoolCode)}&guruName=${encodeURIComponent(guruName)}&nip=${encodeURIComponent(guruNip)}&grade=${encodeURIComponent(grade)}&subjectName=${encodeURIComponent(subjectName)}`;
       const data = await apiJson(url);
       currentQuestions = data.questions || [];
+      const k = `${normKey(grade)}||${normKey(subjectName)}`;
+      examTokens[k] = data.examToken || '';
+      updateTokenBadgeUI(data.examToken || '');
+      if (el.pgTokenStatusMsg) el.pgTokenStatusMsg.textContent = '';
       hasUnsavedChanges = false;
       el.pgSaveStatus.textContent = '';
       resetQuestionForm();
@@ -1393,6 +1481,30 @@ window.SchoolPortal = (function () {
   });
 
   el.btnPgSaveAll.addEventListener('click', saveGuruQuestionsToServer);
+
+  if (el.btnPgGenToken) {
+    el.btnPgGenToken.addEventListener('click', () => {
+      el.pgTokenInput.value = generateRandomToken();
+      el.pgTokenStatusMsg.textContent = 'Token acak siap — klik "💾 Simpan Token" agar berlaku untuk siswa.';
+      el.pgTokenStatusMsg.style.color = '#b45309';
+    });
+  }
+  if (el.btnPgSaveToken) {
+    el.btnPgSaveToken.addEventListener('click', () => saveGuruTokenToServer(el.pgTokenInput.value));
+  }
+  if (el.btnPgClearToken) {
+    el.btnPgClearToken.addEventListener('click', () => saveGuruTokenToServer(''));
+  }
+  if (el.btnPgCopyToken) {
+    el.btnPgCopyToken.addEventListener('click', () => {
+      const tok = String(el.pgTokenInput.value || '').trim().toUpperCase();
+      if (!tok) {
+        alert('Belum ada token yang diisi.');
+        return;
+      }
+      copyText(tok, el.btnPgCopyToken, '✅ Tersalin');
+    });
+  }
 
   // Rekapitulasi listeners
   el.recapGradeFilter.addEventListener('change', loadRecapData);

@@ -136,6 +136,19 @@ def init_portal_tables_sqlite(conn):
         );
         CREATE INDEX IF NOT EXISTS idx_portal_submissions_school
             ON portal_submissions (school_id, schedule_id, submitted_at);
+
+        CREATE TABLE IF NOT EXISTS portal_exam_tokens (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            school_id INTEGER NOT NULL,
+            grade_key TEXT NOT NULL,
+            subject_key TEXT NOT NULL,
+            grade_label TEXT NOT NULL,
+            subject_label TEXT NOT NULL,
+            exam_token TEXT NOT NULL DEFAULT '',
+            updated_at TEXT NOT NULL
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_portal_tokens_unique
+            ON portal_exam_tokens (school_id, grade_key, subject_key);
         """
     )
 
@@ -222,6 +235,19 @@ def init_portal_tables_pg(cur):
         );
         CREATE INDEX IF NOT EXISTS idx_portal_submissions_school
             ON portal_submissions (school_id, schedule_id, submitted_at);
+
+        CREATE TABLE IF NOT EXISTS portal_exam_tokens (
+            id SERIAL PRIMARY KEY,
+            school_id INTEGER NOT NULL REFERENCES subscriptions(id) ON DELETE CASCADE,
+            grade_key TEXT NOT NULL,
+            subject_key TEXT NOT NULL,
+            grade_label TEXT NOT NULL,
+            subject_label TEXT NOT NULL,
+            exam_token TEXT NOT NULL DEFAULT '',
+            updated_at TEXT NOT NULL
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_portal_tokens_unique
+            ON portal_exam_tokens (school_id, grade_key, subject_key);
         """
     )
 
@@ -261,11 +287,48 @@ def _get_question_counts_map(conn, mode: str, school_id: int) -> dict:
     return counts
 
 
-def _format_schedule(row, q_counts: dict = None) -> dict:
+def _get_tokens_map(conn, mode: str, school_id: int) -> dict:
+    rows = conn.execute(
+        _sql(
+            mode,
+            """
+            SELECT grade_key, subject_key, exam_token
+            FROM portal_exam_tokens
+            WHERE school_id = ? AND exam_token <> ''
+            """,
+        ),
+        (school_id,),
+    ).fetchall()
+    tokens = {}
+    for r in rows:
+        tok = str(r["exam_token"] or "").strip().upper()
+        if tok:
+            tokens[f"{r['grade_key']}||{r['subject_key']}"] = tok
+    return tokens
+
+
+def _get_exam_token(conn, mode: str, school_id: int, grade: str, subject_name: str) -> str:
+    row = conn.execute(
+        _sql(
+            mode,
+            """
+            SELECT exam_token FROM portal_exam_tokens
+            WHERE school_id = ? AND grade_key = ? AND subject_key = ?
+            """,
+        ),
+        (school_id, _norm_key(grade), _norm_key(subject_name)),
+    ).fetchone()
+    if not row:
+        return ""
+    return str(row["exam_token"] or "").strip().upper()
+
+
+def _format_schedule(row, q_counts: dict = None, tokens_map: dict = None, include_token: bool = False) -> dict:
     gk = _norm_key(row["grade"])
     sk = _norm_key(row["subject_name"])
     q_cnt = q_counts.get(f"{gk}||{sk}", 0) if q_counts is not None else 0
-    return {
+    tok = tokens_map.get(f"{gk}||{sk}", "") if tokens_map is not None else ""
+    out = {
         "id": row["id"],
         "teacherId": row["teacher_id"],
         "teacherName": row["teacher_name"],
@@ -280,8 +343,12 @@ def _format_schedule(row, q_counts: dict = None) -> dict:
         "maxExits": int(row["max_exits"] or 3),
         "isActive": bool(row["is_active"]),
         "questionCount": int(q_cnt),
+        "requiresToken": bool(tok),
         "updatedAt": row["updated_at"],
     }
+    if include_token:
+        out["examToken"] = tok
+    return out
 
 
 def _resolve_school_for_guru(conn, mode: str, school_code: str, guru_name: str, nip: str):
@@ -409,6 +476,7 @@ def handle_portal_get(route: str, qs: dict, headers, deps: dict):
             sid = sub_row["id"]
             today = client_date if (len(client_date) == 10 and client_date[4] == "-") else _wib_today_str()
             q_counts = _get_question_counts_map(conn, mode, sid)
+            tokens_map = _get_tokens_map(conn, mode, sid)
 
             sched_rows = conn.execute(
                 _sql(
@@ -466,7 +534,7 @@ def handle_portal_get(route: str, qs: dict, headers, deps: dict):
             today_exams = []
             other_exams = []
             for r in sched_rows:
-                item = _format_schedule(r, q_counts)
+                item = _format_schedule(r, q_counts, tokens_map, include_token=False)
                 win_status, win_reason = _check_schedule_window(r, client_date, client_time)
                 completed = done_map.get(str(r["id"])) or done_map.get("subj:" + _norm_key(r["subject_name"]))
                 item["windowStatus"] = win_status
@@ -527,6 +595,14 @@ def handle_portal_get(route: str, qs: dict, headers, deps: dict):
             if win_status != "open":
                 return 403, {"error": win_reason or "Ujian tidak dapat diakses saat ini."}, None
 
+            saved_token = _get_exam_token(conn, mode, sid, sched["grade"], sched["subject_name"])
+            if saved_token:
+                given_token = re.sub(r"\s+", "", (qs.get("token") or [""])[0].strip().upper())
+                if not given_token:
+                    return 403, {"error": "Token ujian wajib diisi. Minta token ujian kepada Guru/Pengawas.", "requiresToken": True}, None
+                if given_token != saved_token:
+                    return 403, {"error": "Token ujian salah! Periksa kembali kode token dari Guru/Pengawas.", "requiresToken": True}, None
+
             q_rows = conn.execute(
                 _sql(
                     mode,
@@ -576,6 +652,7 @@ def handle_portal_get(route: str, qs: dict, headers, deps: dict):
                 return 401, {"error": err_msg}, None
 
             q_counts = _get_question_counts_map(conn, mode, sid)
+            tokens_map = _get_tokens_map(conn, mode, sid)
             s_rows = conn.execute(
                 _sql(mode, "SELECT * FROM portal_schedules WHERE school_id = ? ORDER BY exam_date ASC, start_time ASC, id ASC"),
                 (sid,),
@@ -583,7 +660,7 @@ def handle_portal_get(route: str, qs: dict, headers, deps: dict):
             nip_low = _norm_key(nip)
             name_low = _norm_key(guru_name)
             guru_schedules = [
-                _format_schedule(s, q_counts)
+                _format_schedule(s, q_counts, tokens_map, include_token=True)
                 for s in s_rows
                 if (_norm_key(s["teacher_nip"]) == nip_low and _norm_key(s["teacher_name"]) == name_low)
                 or any(
@@ -600,6 +677,7 @@ def handle_portal_get(route: str, qs: dict, headers, deps: dict):
                     "teachers": [_format_teacher(t) for t in matched_teachers],
                     "schedules": guru_schedules,
                     "questionCounts": q_counts,
+                    "examTokens": tokens_map,
                     "serverWibDate": _wib_today_str(),
                 },
                 None,
@@ -644,7 +722,8 @@ def handle_portal_get(route: str, qs: dict, headers, deps: dict):
                     "answer": int(qr["correct_index"]),
                     "images": imgs,
                 })
-            return 200, {"questions": questions}, None
+            saved_token = _get_exam_token(conn, mode, sid, grade, subject_name)
+            return 200, {"questions": questions, "examToken": saved_token}, None
 
         if route == "portal/submissions":
             school_code = (qs.get("schoolCode") or [""])[0].strip()
@@ -779,14 +858,16 @@ def handle_portal_get(route: str, qs: dict, headers, deps: dict):
                 _sql(mode, "SELECT * FROM portal_schedules WHERE school_id = ? ORDER BY exam_date ASC, start_time ASC, id ASC"),
                 (sid,),
             ).fetchall()
+            tokens_map = _get_tokens_map(conn, mode, sid)
             return (
                 200,
                 {
                     "schoolName": sub["customer_name"],
                     "schoolCode": f"SUB-{sid}",
                     "teachers": [_format_teacher(t) for t in t_rows],
-                    "schedules": [_format_schedule(s, q_counts) for s in s_rows],
+                    "schedules": [_format_schedule(s, q_counts, tokens_map, include_token=True) for s in s_rows],
                     "questionCounts": q_counts,
+                    "examTokens": tokens_map,
                     "serverWibDate": _wib_today_str(),
                 },
                 None,
@@ -1074,6 +1155,64 @@ def handle_portal_post(route: str, headers, body: dict, deps: dict):
             ).fetchone()
             total_q = int(cnt_row["cnt"] if isinstance(cnt_row, dict) else cnt_row[0])
             return 200, {"ok": True, "totalQuestions": total_q}, None
+
+        # ---- SIMPAN / HAPUS TOKEN UJIAN PORTAL GURU ----
+        if route == "portal/guru-token-save":
+            school_code = str(body.get("schoolCode") or "").strip()
+            guru_name = str(body.get("guruName") or "").strip()
+            nip = str(body.get("nip") or "").strip()
+            if guru_name or nip:
+                sid, _, _, err_msg = _resolve_school_for_guru(
+                    conn, mode, school_code, guru_name, nip
+                )
+                if err_msg:
+                    return 401, {"error": err_msg}, None
+            else:
+                sub_op, err_op = deps["get_active_subscription"](headers)
+                if err_op:
+                    return 401, {"error": "Silakan login Portal Guru dengan Nama & NIP Anda."}, None
+                sid = sub_op["id"]
+
+            grade = str(body.get("grade") or "").strip()
+            subject_name = str(body.get("subjectName") or "").strip()
+            raw_token = re.sub(r"\s+", "", str(body.get("examToken") or "").strip().upper())
+            if not grade or not subject_name:
+                return 400, {"error": "Kelas dan mata pelajaran wajib dipilih."}, None
+            if raw_token:
+                if len(raw_token) < 3 or len(raw_token) > 24:
+                    return 400, {"error": "Token ujian harus terdiri dari 3–24 karakter (atau kosongkan untuk menonaktifkan token)."}, None
+                if not re.match(r"^[A-Z0-9_-]+$", raw_token):
+                    return 400, {"error": "Token ujian hanya boleh berisi huruf, angka, tanda hubung (-), atau garis bawah (_)."}, None
+
+            gk = _norm_key(grade)
+            sk = _norm_key(subject_name)
+            now_str = _utc_iso()
+            conn.execute(
+                _sql(
+                    mode,
+                    "DELETE FROM portal_exam_tokens WHERE school_id = ? AND grade_key = ? AND subject_key = ?",
+                ),
+                (sid, gk, sk),
+            )
+            if raw_token:
+                conn.execute(
+                    _sql(
+                        mode,
+                        """
+                        INSERT INTO portal_exam_tokens (
+                            school_id, grade_key, subject_key, grade_label, subject_label, exam_token, updated_at
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                        """,
+                    ),
+                    (sid, gk, sk, grade, subject_name, raw_token, now_str),
+                )
+            conn.commit()
+            return 200, {
+                "ok": True,
+                "examToken": raw_token,
+                "requiresToken": bool(raw_token),
+                "key": f"{gk}||{sk}",
+            }, None
 
         if route == "portal/submission-delete":
             school_code = str(body.get("schoolCode") or "").strip()

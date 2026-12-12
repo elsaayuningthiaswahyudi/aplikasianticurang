@@ -11,6 +11,7 @@ window.StudentPortal = (function () {
   let currentStudent = null;
   let todayExams = [];
   let otherExams = [];
+  let pendingTokenScheduleId = null;
 
   const el = {
     headerAppTitle: document.getElementById('header-app-title'),
@@ -41,7 +42,16 @@ window.StudentPortal = (function () {
     btnSpResumeActive: document.getElementById('btn-sp-resume-active'),
     spTodayExamsGrid: document.getElementById('sp-today-exams-grid'),
     spOtherSection: document.getElementById('sp-other-section'),
-    spOtherExamsGrid: document.getElementById('sp-other-exams-grid')
+    spOtherExamsGrid: document.getElementById('sp-other-exams-grid'),
+
+    modalStudentToken: document.getElementById('modal-student-token'),
+    spTokenSubjLabel: document.getElementById('sp-token-subj-label'),
+    spTokenForm: document.getElementById('sp-token-form'),
+    spTokenInput: document.getElementById('sp-token-input'),
+    spTokenError: document.getElementById('sp-token-error'),
+    btnSpTokenClose: document.getElementById('btn-sp-token-close'),
+    btnSpTokenCancel: document.getElementById('btn-sp-token-cancel'),
+    btnSpTokenSubmit: document.getElementById('btn-sp-token-submit')
   };
 
   function escapeHtml(str) {
@@ -109,7 +119,7 @@ window.StudentPortal = (function () {
     let statusClass = 'status-available';
     let badgeClass = 'badge-available';
     let badgeText = `Tersedia • ${ex.startTime}–${ex.endTime}`;
-    let actionHtml = `<button type="button" class="btn btn-primary btn-block" data-sp-action="start" data-sched-id="${ex.id}">Kerjakan Ujian (Anti-Curang) →</button>`;
+    let actionHtml = `<button type="button" class="btn btn-primary btn-block" data-sp-action="start" data-sched-id="${ex.id}">${ex.requiresToken ? '🔑 Masukkan Token & Kerjakan →' : 'Kerjakan Ujian (Anti-Curang) →'}</button>`;
 
     if (isCompleted) {
       statusClass = 'status-done';
@@ -218,17 +228,54 @@ window.StudentPortal = (function () {
     }
   }
 
-  async function startExamSchedule(scheduleId) {
+  function openStudentTokenModal(schedObj, errorMsg = '') {
+    pendingTokenScheduleId = schedObj ? schedObj.id : pendingTokenScheduleId;
+    if (el.spTokenSubjLabel && schedObj) {
+      el.spTokenSubjLabel.textContent = `${schedObj.subjectName} • ${schedObj.grade}`;
+    }
+    if (errorMsg) {
+      el.spTokenError.textContent = errorMsg;
+      el.spTokenError.classList.remove('hidden');
+    } else {
+      el.spTokenError.classList.add('hidden');
+      el.spTokenInput.value = '';
+    }
+    el.modalStudentToken.classList.remove('hidden');
+    setTimeout(() => {
+      if (el.spTokenInput) el.spTokenInput.focus();
+    }, 50);
+  }
+
+  function closeStudentTokenModal() {
+    pendingTokenScheduleId = null;
+    if (el.modalStudentToken) el.modalStudentToken.classList.add('hidden');
+    if (el.spTokenError) el.spTokenError.classList.add('hidden');
+  }
+
+  async function startExamSchedule(scheduleId, tokenCode = '') {
     if (!currentStudent) return;
+    const schedObj = todayExams.find(x => x.id === Number(scheduleId));
+    const cleanToken = String(tokenCode || '').replace(/\s+/g, '').toUpperCase();
+    if (schedObj && schedObj.requiresToken && !cleanToken) {
+      openStudentTokenModal(schedObj);
+      return;
+    }
+
     try {
-      const url = `/api/portal/student-exam-start?schoolCode=${encodeURIComponent(schoolCode)}&scheduleId=${encodeURIComponent(scheduleId)}&nisn=${encodeURIComponent(currentStudent.nisn)}&clientDate=${encodeURIComponent(clientDateStr())}&clientTime=${encodeURIComponent(clientTimeStr())}`;
+      const url = `/api/portal/student-exam-start?schoolCode=${encodeURIComponent(schoolCode)}&scheduleId=${encodeURIComponent(scheduleId)}&nisn=${encodeURIComponent(currentStudent.nisn)}&clientDate=${encodeURIComponent(clientDateStr())}&clientTime=${encodeURIComponent(clientTimeStr())}&token=${encodeURIComponent(cleanToken)}`;
       const res = await fetch(url);
       const data = await res.json();
       if (!res.ok) {
+        if (res.status === 403 && data.requiresToken) {
+          openStudentTokenModal(schedObj, '❌ ' + (data.error || 'Token ujian tidak valid.'));
+          return;
+        }
+        closeStudentTokenModal();
         alert(data.error || 'Tidak dapat memulai ujian.');
         await loadAndRenderDashboard();
         return;
       }
+      closeStudentTokenModal();
       window.StudentExam.startScheduledExam({
         schoolCode,
         student: currentStudent,
@@ -328,6 +375,27 @@ window.StudentPortal = (function () {
     const activeId = findActiveScheduleId();
     if (activeId) startExamSchedule(activeId);
   });
+
+  if (el.btnSpTokenClose) el.btnSpTokenClose.addEventListener('click', closeStudentTokenModal);
+  if (el.btnSpTokenCancel) el.btnSpTokenCancel.addEventListener('click', closeStudentTokenModal);
+  if (el.spTokenForm) {
+    el.spTokenForm.addEventListener('submit', async e => {
+      e.preventDefault();
+      if (!pendingTokenScheduleId) return;
+      const entered = String(el.spTokenInput.value || '').replace(/\s+/g, '').toUpperCase();
+      if (!entered) {
+        el.spTokenError.textContent = '❌ Masukkan token ujian terlebih dahulu.';
+        el.spTokenError.classList.remove('hidden');
+        return;
+      }
+      el.btnSpTokenSubmit.disabled = true;
+      try {
+        await startExamSchedule(pendingTokenScheduleId, entered);
+      } finally {
+        el.btnSpTokenSubmit.disabled = false;
+      }
+    });
+  }
 
   return { init };
 })();

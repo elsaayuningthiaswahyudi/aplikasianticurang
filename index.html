@@ -408,6 +408,24 @@
             <div id="pg-schedule-info-banner" class="alert-banner info" style="margin-top:10px;">
               <span id="pg-schedule-info-text">Memuat status jadwal ujian...</span>
             </div>
+
+            <div id="pg-token-panel" class="adm-subpanel" style="margin-top:14px;margin-bottom:0;">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px;">
+                <h4 style="margin:0;">🔑 Token Masuk Ujian Siswa</h4>
+                <span id="pg-token-status-badge" class="inv-badge waiting">🔓 Tanpa Token</span>
+              </div>
+              <p class="muted" style="margin-bottom:10px;">
+                Atur kode token agar siswa wajib memasukkan token ini sebelum mulai mengerjakan soal ujian. Kosongkan jika siswa boleh langsung masuk tanpa token.
+              </p>
+              <div class="link-copy-row">
+                <input id="pg-token-input" type="text" maxlength="24" placeholder="Contoh: UJIAN7A (kosongkan jika tanpa token)" style="text-transform:uppercase;letter-spacing:0.08em;font-weight:700;" />
+                <button id="btn-pg-gen-token" type="button" class="btn btn-outline btn-xs">🎲 Acak Token</button>
+                <button id="btn-pg-save-token" type="button" class="btn btn-primary btn-xs">💾 Simpan Token</button>
+                <button id="btn-pg-copy-token" type="button" class="btn btn-outline btn-xs">📋 Salin</button>
+                <button id="btn-pg-clear-token" type="button" class="btn btn-secondary btn-xs">🔓 Hapus Token</button>
+              </div>
+              <p id="pg-token-status-msg" class="cam-feedback" style="margin-top:8px;"></p>
+            </div>
           </div>
 
           <!-- Kelola Soal Mandiri (File, Impor, Tambah/Ubah + Gambar) -->
@@ -960,6 +978,34 @@ Kunci: C"></textarea>
           <button id="btn-finish-confirm-cancel" type="button" class="btn btn-secondary">← Kembali Mengerjakan</button>
           <button id="btn-finish-confirm-ok" type="button" class="btn btn-danger-solid">✅ Ya, Selesai &amp; Lihat Nilai</button>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL INPUT TOKEN UJIAN SISWA -->
+  <div id="modal-student-token" class="modal hidden">
+    <div class="modal-backdrop"></div>
+    <div class="modal-dialog" style="max-width:440px;">
+      <div class="modal-header">
+        <h3>🔑 Masukkan Token Ujian</h3>
+        <button id="btn-sp-token-close" type="button" class="modal-close">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="preexam-subject-box" style="margin-bottom:12px;">
+          <strong id="sp-token-subj-label">Mata Pelajaran • Kelas</strong>
+          <p class="muted" style="margin:4px 0 0;font-size:0.86rem;">Masukkan token ujian dari Guru/Pengawas Anda untuk mulai mengerjakan soal.</p>
+        </div>
+        <form id="sp-token-form">
+          <div class="form-group">
+            <label for="sp-token-input">Token Ujian *</label>
+            <input id="sp-token-input" type="text" maxlength="24" placeholder="Contoh: K7X9M2" required autocomplete="off" style="text-transform:uppercase;letter-spacing:0.14em;font-weight:800;text-align:center;font-size:1.15rem;" />
+          </div>
+          <p id="sp-token-error" class="error-text hidden"></p>
+          <div style="display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap;margin-top:12px;">
+            <button id="btn-sp-token-cancel" type="button" class="btn btn-secondary">Batal</button>
+            <button id="btn-sp-token-submit" type="submit" class="btn btn-primary">🔓 Mulai Ujian Sekarang →</button>
+          </div>
+        </form>
       </div>
     </div>
   </div>
