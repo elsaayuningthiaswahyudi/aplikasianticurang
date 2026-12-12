@@ -49,7 +49,7 @@ DEFAULT_SETTINGS = {
         [{"bankName": "Bank BCA", "accountNumber": "1234-567-890", "accountHolder": "Pengelola SAS SMP"}],
         ensure_ascii=False,
     ),
-    "ewallet_info": "QRIS / DANA / GoPay / OVO: 0812-0000-0000",
+    "ewallet_info": "QRIS",
     "qris_image": "",
     "whatsapp_admin": "6281200000000",
 }

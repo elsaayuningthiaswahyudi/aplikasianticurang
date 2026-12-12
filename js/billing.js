@@ -75,13 +75,22 @@
     return escHtml(fallbackText || '-');
   }
 
-  function populatePaymentMethodSelect(accounts, hasQris) {
+  function populatePaymentMethodSelect(accounts, hasQris, ewalletInfo) {
     if (!el.subMethod) return;
     const prev = el.subMethod.value;
     const opts = [];
+    const rawDigital = String(ewalletInfo || '').trim();
+    let digitalLabel = hasQris ? 'QRIS (Scan QR)' : 'QRIS';
+    if (rawDigital) {
+      if (hasQris && /^qris$/i.test(rawDigital)) {
+        digitalLabel = 'QRIS (Scan QR)';
+      } else {
+        digitalLabel = rawDigital.length > 64 ? rawDigital.slice(0, 61) + '...' : rawDigital;
+      }
+    }
     opts.push({
-      value: 'QRIS / E-Wallet',
-      label: hasQris ? 'QRIS (Scan QR) / E-Wallet' : 'QRIS / DANA / GoPay / OVO'
+      value: digitalLabel || 'QRIS',
+      label: digitalLabel || 'QRIS'
     });
     if (Array.isArray(accounts) && accounts.length > 0) {
       accounts.forEach(a => {
@@ -145,7 +154,7 @@
       if (el.subMethodLabel) el.subMethodLabel.textContent = `Metode Pembayaran (${priceText}/bulan)`;
       if (el.btnCreateInvoiceSubmit) el.btnCreateInvoiceSubmit.textContent = `Buat Tagihan Pembayaran ${priceText} →`;
       if (el.actPriceNote) el.actPriceNote.textContent = `Masukkan kode lisensi bulanan yang diberikan oleh pemilik aplikasi setelah pembayaran ${priceText} terverifikasi.`;
-      populatePaymentMethodSelect(billingInfo.bankAccounts, Boolean(billingInfo.qrisImage));
+      populatePaymentMethodSelect(billingInfo.bankAccounts, Boolean(billingInfo.qrisImage), billingInfo.ewalletInfo);
     } catch (e) {}
   }
 
