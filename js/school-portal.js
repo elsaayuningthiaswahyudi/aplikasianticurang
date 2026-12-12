@@ -768,12 +768,20 @@ window.SchoolPortal = (function () {
   }
 
   // ==================== REKAPITULASI HASIL SISWA ====================
-  async function loadRecapData() {
+  let recapPollInterval = null;
+  let recapFetching = false;
+
+  async function loadRecapData(opts) {
+    if (recapFetching) return;
+    const silent = Boolean(opts && opts.silent);
     const grade = el.recapGradeFilter.value || 'all';
     const subj = el.recapSubjectFilter.value || 'all';
     const q = el.recapSearch.value.trim();
-    el.proctorTableBody.innerHTML = '<tr><td colspan="9" style="text-align:center;color:#64748b;">Memuat hasil ujian siswa...</td></tr>';
+    if (!silent) {
+      el.proctorTableBody.innerHTML = '<tr><td colspan="10" style="text-align:center;color:#64748b;">Memuat hasil ujian siswa...</td></tr>';
+    }
 
+    recapFetching = true;
     try {
       const url = `/api/portal/submissions?schoolCode=${encodeURIComponent(schoolCode)}&guruName=${encodeURIComponent(guruName)}&nip=${encodeURIComponent(guruNip)}&grade=${encodeURIComponent(grade)}&subjectName=${encodeURIComponent(subj)}&q=${encodeURIComponent(q)}`;
       const data = await apiJson(url);
@@ -781,8 +789,32 @@ window.SchoolPortal = (function () {
       renderRecapStats();
       renderRecapTable();
       renderEvidenceGrid(data.recentSnapshots || []);
+      const syncEl = document.getElementById('recap-live-sync-status');
+      if (syncEl) {
+        syncEl.textContent = `🔄 Otomatis masuk (${new Date().toLocaleTimeString('id-ID')})`;
+      }
     } catch (err) {
-      el.proctorTableBody.innerHTML = `<tr><td colspan="9" class="error-text">${escapeHtml(err.message)}</td></tr>`;
+      if (!silent) {
+        el.proctorTableBody.innerHTML = `<tr><td colspan="10" class="error-text">${escapeHtml(err.message)}</td></tr>`;
+      }
+    } finally {
+      recapFetching = false;
+    }
+  }
+
+  function startRecapAutoSync() {
+    stopRecapAutoSync();
+    recapPollInterval = setInterval(() => {
+      if (!el.paneRecap || el.paneRecap.classList.contains('hidden')) return;
+      if (document.hidden) return;
+      loadRecapData({ silent: true });
+    }, 5000);
+  }
+
+  function stopRecapAutoSync() {
+    if (recapPollInterval) {
+      clearInterval(recapPollInterval);
+      recapPollInterval = null;
     }
   }
 
@@ -806,18 +838,26 @@ window.SchoolPortal = (function () {
   function renderRecapTable() {
     el.proctorTableBody.innerHTML = '';
     if (recapCache.length === 0) {
-      el.proctorTableBody.innerHTML = '<tr><td colspan="9" style="text-align:center;color:#64748b;">Belum ada jawaban siswa tersimpan sesuai filter ini.</td></tr>';
+      el.proctorTableBody.innerHTML = '<tr><td colspan="10" style="text-align:center;color:#64748b;">Belum ada jawaban siswa tersimpan sesuai filter ini.</td></tr>';
       return;
     }
     recapCache.forEach(r => {
       const tr = document.createElement('tr');
       const dt = new Date(r.submittedAt).toLocaleString('id-ID');
+      const ansChipsHtml = (r.answersList && r.answersList.length > 0)
+        ? `<div class="recap-ans-chips">${r.answersList.map(a => {
+            const cls = a.selected === '-' ? 'ans-blank' : (a.isCorrect ? 'ans-ok' : 'ans-bad');
+            const mark = a.selected === '-' ? '' : (a.isCorrect ? '✓' : '✗');
+            return `<span class="recap-ans-chip ${cls}" title="Soal ${a.no}: Jawab ${escapeHtml(a.selected)} (Kunci ${escapeHtml(a.correct)})">${a.no}:${escapeHtml(a.selected)}${mark}</span>`;
+          }).join('')}</div>`
+        : '<span class="muted">-</span>';
       tr.innerHTML = `
         <td>${escapeHtml(dt)}</td>
         <td><strong>${escapeHtml(r.studentName)}</strong><br><small>${escapeHtml(r.nisn)}</small></td>
         <td><strong>${escapeHtml(r.subjectName)}</strong><br><small>${escapeHtml(r.grade)}</small></td>
         <td>${escapeHtml(r.teacherName)}</td>
         <td><strong>${r.score}</strong> (${r.correctCount}/${r.totalQuestions})</td>
+        <td>${ansChipsHtml}</td>
         <td>${r.exitCount} / ${r.maxExits}</td>
         <td>${r.cameraViolations}x</td>
         <td>${escapeHtml(r.submitLabel)}</td>
@@ -934,9 +974,19 @@ window.SchoolPortal = (function () {
       alert('Belum ada hasil ujian siswa untuk diekspor.');
       return;
     }
-    const headers = ['Waktu Submit', 'Nama Siswa', 'NISN', 'Kelas', 'Pelajaran', 'Guru', 'Nilai', 'Benar', 'Total Soal', 'Keluar Web', 'Deteksi Kamera', 'Status Submit'];
+    const maxQ = recapCache.reduce((m, r) => Math.max(m, (r.answersList || []).length, Number(r.totalQuestions || 0)), 0);
+    const qHeaders = [];
+    for (let i = 1; i <= maxQ; i++) qHeaders.push(`Soal ${i}`);
+    const headers = ['Waktu Submit', 'Nama Siswa', 'Nomor Ujian', 'Kelas', 'Pelajaran', 'Guru', 'Nilai', 'Benar', 'Total Soal', 'Ringkasan Jawaban', ...qHeaders, 'Keluar Web', 'Deteksi Kamera', 'Status Submit'];
     const lines = [headers.join(',')];
     recapCache.forEach(r => {
+      const ansList = r.answersList || [];
+      const summaryStr = ansList.map(a => `${a.no}:${a.selected}${a.selected === '-' ? '' : (a.isCorrect ? '(B)' : '(S)')}`).join(' ');
+      const perQ = [];
+      for (let i = 0; i < maxQ; i++) {
+        const a = ansList[i];
+        perQ.push(`"${a ? a.selected : '-'}"`);
+      }
       lines.push([
         `"${new Date(r.submittedAt).toLocaleString('id-ID')}"`,
         `"${String(r.studentName).replace(/"/g, '""')}"`,
@@ -947,6 +997,8 @@ window.SchoolPortal = (function () {
         r.score,
         r.correctCount,
         r.totalQuestions,
+        `"${summaryStr.replace(/"/g, '""')}"`,
+        ...perQ,
         r.exitCount,
         r.cameraViolations,
         `"${String(r.submitLabel).replace(/"/g, '""')}"`
@@ -969,9 +1021,13 @@ window.SchoolPortal = (function () {
     el.paneRecap.classList.toggle('hidden', tabName !== 'recap');
 
     if (tabName === 'guru') {
+      stopRecapAutoSync();
       loadGuruQuestionsForSelection();
     } else if (tabName === 'recap') {
       loadRecapData();
+      startRecapAutoSync();
+    } else {
+      stopRecapAutoSync();
     }
   }
 
@@ -1511,6 +1567,16 @@ window.SchoolPortal = (function () {
   el.recapSubjectFilter.addEventListener('change', loadRecapData);
   el.recapSearch.addEventListener('input', loadRecapData);
   el.btnRecapRefresh.addEventListener('click', loadRecapData);
+  window.addEventListener('focus', () => {
+    if (el.paneRecap && !el.paneRecap.classList.contains('hidden')) {
+      loadRecapData({ silent: true });
+    }
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && el.paneRecap && !el.paneRecap.classList.contains('hidden')) {
+      loadRecapData({ silent: true });
+    }
+  });
   el.btnExportCsv.addEventListener('click', exportRecapCsv);
   el.btnCloseSubmDetail.addEventListener('click', () => el.modalSubmDetail.classList.add('hidden'));
 

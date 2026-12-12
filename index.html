@@ -586,9 +586,10 @@ Kunci: C"></textarea>
               <select id="recap-subject-filter">
                 <option value="all">Semua Pelajaran</option>
               </select>
-              <input id="recap-search" type="text" placeholder="Cari nama atau NISN siswa..." style="padding:8px 12px;border:1px solid var(--border);border-radius:8px;min-width:210px;" />
+              <input id="recap-search" type="text" placeholder="Cari nama atau nomor ujian siswa..." style="padding:8px 12px;border:1px solid var(--border);border-radius:8px;min-width:210px;" />
             </div>
             <div class="proctor-btns">
+              <span id="recap-live-sync-status" class="inv-badge paid" style="font-size:0.78rem;">🔄 Sinkronisasi otomatis aktif</span>
               <button id="btn-recap-refresh" type="button" class="btn btn-outline">🔄 Muat Ulang</button>
               <button id="btn-export-csv" type="button" class="btn btn-primary">⬇️ Ekspor Rekap CSV</button>
               <button id="btn-reset-all-data" type="button" class="btn btn-danger-outline">🗑️ Hapus Semua Hasil</button>
@@ -619,10 +620,11 @@ Kunci: C"></textarea>
               <thead>
                 <tr>
                   <th>Waktu Submit</th>
-                  <th>Siswa (NISN)</th>
+                  <th>Siswa (No. Ujian)</th>
                   <th>Pelajaran / Kelas</th>
                   <th>Guru Pengampu</th>
                   <th>Nilai</th>
+                  <th>Jawaban Siswa</th>
                   <th>Keluar Web</th>
                   <th>Kamera</th>
                   <th>Status Submit</th>

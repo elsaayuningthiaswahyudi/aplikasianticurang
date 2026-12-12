@@ -764,6 +764,23 @@ def handle_portal_get(route: str, qs: dict, headers, deps: dict):
                     snaps = json.loads(r["snapshots_json"] or "[]")
                 except Exception:
                     snaps = []
+                try:
+                    ans_detail = json.loads(r["answers_json"] or "[]")
+                except Exception:
+                    ans_detail = []
+                letters = ["A", "B", "C", "D", "E"]
+                answers_compact = []
+                for idx, a in enumerate(ans_detail):
+                    sel = a.get("selectedIndex")
+                    corr = a.get("correctIndex")
+                    sel_ltr = letters[sel] if isinstance(sel, int) and 0 <= sel < len(letters) else "-"
+                    corr_ltr = letters[corr] if isinstance(corr, int) and 0 <= corr < len(letters) else "-"
+                    answers_compact.append({
+                        "no": int(a.get("no") or (idx + 1)),
+                        "selected": sel_ltr,
+                        "correct": corr_ltr,
+                        "isCorrect": bool(a.get("isCorrect")),
+                    })
                 items.append({
                     "id": r["id"],
                     "scheduleId": r["schedule_id"],
@@ -782,6 +799,7 @@ def handle_portal_get(route: str, qs: dict, headers, deps: dict):
                     "maxExits": r["max_exits"],
                     "cameraViolations": r["camera_violations"],
                     "cameraSimulated": bool(r["camera_simulated"]),
+                    "answersList": answers_compact,
                     "submittedAt": r["submitted_at"],
                 })
                 for s in snaps:
