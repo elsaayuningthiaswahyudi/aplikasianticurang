@@ -1918,3 +1918,89 @@ body.exam-lock-mode {
   gap: 12px;
   flex-wrap: wrap;
 }
+
+
+/* ==================== GAMBAR SOAL & UNGGAH FILE DOKUMEN ==================== */
+.file-upload-drop {
+  background: #ffffff;
+  border: 2px dashed #93c5fd;
+  border-radius: 12px;
+  padding: 14px 16px;
+}
+
+.file-upload-drop input[type="file"] {
+  width: 100%;
+  font-size: 0.92rem;
+}
+
+.q-images-preview {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
+
+.q-img-thumb-wrap {
+  position: relative;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+  background: #fff;
+  padding: 4px;
+}
+
+.q-img-thumb-wrap img {
+  max-width: 220px;
+  max-height: 150px;
+  display: block;
+  object-fit: contain;
+  border-radius: 6px;
+}
+
+.q-img-remove-btn {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  border: none;
+  background: rgba(220, 38, 38, 0.92);
+  color: #fff;
+  font-weight: 700;
+  cursor: pointer;
+  line-height: 1;
+}
+
+.adm-q-images {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 8px 0 12px;
+}
+
+.adm-q-images img {
+  max-width: 260px;
+  max-height: 180px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  object-fit: contain;
+  background: #f8fafc;
+}
+
+.question-images {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 12px 0 16px;
+}
+
+.question-images img {
+  max-width: 100%;
+  max-height: 360px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  object-fit: contain;
+  background: #f8fafc;
+  align-self: flex-start;
+}

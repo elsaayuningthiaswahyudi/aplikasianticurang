@@ -14,6 +14,7 @@ window.TeacherPortal = (function () {
   let editingExamId = null;
   let editingExamCode = null;
   let draftQuestions = [];
+  let draftFormImages = [];
   let examsCache = [];
   let recapSubmissionsCache = [];
 
@@ -51,7 +52,14 @@ window.TeacherPortal = (function () {
     tMaxExits: document.getElementById('t-max-exits'),
 
     btnTToggleImport: document.getElementById('btn-t-toggle-import'),
+    btnTToggleFile: document.getElementById('btn-t-toggle-file'),
     btnTLoadSample: document.getElementById('btn-t-load-sample'),
+    tFileImportBox: document.getElementById('t-file-import-box'),
+    tFileInput: document.getElementById('t-file-input'),
+    tFileReplace: document.getElementById('t-file-replace'),
+    btnTRunFileImport: document.getElementById('btn-t-run-file-import'),
+    btnTCancelFile: document.getElementById('btn-t-cancel-file'),
+    tFileFeedback: document.getElementById('t-file-feedback'),
     tImportBox: document.getElementById('t-import-box'),
     tImportText: document.getElementById('t-import-text'),
     tImportReplace: document.getElementById('t-import-replace'),
@@ -62,6 +70,8 @@ window.TeacherPortal = (function () {
     tQFormTitle: document.getElementById('t-q-form-title'),
     tQEditIdx: document.getElementById('t-q-edit-idx'),
     tQText: document.getElementById('t-q-text'),
+    tQImageInput: document.getElementById('t-q-image-input'),
+    tQImagesPreview: document.getElementById('t-q-images-preview'),
     tOpt0: document.getElementById('t-opt-0'),
     tOpt1: document.getElementById('t-opt-1'),
     tOpt2: document.getElementById('t-opt-2'),
@@ -246,12 +256,79 @@ window.TeacherPortal = (function () {
     return items;
   }
 
+  function readFileAsDataUrl(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => reject(new Error('Gagal membaca file ' + file.name));
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function compressImageDataUrl(dataUrl, maxWidth = 900) {
+    return new Promise(resolve => {
+      if (!dataUrl || !dataUrl.startsWith('data:image/') || dataUrl.startsWith('data:image/svg')) {
+        resolve(dataUrl);
+        return;
+      }
+      if (dataUrl.length < 120000) {
+        resolve(dataUrl);
+        return;
+      }
+      const img = new Image();
+      img.onload = () => {
+        try {
+          let w = img.naturalWidth || img.width;
+          let h = img.naturalHeight || img.height;
+          if (!w || !h) {
+            resolve(dataUrl);
+            return;
+          }
+          if (w > maxWidth) {
+            h = Math.round((h * maxWidth) / w);
+            w = maxWidth;
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx2d = canvas.getContext('2d');
+          ctx2d.fillStyle = '#ffffff';
+          ctx2d.fillRect(0, 0, w, h);
+          ctx2d.drawImage(img, 0, 0, w, h);
+          resolve(canvas.toDataURL('image/jpeg', 0.82));
+        } catch (e) {
+          resolve(dataUrl);
+        }
+      };
+      img.onerror = () => resolve(dataUrl);
+      img.src = dataUrl;
+    });
+  }
+
+  function renderFormImagesPreview() {
+    el.tQImagesPreview.innerHTML = '';
+    if (!draftFormImages || draftFormImages.length === 0) {
+      el.tQImagesPreview.classList.add('hidden');
+      return;
+    }
+    el.tQImagesPreview.classList.remove('hidden');
+    draftFormImages.forEach((src, idx) => {
+      const wrap = document.createElement('div');
+      wrap.className = 'q-img-thumb-wrap';
+      wrap.innerHTML = `
+        <img src="${escapeHtml(src)}" alt="Preview Gambar Soal ${idx + 1}" />
+        <button type="button" class="q-img-remove-btn" data-remove-img="${idx}" title="Hapus gambar">&times;</button>
+      `;
+      el.tQImagesPreview.appendChild(wrap);
+    });
+  }
+
   function renderDraftQuestionsList() {
     el.tQCountLabel.innerHTML = `Total: <strong>${draftQuestions.length} Soal</strong>`;
     if (draftQuestions.length === 0) {
       el.tQuestionsList.innerHTML = `
         <div class="adm-subpanel" style="text-align:center;">
-          <p class="muted">Belum ada soal yang dimasukkan. Tambahkan soal menggunakan form di atas atau klik <strong>📦 Isi Contoh Soal Mapel</strong>.</p>
+          <p class="muted">Belum ada soal yang dimasukkan. Tambahkan soal dari file dokumen, form di atas, atau klik <strong>📦 Isi Contoh Soal Mapel</strong>.</p>
         </div>
       `;
       return;
@@ -261,19 +338,23 @@ window.TeacherPortal = (function () {
     draftQuestions.forEach((item, idx) => {
       const card = document.createElement('div');
       card.className = 'adm-q-card';
+      const imgsHtml = (item.images && item.images.length > 0)
+        ? `<div class="adm-q-images">${item.images.map((u, i) => `<img src="${escapeHtml(u)}" alt="Gambar Soal ${idx + 1}-${i + 1}" />`).join('')}</div>`
+        : '';
       const optsHtml = (item.options || []).map((opt, oIdx) => {
         const isCorr = oIdx === item.answer;
         return `<div class="adm-q-opt ${isCorr ? 'is-correct' : ''}"><strong>${letters[oIdx] || oIdx}.</strong> ${escapeHtml(opt)} ${isCorr ? '✅' : ''}</div>`;
       }).join('');
       card.innerHTML = `
         <div class="adm-q-card-head">
-          <span class="pill-badge">Soal #${idx + 1}</span>
+          <span class="pill-badge">Soal #${idx + 1}${item.images && item.images.length > 0 ? ' • 🖼️ ' + item.images.length + ' Gambar' : ''}</span>
           <div class="proctor-btns">
             <button type="button" class="btn btn-outline btn-xs" data-tq-action="edit" data-tq-idx="${idx}">✏️ Ubah</button>
             <button type="button" class="btn btn-danger-outline btn-xs" data-tq-action="delete" data-tq-idx="${idx}">🗑️ Hapus</button>
           </div>
         </div>
         <div class="adm-q-card-text">${escapeHtml(item.q)}</div>
+        ${imgsHtml}
         <div class="adm-q-opts">${optsHtml}</div>
       `;
       el.tQuestionsList.appendChild(card);
@@ -291,6 +372,9 @@ window.TeacherPortal = (function () {
     el.tOpt2.value = '';
     el.tOpt3.value = '';
     el.tQAnswer.value = '0';
+    el.tQImageInput.value = '';
+    draftFormImages = [];
+    renderFormImagesPreview();
   }
 
   function resetToNewExam() {
@@ -503,6 +587,9 @@ window.TeacherPortal = (function () {
         const corrText = ans.options[ans.correctIndex] !== undefined
           ? `${letters[ans.correctIndex]}. ${ans.options[ans.correctIndex]}`
           : '-';
+        const imgsHtml = (ans.images && ans.images.length > 0)
+          ? `<div class="adm-q-images">${ans.images.map(u => `<img src="${escapeHtml(u)}" alt="Gambar Soal" />`).join('')}</div>`
+          : '';
         return `
           <div class="subm-answer-card ${cls}">
             <div class="adm-q-card-head">
@@ -510,6 +597,7 @@ window.TeacherPortal = (function () {
               ${statusTag}
             </div>
             <div style="margin-bottom:6px;">${escapeHtml(ans.q)}</div>
+            ${imgsHtml}
             <div class="muted">Jawaban Siswa: <strong>${escapeHtml(selText)}</strong> • Kunci Benar: <strong style="color:#059669;">${escapeHtml(corrText)}</strong></div>
           </div>
         `;
@@ -660,6 +748,30 @@ window.TeacherPortal = (function () {
     });
   });
 
+  el.tQImageInput.addEventListener('change', async () => {
+    const files = Array.from(el.tQImageInput.files || []);
+    for (const file of files) {
+      if (draftFormImages.length >= 4) break;
+      try {
+        const raw = await readFileAsDataUrl(file);
+        const compressed = await compressImageDataUrl(raw);
+        draftFormImages.push(compressed);
+      } catch (err) {
+        alert(err.message);
+      }
+    }
+    el.tQImageInput.value = '';
+    renderFormImagesPreview();
+  });
+
+  el.tQImagesPreview.addEventListener('click', e => {
+    const btn = e.target.closest('button[data-remove-img]');
+    if (!btn) return;
+    const idx = Number(btn.dataset.removeImg);
+    draftFormImages.splice(idx, 1);
+    renderFormImagesPreview();
+  });
+
   el.tQuestionForm.addEventListener('submit', e => {
     e.preventDefault();
     const item = {
@@ -670,7 +782,8 @@ window.TeacherPortal = (function () {
         el.tOpt2.value.trim(),
         el.tOpt3.value.trim()
       ],
-      answer: Number(el.tQAnswer.value)
+      answer: Number(el.tQAnswer.value),
+      images: draftFormImages.slice()
     };
     const editIdx = Number(el.tQEditIdx.value);
     if (editIdx >= 0 && editIdx < draftQuestions.length) {
@@ -703,6 +816,8 @@ window.TeacherPortal = (function () {
       el.tOpt2.value = q.options[2] || '';
       el.tOpt3.value = q.options[3] || '';
       el.tQAnswer.value = String(q.answer || 0);
+      draftFormImages = Array.isArray(q.images) ? q.images.slice() : [];
+      renderFormImagesPreview();
       el.tQText.focus();
     } else if (action === 'delete') {
       if (!confirm(`Hapus Soal #${idx + 1}?`)) return;
@@ -713,7 +828,75 @@ window.TeacherPortal = (function () {
     }
   });
 
-  el.btnTToggleImport.addEventListener('click', () => el.tImportBox.classList.toggle('hidden'));
+  el.btnTToggleFile.addEventListener('click', () => {
+    el.tImportBox.classList.add('hidden');
+    el.tFileImportBox.classList.toggle('hidden');
+    el.tFileFeedback.textContent = '';
+  });
+  el.btnTCancelFile.addEventListener('click', () => el.tFileImportBox.classList.add('hidden'));
+
+  el.btnTRunFileImport.addEventListener('click', async () => {
+    const file = el.tFileInput.files && el.tFileInput.files[0];
+    if (!file) {
+      alert('Pilih file dokumen soal terlebih dahulu (.docx, .txt, .html, .csv, .json, atau .pdf).');
+      return;
+    }
+    el.btnTRunFileImport.disabled = true;
+    el.tFileFeedback.textContent = '⏳ Membaca isi file & mengekstrak gambar (jika ada)...';
+    el.tFileFeedback.style.color = '#64748b';
+    try {
+      const dataUrl = await readFileAsDataUrl(file);
+      const res = await apiJson('/api/teacher/parse-file', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ fileName: file.name, fileBase64: dataUrl })
+      });
+      const parsed = res.questions || [];
+      if (parsed.length === 0) {
+        const warnText = (res.warnings || []).join(' ');
+        el.tFileFeedback.textContent = warnText || 'Tidak ditemukan soal bernomor & opsi A-D yang terbaca dari file tersebut.';
+        el.tFileFeedback.style.color = '#d97706';
+        return;
+      }
+
+      // Kompres gambar ukuran besar agar hemat ukuran saat disimpan ke server
+      for (const qObj of parsed) {
+        if (Array.isArray(qObj.images) && qObj.images.length > 0) {
+          const compressedList = [];
+          for (const imgUrl of qObj.images) {
+            compressedList.push(await compressImageDataUrl(imgUrl));
+          }
+          qObj.images = compressedList;
+        } else {
+          qObj.images = [];
+        }
+      }
+
+      if (el.tFileReplace.checked) {
+        draftQuestions = parsed;
+      } else {
+        draftQuestions = draftQuestions.concat(parsed);
+      }
+      renderDraftQuestionsList();
+      saveDraftToLocal();
+
+      const imgCount = parsed.reduce((acc, q) => acc + (q.images ? q.images.length : 0), 0);
+      const warnMsg = (res.warnings || []).length > 0 ? ' Catatan: ' + res.warnings.join(' ') : '';
+      el.tFileFeedback.textContent = `✅ Berhasil memuat ${parsed.length} soal` + (imgCount > 0 ? ` beserta ${imgCount} gambar` : '') + ` dari "${file.name}".${warnMsg}`;
+      el.tFileFeedback.style.color = '#059669';
+      el.tFileInput.value = '';
+    } catch (err) {
+      el.tFileFeedback.textContent = '❌ ' + err.message;
+      el.tFileFeedback.style.color = '#dc2626';
+    } finally {
+      el.btnTRunFileImport.disabled = false;
+    }
+  });
+
+  el.btnTToggleImport.addEventListener('click', () => {
+    el.tFileImportBox.classList.add('hidden');
+    el.tImportBox.classList.toggle('hidden');
+  });
   el.btnTCancelImport.addEventListener('click', () => el.tImportBox.classList.add('hidden'));
 
   el.btnTRunImport.addEventListener('click', () => {
@@ -880,7 +1063,12 @@ window.TeacherPortal = (function () {
         el.tScheduleDate.value = ex.scheduleDate || '';
         el.tDuration.value = String(ex.durationMinutes || 60);
         el.tMaxExits.value = String(ex.maxExits || 3);
-        draftQuestions = (data.questions || []).map(q => ({ q: q.q, options: q.options, answer: q.answer }));
+        draftQuestions = (data.questions || []).map(q => ({
+          q: q.q,
+          options: q.options,
+          answer: q.answer,
+          images: Array.isArray(q.images) ? q.images : []
+        }));
         el.tEditingBanner.classList.remove('hidden');
         el.tEditingTitle.textContent = `✏️ Sedang Mengubah Ujian: ${ex.subjectName} (${ex.grade}) — Kode ${ex.examCode}`;
         el.btnTPublishExam.textContent = '💾 Simpan Perubahan & Perbarui Ujian';

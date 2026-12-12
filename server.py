@@ -85,7 +85,7 @@ class SASHandler(http.server.SimpleHTTPRequestHandler):
             length = int(self.headers.get("Content-Length", "0"))
         except ValueError:
             length = 0
-        if length <= 0 or length > 4 * 1024 * 1024:
+        if length <= 0 or length > 12 * 1024 * 1024:
             return {}
         raw = self.rfile.read(length)
         try:

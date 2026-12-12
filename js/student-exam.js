@@ -77,6 +77,7 @@ window.StudentExam = (function () {
     qNumberLabel: document.getElementById('q-number-label'),
     qAnsweredCount: document.getElementById('q-answered-count'),
     questionText: document.getElementById('question-text'),
+    questionImages: document.getElementById('question-images'),
     optionsContainer: document.getElementById('options-container'),
     btnPrevQ: document.getElementById('btn-prev-q'),
     btnFlagQ: document.getElementById('btn-flag-q'),
@@ -412,6 +413,20 @@ window.StudentExam = (function () {
     el.qNumberLabel.textContent = `Soal ${idx + 1} dari ${questions.length}`;
     el.qAnsweredCount.textContent = `Terjawab: ${answeredTotal}/${questions.length}`;
     el.questionText.textContent = qObj.q;
+
+    const imgs = Array.isArray(qObj.images) ? qObj.images : [];
+    el.questionImages.innerHTML = '';
+    if (imgs.length > 0) {
+      el.questionImages.classList.remove('hidden');
+      imgs.forEach((src, i) => {
+        const img = document.createElement('img');
+        img.src = src;
+        img.alt = `Gambar Soal ${idx + 1}-${i + 1}`;
+        el.questionImages.appendChild(img);
+      });
+    } else {
+      el.questionImages.classList.add('hidden');
+    }
 
     const letters = ['A', 'B', 'C', 'D', 'E'];
     el.optionsContainer.innerHTML = '';

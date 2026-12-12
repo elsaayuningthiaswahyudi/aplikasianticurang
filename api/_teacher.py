@@ -10,6 +10,8 @@ import json
 import os
 import secrets
 
+from api._doc_parser import parse_document_file
+
 QUESTIONS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "_questions")
 DEFAULT_QUESTIONS_JSON = os.path.join(QUESTIONS_DIR, "default_questions.json")
 
@@ -71,6 +73,7 @@ def init_teacher_tables_sqlite(conn):
             question_text TEXT NOT NULL,
             options_json TEXT NOT NULL,
             correct_index INTEGER NOT NULL,
+            images_json TEXT NOT NULL DEFAULT '[]',
             sort_order INTEGER NOT NULL DEFAULT 0
         );
         CREATE INDEX IF NOT EXISTS idx_teacher_exam_q_lookup
@@ -100,6 +103,9 @@ def init_teacher_tables_sqlite(conn):
             ON teacher_exam_submissions (exam_id, submitted_at);
         """
     )
+    cols = [r[1] for r in conn.execute("PRAGMA table_info(teacher_exam_questions)").fetchall()]
+    if "images_json" not in cols:
+        conn.execute("ALTER TABLE teacher_exam_questions ADD COLUMN images_json TEXT NOT NULL DEFAULT '[]'")
 
 
 def init_teacher_tables_pg(cur):
@@ -131,6 +137,7 @@ def init_teacher_tables_pg(cur):
             question_text TEXT NOT NULL,
             options_json TEXT NOT NULL,
             correct_index INTEGER NOT NULL,
+            images_json TEXT NOT NULL DEFAULT '[]',
             sort_order INTEGER NOT NULL DEFAULT 0
         );
         CREATE INDEX IF NOT EXISTS idx_teacher_exam_q_lookup
@@ -160,6 +167,7 @@ def init_teacher_tables_pg(cur):
             ON teacher_exam_submissions (exam_id, submitted_at);
         """
     )
+    cur.execute("ALTER TABLE teacher_exam_questions ADD COLUMN IF NOT EXISTS images_json TEXT NOT NULL DEFAULT '[]'")
 
 
 def _format_exam_summary(row, q_count: int = 0, subm_count: int = 0) -> dict:
@@ -215,7 +223,11 @@ def _validate_questions_list(raw_questions) -> list:
         c_opts = [str(o).strip() for o in opts]
         if any(not o for o in c_opts) or ans < 0 or ans >= len(c_opts):
             continue
-        cleaned.append({"q": q_text, "options": c_opts, "answer": ans})
+        raw_imgs = item.get("images") if isinstance(item.get("images"), list) else []
+        if not raw_imgs and item.get("image"):
+            raw_imgs = [item.get("image")]
+        c_imgs = [str(u).strip() for u in raw_imgs if str(u).strip().startswith("data:image/")][:4]
+        cleaned.append({"q": q_text, "options": c_opts, "answer": ans, "images": c_imgs})
     return cleaned
 
 
@@ -281,17 +293,22 @@ def handle_teacher_get(route: str, qs: dict, headers, deps: dict):
             q_rows = conn.execute(
                 _sql(
                     mode,
-                    "SELECT id, question_text, options_json, correct_index FROM teacher_exam_questions WHERE exam_id = ? ORDER BY sort_order ASC, id ASC",
+                    "SELECT id, question_text, options_json, correct_index, images_json FROM teacher_exam_questions WHERE exam_id = ? ORDER BY sort_order ASC, id ASC",
                 ),
                 (exam_id,),
             ).fetchall()
             questions = []
             for qr in q_rows:
+                try:
+                    imgs = json.loads(qr["images_json"] or "[]")
+                except Exception:
+                    imgs = []
                 questions.append({
                     "id": qr["id"],
                     "q": qr["question_text"],
                     "options": json.loads(qr["options_json"]),
                     "answer": int(qr["correct_index"]),
+                    "images": imgs,
                 })
             return 200, {"exam": _format_exam_summary(ex, len(questions), 0), "questions": questions}, None
 
@@ -417,6 +434,17 @@ def handle_teacher_post(route: str, headers, body: dict, deps: dict):
     sub, err = deps["get_active_subscription"](headers)
     if err:
         return 402, {"error": "Berlangganan sekolah diperlukan untuk mengelola ujian.", "reason": err}, None
+
+    if route == "teacher/parse-file":
+        file_name = str(body.get("fileName") or "").strip()
+        file_b64 = str(body.get("fileBase64") or "").strip()
+        try:
+            parsed = parse_document_file(file_name, file_b64)
+            return 200, {"ok": True, "questions": parsed["questions"], "warnings": parsed["warnings"]}, None
+        except ValueError as exc:
+            return 400, {"error": str(exc)}, None
+        except Exception as exc:
+            return 400, {"error": f"Gagal membaca isi file dokumen: {exc}"}, None
 
     teacher_key = str(body.get("teacherKey") or "").strip() or f"SUB-{sub['id']}"
 
@@ -545,6 +573,7 @@ def handle_teacher_post(route: str, headers, body: dict, deps: dict):
                     q["q"],
                     json.dumps(q["options"], ensure_ascii=False),
                     q["answer"],
+                    json.dumps(q.get("images") or [], ensure_ascii=False),
                     idx + 1,
                 )
                 for idx, q in enumerate(questions)
@@ -552,8 +581,8 @@ def handle_teacher_post(route: str, headers, body: dict, deps: dict):
             q_insert_sql = _sql(
                 mode,
                 """
-                INSERT INTO teacher_exam_questions (exam_id, question_text, options_json, correct_index, sort_order)
-                VALUES (?, ?, ?, ?, ?)
+                INSERT INTO teacher_exam_questions (exam_id, question_text, options_json, correct_index, images_json, sort_order)
+                VALUES (?, ?, ?, ?, ?, ?)
                 """,
             )
             if mode == "postgres":
@@ -744,21 +773,25 @@ def handle_exam_get(route: str, qs: dict, deps: dict):
             q_rows = conn.execute(
                 _sql(
                     mode,
-                    "SELECT id, question_text, options_json FROM teacher_exam_questions WHERE exam_id = ? ORDER BY sort_order ASC, id ASC",
+                    "SELECT id, question_text, options_json, images_json FROM teacher_exam_questions WHERE exam_id = ? ORDER BY sort_order ASC, id ASC",
                 ),
                 (ex["id"],),
             ).fetchall()
             if not q_rows:
                 return 400, {"error": "Guru belum menambahkan soal pada ujian ini."}, None
 
-            questions = [
-                {
+            questions = []
+            for qr in q_rows:
+                try:
+                    imgs = json.loads(qr["images_json"] or "[]")
+                except Exception:
+                    imgs = []
+                questions.append({
                     "id": qr["id"],
                     "q": qr["question_text"],
                     "options": json.loads(qr["options_json"]),
-                }
-                for qr in q_rows
-            ]
+                    "images": imgs,
+                })
             return (
                 200,
                 {
@@ -823,7 +856,7 @@ def handle_exam_post(route: str, body: dict, deps: dict):
         q_rows = conn.execute(
             _sql(
                 mode,
-                "SELECT id, question_text, options_json, correct_index FROM teacher_exam_questions WHERE exam_id = ? ORDER BY sort_order ASC, id ASC",
+                "SELECT id, question_text, options_json, correct_index, images_json FROM teacher_exam_questions WHERE exam_id = ? ORDER BY sort_order ASC, id ASC",
             ),
             (ex["id"],),
         ).fetchall()
@@ -839,6 +872,10 @@ def handle_exam_post(route: str, body: dict, deps: dict):
         correct_count = 0
         for idx, qr in enumerate(q_rows):
             opts = json.loads(qr["options_json"])
+            try:
+                imgs = json.loads(qr["images_json"] or "[]")
+            except Exception:
+                imgs = []
             raw_sel = ans_by_qid.get(str(qr["id"]), answers_arr[idx] if idx < len(answers_arr) else None)
             sel_idx = (
                 int(raw_sel)
@@ -854,6 +891,7 @@ def handle_exam_post(route: str, body: dict, deps: dict):
                 "questionId": qr["id"],
                 "q": qr["question_text"],
                 "options": opts,
+                "images": imgs,
                 "selectedIndex": sel_idx,
                 "correctIndex": corr_idx,
                 "isCorrect": is_correct,

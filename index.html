@@ -218,9 +218,33 @@
               <p class="muted">Tambahkan soal pilihan ganda secara mandiri. Anda dapat mengubah atau menghapus soal kapan saja sebelum maupun sesudah ujian diterbitkan.</p>
             </div>
             <div class="proctor-btns">
+              <button id="btn-t-toggle-file" type="button" class="btn btn-primary">📄 Tambah Soal dari File</button>
               <button id="btn-t-toggle-import" type="button" class="btn btn-outline">📥 Impor Banyak Soal</button>
               <button id="btn-t-load-sample" type="button" class="btn btn-outline">📦 Isi Contoh Soal Mapel</button>
             </div>
+          </div>
+
+          <!-- Form Unggah File Dokumen Soal (.docx, .txt, .html, .csv, .json, .pdf) -->
+          <div id="t-file-import-box" class="adm-subpanel hidden">
+            <h4>📄 Tambah Soal dari File Dokumen (Word / Teks / HTML / CSV / JSON / PDF)</h4>
+            <p class="muted" style="margin-bottom:10px;">
+              Unggah file dokumen berisi daftar soal bernomor (<code>1. ...</code>), pilihan <code>A. B. C. D.</code>, dan baris <code>Kunci: B</code> (atau daftar kunci di bagian bawah dokumen). <strong>Jika ada gambar di dalam file Word (.docx) atau HTML, gambar otomatis dimunculkan di soal dan ikut tersimpan.</strong>
+            </p>
+            <div class="file-upload-drop">
+              <input id="t-file-input" type="file" accept=".docx,.txt,.md,.csv,.json,.html,.htm,.pdf" />
+              <div class="muted" style="margin-top:6px;"><small>Format disarankan: Microsoft Word (<code>.docx</code>) atau Web Page (<code>.html</code>) untuk dukungan teks + gambar paling akurat.</small></div>
+            </div>
+            <div class="adm-form-footer" style="margin-top:10px;">
+              <label class="checkbox-label">
+                <input type="checkbox" id="t-file-replace" />
+                <span>Ganti seluruh soal yang ada di daftar saat ini</span>
+              </label>
+              <div class="proctor-btns">
+                <button id="btn-t-run-file-import" type="button" class="btn btn-success">✅ Proses File &amp; Masukkan Soal</button>
+                <button id="btn-t-cancel-file" type="button" class="btn btn-secondary">Tutup</button>
+              </div>
+            </div>
+            <p id="t-file-feedback" class="cam-feedback"></p>
           </div>
 
           <!-- Form Impor Massal -->
@@ -259,6 +283,11 @@ Kunci: B"></textarea>
             <div class="form-group">
               <label for="t-q-text">Teks Pertanyaan</label>
               <textarea id="t-q-text" rows="3" placeholder="Ketik pertanyaan soal di sini..." required></textarea>
+            </div>
+            <div class="form-group">
+              <label for="t-q-image-input">🖼️ Gambar Pendukung Soal (Opsional — PNG/JPG)</label>
+              <input id="t-q-image-input" type="file" accept="image/*" multiple />
+              <div id="t-q-images-preview" class="q-images-preview hidden"></div>
             </div>
             <div class="adm-options-grid">
               <div class="form-group">
@@ -492,6 +521,7 @@ Kunci: B"></textarea>
           </div>
 
           <div id="question-text" class="question-text">Memuat soal...</div>
+          <div id="question-images" class="question-images hidden"></div>
           <div id="options-container" class="options-container"></div>
 
           <div class="question-footer">
