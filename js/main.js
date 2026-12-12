@@ -22,4 +22,25 @@
       window.SchoolPortal.initOperator(sub);
     });
   }
+  const guideBtn = document.getElementById('topbar-guide-btn');
+  const guideModal = document.getElementById('modal-usage-guide');
+  const guideBackdrop = document.getElementById('usage-guide-backdrop');
+  const guideCloseBtn = document.getElementById('btn-close-usage-guide');
+  const guideOkBtn = document.getElementById('btn-ok-usage-guide');
+
+  function closeUsageGuide() {
+    if (guideModal) guideModal.classList.add('hidden');
+  }
+
+  if (guideBtn && guideModal) {
+    guideBtn.addEventListener('click', () => guideModal.classList.remove('hidden'));
+  }
+  if (guideBackdrop) guideBackdrop.addEventListener('click', closeUsageGuide);
+  if (guideCloseBtn) guideCloseBtn.addEventListener('click', closeUsageGuide);
+  if (guideOkBtn) guideOkBtn.addEventListener('click', closeUsageGuide);
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && guideModal && !guideModal.classList.contains('hidden')) {
+      closeUsageGuide();
+    }
+  });
 })();

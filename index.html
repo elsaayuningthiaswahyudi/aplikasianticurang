@@ -35,6 +35,9 @@
       <a id="topbar-contact-admin" href="https://wa.me/6285168069261?text=Halo%20Admin%2C%20saya%20ingin%20bertanya%20mengenai%20Aplikasi%20Ujian%20Anti-Curang." target="_blank" rel="noopener noreferrer" class="topbar-contact-link" title="Hubungi Admin via WhatsApp (085168069261)">
         💬 Hubungi Admin
       </a>
+      <button id="topbar-guide-btn" type="button" class="topbar-contact-link" title="Lihat Panduan Penggunaan Aplikasi">
+        📖 Panduan Penggunaan
+      </button>
       <div id="subscription-pill" class="student-pill hidden" style="background:rgba(16,185,129,0.2);border-color:rgba(52,211,153,0.45);">
         <span id="subscription-pill-text">💎 Lisensi Aktif</span>
         <button id="btn-sub-logout" type="button" class="btn-ghost-sm" title="Keluar dari Lisensi">Keluar Lisensi</button>
@@ -1059,6 +1062,96 @@ Kunci: C"></textarea>
         <button id="btn-close-subm-detail" class="modal-close">&times;</button>
       </div>
       <div class="modal-body" id="subm-detail-body"></div>
+    </div>
+  </div>
+
+  <!-- MODAL PANDUAN PENGGUNAAN APLIKASI -->
+  <div id="modal-usage-guide" class="modal hidden">
+    <div id="usage-guide-backdrop" class="modal-backdrop"></div>
+    <div class="modal-dialog modal-xl">
+      <div class="modal-header">
+        <h3>📖 Panduan Penggunaan — Sistem Ujian Sekolah Anti-Curang</h3>
+        <button id="btn-close-usage-guide" type="button" class="modal-close">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p class="muted" style="margin-bottom:14px;">
+          Ikuti langkah-langkah berikut mulai dari pembelian lisensi sekolah, login, pengelolaan operator &amp; guru, hingga pelaksanaan ujian siswa dengan pengawasan anti-curang.
+        </p>
+        <div class="guide-steps-list">
+          <div class="guide-step-card">
+            <div class="guide-step-num">1</div>
+            <div class="guide-step-content">
+              <h4>Cara Membeli &amp; Berlangganan Sekolah (Rp 300.000 / bulan)</h4>
+              <ol>
+                <li>Pada halaman depan, pastikan tab <strong>💳 Berlangganan (300rb/Bln)</strong> aktif.</li>
+                <li>Isi <strong>Nama Lengkap / Nama Sekolah</strong>, <strong>Email Aktif</strong>, <strong>No. WhatsApp</strong>, dan pilih <strong>Metode Pembayaran</strong> (QRIS / DANA / GoPay / OVO atau Transfer Bank BCA/BRI/Mandiri).</li>
+                <li>Klik <strong>Buat Tagihan Pembayaran Rp 300.000 →</strong>, lalu lakukan pembayaran sesuai nominal dan rekening/tujuan yang tertera.</li>
+                <li>Isi catatan/nomor referensi pada kolom <strong>Konfirmasi Pembayaran</strong> lalu klik <strong>✅ Saya Sudah Bayar (Kirim Konfirmasi)</strong>, atau klik <strong>💬 Konfirmasi via WA</strong>.</li>
+                <li>Setelah diverifikasi admin, klik <strong>🔄 Cek Status &amp; Buka Akses</strong> untuk langsung masuk ke Portal Sekolah, dan simpan <strong>Kode Lisensi</strong> (<code>SAS-...</code>) untuk login di lain waktu.</li>
+              </ol>
+            </div>
+          </div>
+
+          <div class="guide-step-card">
+            <div class="guide-step-num">2</div>
+            <div class="guide-step-content">
+              <h4>Cara Login Menggunakan Kode Lisensi</h4>
+              <ol>
+                <li>Jika sekolah sudah memiliki kode lisensi aktif, klik tab <strong>🔑 Sudah Punya Kode Lisensi</strong> di halaman depan.</li>
+                <li>Masukkan <strong>Kode Lisensi</strong> (dan email bila diminta), lalu klik tombol aktivasi/masuk.</li>
+                <li>Anda akan langsung diarahkan ke <strong>Portal Operator Sekolah</strong> (masa aktif 30 hari penuh tanpa batas jumlah guru &amp; siswa).</li>
+              </ol>
+            </div>
+          </div>
+
+          <div class="guide-step-card">
+            <div class="guide-step-num">3</div>
+            <div class="guide-step-content">
+              <h4>Mengelola Portal Operator Sekolah</h4>
+              <ol>
+                <li><strong>Pilihan Kelas Portal Siswa:</strong> Tambahkan kelas yang tersedia (mis. <code>7A</code>, <code>8A</code>, <code>9D</code>) agar muncul di daftar pilihan kelas saat siswa login.</li>
+                <li><strong>Data Guru Sekolah:</strong> Daftarkan <strong>Nama Guru</strong>, <strong>NIP</strong>, <strong>Mata Pelajaran</strong>, dan <strong>Kelas yang Diampu</strong> agar guru tersebut bisa login ke Portal Guru.</li>
+                <li><strong>Jadwal Ujian Siswa:</strong> Pilih guru pengampu, isi <strong>Judul Ujian</strong> (mis. <em>SAS</em> / <em>UH 1</em>), pilih <strong>Mata Pelajaran</strong>, tentukan <strong>Kelas Peserta Ujian</strong> (spesifik per kelas, <em>Seluruh Kelas 7/8/9</em>, atau <em>Semua Kelas</em>), tanggal, pukul mulai–selesai, durasi, dan batas keluar tab.</li>
+                <li><strong>Bagikan Link Portal:</strong> Salin atau kirim langsung via WhatsApp <strong>Link Portal Guru</strong> ke guru pengampu dan <strong>Link Portal Siswa</strong> ke peserta ujian.</li>
+              </ol>
+            </div>
+          </div>
+
+          <div class="guide-step-card">
+            <div class="guide-step-num">4</div>
+            <div class="guide-step-content">
+              <h4>Portal Guru: Mengisi Soal, Token Ujian &amp; Melihat Rekapitulasi</h4>
+              <ol>
+                <li>Guru membuka <strong>Link Portal Guru</strong>, lalu login dengan <strong>Nama Guru</strong> dan <strong>NIP</strong> persis seperti yang didaftarkan oleh Operator Sekolah.</li>
+                <li>Pilih jadwal ujian yang tersedia pada bagian <strong>Pilih Cepat dari Jadwal / Mapel Terdaftar</strong>.</li>
+                <li>Opsional: atur <strong>Token Masuk Ujian Siswa</strong> (acak otomatis atau ketik manual) lalu klik <strong>Simpan Token</strong>.</li>
+                <li>Tambahkan soal secara manual, tempel teks, atau impor dari file dokumen (<strong>Word .docx / HTML / TXT</strong> beserta gambarnya), lalu klik <strong>Simpan Soal ke Server Sekolah</strong>. Status <strong>Soal Tersimpan</strong> pada Portal Operator otomatis terbarui.</li>
+                <li>Buka tab <strong>📊 Rekapitulasi Hasil Siswa</strong> untuk melihat nilai otomatis, lembar jawaban detail per soal, ekspor CSV, serta <strong>Log Pengawasan &amp; tangkapan kamera siswa</strong>.</li>
+              </ol>
+            </div>
+          </div>
+
+          <div class="guide-step-card">
+            <div class="guide-step-num">5</div>
+            <div class="guide-step-content">
+              <h4>Portal Ujian Siswa (Mode Anti-Curang)</h4>
+              <ol>
+                <li>Siswa membuka <strong>Link Portal Siswa</strong>, mengisi <strong>Nama Lengkap Siswa</strong>, <strong>Nomor Ujian</strong>, dan memilih <strong>Kelas</strong>, lalu masuk ke daftar ujian hari ini.</li>
+                <li>Klik ujian yang dijadwalkan, masukkan <strong>Token Ujian</strong> dari guru/pengawas bila diminta, izinkan kamera pengawas, lalu klik mulai.</li>
+                <li>Nomor soal berwarna <strong>hijau</strong> berarti sudah dijawab, <strong>merah</strong> belum dijawab, dan <strong>kuning</strong> ditandai ragu.</li>
+                <li>Selama ujian, keluar tab/aplikasi memicu alarm suara peringatan dan otomatis mensubmit ujian jika melewati batas. Setelah selesai, siswa dapat langsung melihat nilainya dan keluar akun jika perangkat dipakai bergantian oleh siswa lain dengan Nama &amp; Nomor Ujian berbeda.</li>
+              </ol>
+            </div>
+          </div>
+        </div>
+
+        <div class="guide-modal-footer">
+          <a href="https://wa.me/6285168069261?text=Halo%20Admin%2C%20saya%20membutuhkan%20bantuan%20penggunaan%20Aplikasi%20Ujian%20Anti-Curang." target="_blank" rel="noopener noreferrer" class="btn btn-success">
+            💬 Butuh Bantuan? Chat Admin WA (085168069261)
+          </a>
+          <button id="btn-ok-usage-guide" type="button" class="btn btn-primary">Mengerti &amp; Tutup</button>
+        </div>
+      </div>
     </div>
   </div>
 

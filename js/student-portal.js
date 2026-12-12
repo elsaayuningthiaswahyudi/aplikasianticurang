@@ -299,6 +299,8 @@ window.StudentPortal = (function () {
     schoolCode = String(code || '').trim().toUpperCase();
     const contactAdminEl = document.getElementById('topbar-contact-admin');
     if (contactAdminEl) contactAdminEl.classList.add('hidden');
+    const guideBtnEl = document.getElementById('topbar-guide-btn');
+    if (guideBtnEl) guideBtnEl.classList.add('hidden');
     showPortalView();
     el.spLoginWrap.classList.remove('hidden');
     el.spDashboard.classList.add('hidden');
