@@ -845,12 +845,33 @@ window.TeacherPortal = (function () {
     el.tFileFeedback.textContent = '⏳ Membaca isi file & mengekstrak gambar (jika ada)...';
     el.tFileFeedback.style.color = '#64748b';
     try {
-      const dataUrl = await readFileAsDataUrl(file);
-      const res = await apiJson('/api/teacher/parse-file', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ fileName: file.name, fileBase64: dataUrl })
-      });
+      let res = null;
+      if (window.DocClientParser) {
+        try {
+          res = await window.DocClientParser.parseFile(file);
+        } catch (clientErr) {
+          // Jika file .docx gagal di client karena browser sangat lama tanpa DecompressionStream, fallback ke server jika ukuran aman
+          if (file.size > 2.5 * 1024 * 1024) {
+            throw clientErr;
+          }
+          res = null;
+        }
+      }
+
+      if (!res) {
+        if (file.size > 2.5 * 1024 * 1024) {
+          throw new Error(
+            'Ukuran file melebihi 2,5 MB untuk pemrosesan server cloud. Simpan dokumen sebagai Word (.docx) atau Web Page (.html) agar diproses langsung di browser tanpa batas ukuran.'
+          );
+        }
+        const dataUrl = await readFileAsDataUrl(file);
+        res = await apiJson('/api/teacher/parse-file', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ fileName: file.name, fileBase64: dataUrl })
+        });
+      }
+
       const parsed = res.questions || [];
       if (parsed.length === 0) {
         const warnText = (res.warnings || []).join(' ');
@@ -859,7 +880,6 @@ window.TeacherPortal = (function () {
         return;
       }
 
-      // Kompres gambar ukuran besar agar hemat ukuran saat disimpan ke server
       for (const qObj of parsed) {
         if (Array.isArray(qObj.images) && qObj.images.length > 0) {
           const compressedList = [];
@@ -973,8 +993,9 @@ window.TeacherPortal = (function () {
     }
 
     el.btnTPublishExam.disabled = true;
+    const origBtnText = el.btnTPublishExam.textContent;
     try {
-      const payload = {
+      const baseMeta = {
         examId: editingExamId,
         teacherKey,
         teacherName,
@@ -986,15 +1007,60 @@ window.TeacherPortal = (function () {
         scheduleDate: el.tScheduleDate.value,
         durationMinutes: Number(el.tDuration.value) || 60,
         maxExits: Number(el.tMaxExits.value) || 3,
-        isActive: true,
-        questions: draftQuestions
+        isActive: true
       };
-      const data = await apiJson('/api/teacher/save-exam', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      });
-      const savedExam = data.exam;
+
+      const fullPayloadStr = JSON.stringify(Object.assign({}, baseMeta, { questions: draftQuestions }));
+      let savedExam = null;
+
+      if (fullPayloadStr.length <= 1500000) {
+        const data = await apiJson('/api/teacher/save-exam', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: fullPayloadStr
+        });
+        savedExam = data.exam;
+      } else {
+        // Simpan bertahap (chunked batch) agar soal dengan banyak gambar tidak melebihi batas payload server
+        el.btnTPublishExam.textContent = '⏳ Menyimpan identitas ujian...';
+        const metaData = await apiJson('/api/teacher/save-exam', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(Object.assign({}, baseMeta, { allowEmpty: true, questions: [] }))
+        });
+        savedExam = metaData.exam;
+
+        const chunks = [];
+        let curChunk = [];
+        let curSize = 0;
+        for (const qItem of draftQuestions) {
+          const itemLen = JSON.stringify(qItem).length;
+          if (curChunk.length > 0 && curSize + itemLen > 1200000) {
+            chunks.push(curChunk);
+            curChunk = [];
+            curSize = 0;
+          }
+          curChunk.push(qItem);
+          curSize += itemLen;
+        }
+        if (curChunk.length > 0) chunks.push(curChunk);
+
+        for (let i = 0; i < chunks.length; i++) {
+          el.btnTPublishExam.textContent = `⏳ Mengunggah soal (${i + 1}/${chunks.length})...`;
+          await apiJson('/api/teacher/save-questions-batch', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              teacherKey,
+              examId: savedExam.id,
+              append: i > 0,
+              questions: chunks[i]
+            })
+          });
+        }
+        savedExam.questionCount = draftQuestions.length;
+      }
+
       editingExamId = savedExam.id;
       editingExamCode = savedExam.examCode;
       el.tEditingBanner.classList.remove('hidden');
@@ -1004,6 +1070,7 @@ window.TeacherPortal = (function () {
       showPublishedLinkBox(savedExam);
       loadExamsList(true);
     } catch (err) {
+      el.btnTPublishExam.textContent = origBtnText;
       alert(err.message);
     } finally {
       el.btnTPublishExam.disabled = false;

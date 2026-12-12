@@ -479,8 +479,9 @@ def handle_teacher_post(route: str, headers, body: dict, deps: dict):
             if schedule_mode == "by_date" and len(schedule_date) != 10:
                 return 400, {"error": "Pilih tanggal ujian yang valid."}, None
 
+            allow_empty = bool(body.get("allowEmpty"))
             questions = _validate_questions_list(body.get("questions"))
-            if len(questions) == 0:
+            if len(questions) == 0 and not allow_empty:
                 return 400, {"error": "Tambahkan minimal 1 soal lengkap dengan opsi dan kunci jawaban sebelum menyimpan ujian."}, None
 
             now_str = _utc_iso()
@@ -585,11 +586,12 @@ def handle_teacher_post(route: str, headers, body: dict, deps: dict):
                 VALUES (?, ?, ?, ?, ?, ?)
                 """,
             )
-            if mode == "postgres":
-                with conn.cursor() as cur:
-                    cur.executemany(q_insert_sql, q_rows)
-            else:
-                conn.executemany(q_insert_sql, q_rows)
+            if q_rows:
+                if mode == "postgres":
+                    with conn.cursor() as cur:
+                        cur.executemany(q_insert_sql, q_rows)
+                else:
+                    conn.executemany(q_insert_sql, q_rows)
             conn.commit()
 
             saved = conn.execute(
@@ -597,6 +599,68 @@ def handle_teacher_post(route: str, headers, body: dict, deps: dict):
                 (exam_id_val,),
             ).fetchone()
             return 200, {"ok": True, "exam": _format_exam_summary(saved, len(questions), 0)}, None
+
+        if route == "teacher/save-questions-batch":
+            try:
+                exam_id = int(body.get("examId") or 0)
+            except (TypeError, ValueError):
+                exam_id = 0
+            ex = conn.execute(
+                _sql(mode, "SELECT * FROM teacher_exams WHERE id = ? AND teacher_key = ?"),
+                (exam_id, teacher_key),
+            ).fetchone()
+            if not ex:
+                return 404, {"error": "Ujian tidak ditemukan."}, None
+
+            append_mode = bool(body.get("append", True))
+            if not append_mode:
+                conn.execute(_sql(mode, "DELETE FROM teacher_exam_questions WHERE exam_id = ?"), (exam_id,))
+
+            questions = _validate_questions_list(body.get("questions"))
+            if not questions:
+                return 400, {"error": "Batch soal kosong atau tidak valid."}, None
+
+            max_row = conn.execute(
+                _sql(mode, "SELECT COALESCE(MAX(sort_order), 0) AS m FROM teacher_exam_questions WHERE exam_id = ?"),
+                (exam_id,),
+            ).fetchone()
+            base_order = int((max_row["m"] if isinstance(max_row, dict) else max_row[0]) or 0)
+
+            q_rows = [
+                (
+                    exam_id,
+                    q["q"],
+                    json.dumps(q["options"], ensure_ascii=False),
+                    q["answer"],
+                    json.dumps(q.get("images") or [], ensure_ascii=False),
+                    base_order + idx + 1,
+                )
+                for idx, q in enumerate(questions)
+            ]
+            q_insert_sql = _sql(
+                mode,
+                """
+                INSERT INTO teacher_exam_questions (exam_id, question_text, options_json, correct_index, images_json, sort_order)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+            )
+            if mode == "postgres":
+                with conn.cursor() as cur:
+                    cur.executemany(q_insert_sql, q_rows)
+            else:
+                conn.executemany(q_insert_sql, q_rows)
+
+            conn.execute(
+                _sql(mode, "UPDATE teacher_exams SET updated_at = ? WHERE id = ?"),
+                (_utc_iso(), exam_id),
+            )
+            conn.commit()
+            qc_row = conn.execute(
+                _sql(mode, "SELECT COUNT(*) AS cnt FROM teacher_exam_questions WHERE exam_id = ?"),
+                (exam_id,),
+            ).fetchone()
+            total_q = int(qc_row["cnt"] if isinstance(qc_row, dict) else qc_row[0])
+            return 200, {"ok": True, "totalQuestions": total_q}, None
 
         if route == "teacher/toggle-exam":
             try:
