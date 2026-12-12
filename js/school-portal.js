@@ -7,6 +7,7 @@
 window.SchoolPortal = (function () {
   let schoolCode = '';
   let schoolName = '';
+  let guruName = '';
   let guruNip = '';
   let isGuruOnlyMode = false;
 
@@ -37,6 +38,7 @@ window.SchoolPortal = (function () {
     opGuruPortalUrl: document.getElementById('op-guru-portal-url'),
     btnOpCopyGuruLink: document.getElementById('btn-op-copy-guru-link'),
     btnOpOpenGuruLink: document.getElementById('btn-op-open-guru-link'),
+    btnOpWaGuruLink: document.getElementById('btn-op-wa-guru-link'),
 
     // Operator Guru CRUD
     opTeacherForm: document.getElementById('op-teacher-form'),
@@ -72,9 +74,15 @@ window.SchoolPortal = (function () {
     // Portal Guru
     guruNipGate: document.getElementById('guru-nip-gate'),
     guruNipForm: document.getElementById('guru-nip-form'),
+    guruNameInput: document.getElementById('guru-name-input'),
     guruNipInput: document.getElementById('guru-nip-input'),
     guruNipError: document.getElementById('guru-nip-error'),
+    btnGuruLoginSubmit: document.getElementById('btn-guru-login-submit'),
     guruWorkspace: document.getElementById('guru-workspace'),
+    guruLoggedBanner: document.getElementById('guru-logged-banner'),
+    guruLoggedTitle: document.getElementById('guru-logged-title'),
+    guruLoggedDesc: document.getElementById('guru-logged-desc'),
+    btnGuruLogout: document.getElementById('btn-guru-logout'),
 
     pgAssignedPills: document.getElementById('pg-assigned-pills'),
     pgGradeInput: document.getElementById('pg-grade-input'),
@@ -249,6 +257,10 @@ window.SchoolPortal = (function () {
 
     el.opGuruPortalUrl.value = guruUrl;
     el.btnOpOpenGuruLink.href = guruUrl;
+    const waGuruText = encodeURIComponent(
+      `Assalamu'alaikum / Salam sejahtera Bapak/Ibu Guru.\nBerikut Link Portal Guru untuk ${schoolName || 'Sekolah'}:\n${guruUrl}\n\nSilakan login menggunakan Nama Guru dan NIP yang telah didaftarkan Operator Sekolah untuk mengisi soal ujian.`
+    );
+    if (el.btnOpWaGuruLink) el.btnOpWaGuruLink.href = `https://wa.me/?text=${waGuruText}`;
 
     el.pgStudentPortalUrl.value = studentUrl;
     el.btnPgOpenStudentLink.href = studentUrl;
@@ -344,7 +356,6 @@ window.SchoolPortal = (function () {
         <td>${statusBadge}</td>
         <td>
           <div class="proctor-btns">
-            <button type="button" class="btn btn-primary btn-xs" data-op-s-action="fill-q" data-id="${s.id}">📝 Isi Soal</button>
             <button type="button" class="btn btn-outline btn-xs" data-op-s-action="edit" data-id="${s.id}">✏️ Ubah</button>
             <button type="button" class="btn btn-danger-outline btn-xs" data-op-s-action="delete" data-id="${s.id}">🗑️</button>
           </div>
@@ -356,7 +367,7 @@ window.SchoolPortal = (function () {
 
   // ==================== PORTAL GURU: SOAL MANDIRI ====================
   async function loadGuruBootstrap() {
-    const data = await apiJson(`/api/portal/guru-bootstrap?schoolCode=${encodeURIComponent(schoolCode)}&nip=${encodeURIComponent(guruNip)}`);
+    const data = await apiJson(`/api/portal/guru-bootstrap?schoolCode=${encodeURIComponent(schoolCode)}&guruName=${encodeURIComponent(guruName)}&nip=${encodeURIComponent(guruNip)}`);
     schoolCode = data.schoolCode;
     schoolName = data.schoolName;
     teachersList = data.teachers || [];
@@ -441,7 +452,7 @@ window.SchoolPortal = (function () {
 
     el.tQuestionsList.innerHTML = '<p class="muted">Memuat soal tersimpan...</p>';
     try {
-      const url = `/api/portal/guru-questions?schoolCode=${encodeURIComponent(schoolCode)}&nip=${encodeURIComponent(guruNip)}&grade=${encodeURIComponent(grade)}&subjectName=${encodeURIComponent(subjectName)}`;
+      const url = `/api/portal/guru-questions?schoolCode=${encodeURIComponent(schoolCode)}&guruName=${encodeURIComponent(guruName)}&nip=${encodeURIComponent(guruNip)}&grade=${encodeURIComponent(grade)}&subjectName=${encodeURIComponent(subjectName)}`;
       const data = await apiJson(url);
       currentQuestions = data.questions || [];
       hasUnsavedChanges = false;
@@ -601,6 +612,7 @@ window.SchoolPortal = (function () {
     try {
       const fullPayload = JSON.stringify({
         schoolCode,
+        guruName,
         nip: guruNip,
         grade,
         subjectName,
@@ -639,6 +651,7 @@ window.SchoolPortal = (function () {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               schoolCode,
+              guruName,
               nip: guruNip,
               grade,
               subjectName,
@@ -674,7 +687,7 @@ window.SchoolPortal = (function () {
     el.proctorTableBody.innerHTML = '<tr><td colspan="9" style="text-align:center;color:#64748b;">Memuat hasil ujian siswa...</td></tr>';
 
     try {
-      const url = `/api/portal/submissions?schoolCode=${encodeURIComponent(schoolCode)}&nip=${encodeURIComponent(guruNip)}&grade=${encodeURIComponent(grade)}&subjectName=${encodeURIComponent(subj)}&q=${encodeURIComponent(q)}`;
+      const url = `/api/portal/submissions?schoolCode=${encodeURIComponent(schoolCode)}&guruName=${encodeURIComponent(guruName)}&nip=${encodeURIComponent(guruNip)}&grade=${encodeURIComponent(grade)}&subjectName=${encodeURIComponent(subj)}&q=${encodeURIComponent(q)}`;
       const data = await apiJson(url);
       recapCache = data.submissions || [];
       renderRecapStats();
@@ -757,7 +770,7 @@ window.SchoolPortal = (function () {
     el.submDetailBody.innerHTML = '<p class="muted">Mengambil detail jawaban dari server...</p>';
     el.modalSubmDetail.classList.remove('hidden');
     try {
-      const data = await apiJson(`/api/portal/submission-detail?schoolCode=${encodeURIComponent(schoolCode)}&nip=${encodeURIComponent(guruNip)}&id=${encodeURIComponent(submId)}`);
+      const data = await apiJson(`/api/portal/submission-detail?schoolCode=${encodeURIComponent(schoolCode)}&guruName=${encodeURIComponent(guruName)}&nip=${encodeURIComponent(guruNip)}&id=${encodeURIComponent(submId)}`);
       const s = data.submission;
       el.submDetailTitle.textContent = `📝 Lembar Jawaban: ${s.studentName} (${s.nisn}) — ${s.subjectName}`;
       const letters = ['A', 'B', 'C', 'D', 'E'];
@@ -889,25 +902,58 @@ window.SchoolPortal = (function () {
     isGuruOnlyMode = false;
     schoolCode = 'SUB-' + sub.id;
     schoolName = sub.customerName || '';
+    guruName = '';
     guruNip = '';
 
     document.querySelectorAll('.view-section').forEach(v => v.classList.remove('active'));
     el.viewSchoolSystem.classList.add('active');
-    el.tabBtnOperator.classList.remove('hidden');
-    el.guruNipGate.classList.add('hidden');
-    el.guruWorkspace.classList.remove('hidden');
+    // Portal setelah login hanya menampilkan Portal Operator (Portal Guru lewat link terpisah)
+    el.sysTabsBar.classList.add('hidden');
+    el.paneOperator.classList.remove('hidden');
+    el.paneGuru.classList.add('hidden');
+    el.paneRecap.classList.add('hidden');
 
     populateAllSubjectSelects();
     el.opSDate.value = todayStrLocal();
     await loadOperatorData();
-    switchTab('operator');
   }
 
-  function initGuruLink(code) {
+  function guruSessionStorageKey() {
+    return `sas_guru_login_${schoolCode}`;
+  }
+
+  async function completeGuruLogin(nameVal, nipVal) {
+    guruName = nameVal;
+    guruNip = nipVal;
+    await loadGuruBootstrap();
+    try {
+      sessionStorage.setItem(guruSessionStorageKey(), JSON.stringify({ guruName, guruNip }));
+    } catch (e) {}
+
+    el.sysTabsBar.classList.remove('hidden');
+    el.tabBtnOperator.classList.add('hidden');
+    el.guruNipGate.classList.add('hidden');
+    el.guruWorkspace.classList.remove('hidden');
+    el.guruLoggedBanner.classList.remove('hidden');
+    const teacherObj = teachersList[0];
+    el.guruLoggedTitle.textContent = `👨‍🏫 Selamat Datang, ${teacherObj ? teacherObj.teacherName : guruName} (${schoolName})`;
+    const mapelInfo = teachersList.map(t => `${t.subjectName} (${(t.classes || []).join(', ')})`).join(' • ');
+    el.guruLoggedDesc.textContent = `NIP: ${guruNip} • Mengampu: ${mapelInfo || '-'}`;
+
+    const firstPill = el.pgAssignedPills.querySelector('button[data-pick-pair-grade]');
+    if (firstPill) {
+      el.pgGradeInput.value = firstPill.dataset.pickPairGrade;
+      setSubjectControls(el.pgSubjectSelect, el.pgSubjectCustom, firstPill.dataset.pickPairSubj);
+    }
+    switchTab('guru');
+  }
+
+  async function initGuruLink(code) {
     isGuruOnlyMode = true;
     schoolCode = String(code || '').trim().toUpperCase();
     document.querySelectorAll('.view-section').forEach(v => v.classList.remove('active'));
     el.viewSchoolSystem.classList.add('active');
+    el.sysTabsBar.classList.add('hidden');
     el.tabBtnOperator.classList.add('hidden');
     populateAllSubjectSelects();
 
@@ -918,6 +964,16 @@ window.SchoolPortal = (function () {
 
     el.guruNipGate.classList.remove('hidden');
     el.guruWorkspace.classList.add('hidden');
+    el.guruLoggedBanner.classList.add('hidden');
+
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(guruSessionStorageKey()) || 'null');
+      if (saved && saved.guruName && saved.guruNip) {
+        await completeGuruLogin(saved.guruName, saved.guruNip);
+      }
+    } catch (e) {
+      try { sessionStorage.removeItem(guruSessionStorageKey()); } catch (err) {}
+    }
   }
 
   // ==================== EVENT LISTENERS ====================
@@ -1097,27 +1153,37 @@ window.SchoolPortal = (function () {
     }
   });
 
-  // Portal Guru NIP Login (bila lewat ?guru=SUB-X)
+  // Portal Guru Nama + NIP Login (bila lewat ?guru=SUB-X)
   el.guruNipForm.addEventListener('submit', async e => {
     e.preventDefault();
     el.guruNipError.classList.add('hidden');
-    guruNip = el.guruNipInput.value.trim();
+    const nameInput = el.guruNameInput.value.trim();
+    const nipInput = el.guruNipInput.value.trim();
+    el.btnGuruLoginSubmit.disabled = true;
     try {
-      await loadGuruBootstrap();
-      el.guruNipGate.classList.add('hidden');
-      el.guruWorkspace.classList.remove('hidden');
-      // Pilih otomatis mapel & kelas pertama milik guru ini
-      const firstPill = el.pgAssignedPills.querySelector('button[data-pick-pair-grade]');
-      if (firstPill) {
-        el.pgGradeInput.value = firstPill.dataset.pickPairGrade;
-        setSubjectControls(el.pgSubjectSelect, el.pgSubjectCustom, firstPill.dataset.pickPairSubj);
-      }
-      await loadGuruQuestionsForSelection();
+      await completeGuruLogin(nameInput, nipInput);
     } catch (err) {
+      guruName = '';
       guruNip = '';
       el.guruNipError.textContent = err.message;
       el.guruNipError.classList.remove('hidden');
+    } finally {
+      el.btnGuruLoginSubmit.disabled = false;
     }
+  });
+
+  el.btnGuruLogout.addEventListener('click', () => {
+    guruName = '';
+    guruNip = '';
+    try { sessionStorage.removeItem(guruSessionStorageKey()); } catch (e) {}
+    el.sysTabsBar.classList.add('hidden');
+    el.guruWorkspace.classList.add('hidden');
+    el.guruLoggedBanner.classList.add('hidden');
+    el.paneRecap.classList.add('hidden');
+    el.paneGuru.classList.remove('hidden');
+    el.guruNipGate.classList.remove('hidden');
+    el.guruNameInput.value = '';
+    el.guruNipInput.value = '';
   });
 
   // Portal Guru: Pilih Kelas / Mapel
@@ -1348,7 +1414,7 @@ window.SchoolPortal = (function () {
       await apiJson('/api/portal/submission-delete', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ schoolCode, nip: guruNip, id })
+        body: JSON.stringify({ schoolCode, guruName, nip: guruNip, id })
       });
       await loadRecapData();
     }
@@ -1359,7 +1425,7 @@ window.SchoolPortal = (function () {
     await apiJson('/api/portal/submission-delete', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ schoolCode, nip: guruNip, deleteAll: true })
+      body: JSON.stringify({ schoolCode, guruName, nip: guruNip, deleteAll: true })
     });
     await loadRecapData();
   });

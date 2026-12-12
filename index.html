@@ -149,7 +149,7 @@
             <span class="pill-badge" id="op-school-code-badge">KODE SEKOLAH: -</span>
           </div>
           <p class="muted" style="margin-bottom:12px;">
-            Bagikan <strong>Link Portal Siswa</strong> kepada seluruh siswa untuk login (Nama &amp; Kelas) dan mengerjakan ujian sesuai jadwal hari ini. Bagikan <strong>Link Portal Guru</strong> jika guru ingin mengisi soal dari perangkat terpisah menggunakan NIP.
+            Bagikan <strong>Link Portal Siswa</strong> ke siswa untuk mengerjakan ujian sesuai jadwal hari ini, dan bagikan <strong>Link Portal Guru</strong> ke guru agar dapat login menggunakan Nama &amp; NIP untuk mengisi soal.
           </p>
           <div class="adm-options-grid">
             <div>
@@ -162,11 +162,12 @@
               </div>
             </div>
             <div>
-              <label style="font-size:0.84rem;font-weight:700;display:block;margin-bottom:4px;">👨‍🏫 Link Akses Portal Guru (Login NIP)</label>
+              <label style="font-size:0.84rem;font-weight:700;display:block;margin-bottom:4px;">👨‍🏫 Link Portal Guru (Login Nama &amp; NIP)</label>
               <div class="link-copy-row">
                 <input id="op-guru-portal-url" type="text" readonly />
-                <button id="btn-op-copy-guru-link" type="button" class="btn btn-outline btn-xs">📋 Salin</button>
+                <button id="btn-op-copy-guru-link" type="button" class="btn btn-primary btn-xs">📋 Salin</button>
                 <a id="btn-op-open-guru-link" href="#" target="_blank" class="btn btn-outline btn-xs">🔗 Buka</a>
+                <a id="btn-op-wa-guru-link" href="#" target="_blank" class="btn btn-success btn-xs">💬 WA</a>
               </div>
             </div>
           </div>
@@ -318,21 +319,34 @@
 
       <!-- TAB 2: PORTAL GURU (KELOLA & SIMPAN SOAL MANDIRI) -->
       <div id="sys-pane-guru" class="sys-pane hidden">
-        <!-- Gate Login NIP Guru jika masuk lewat link ?guru=SUB-X -->
+        <!-- Gate Login Nama + NIP Guru jika masuk lewat link ?guru=SUB-X -->
         <div id="guru-nip-gate" class="card hidden" style="max-width:480px;margin:24px auto;">
           <h3>👨‍🏫 Masuk Portal Guru</h3>
-          <p class="muted" style="margin-bottom:12px;">Masukkan <strong>NIP Guru</strong> yang telah didaftarkan oleh Operator Sekolah untuk mengelola soal dan melihat rekap siswa.</p>
+          <p class="muted" style="margin-bottom:12px;">Masukkan <strong>Nama Guru</strong> dan <strong>NIP</strong> sesuai dengan data yang sudah didaftarkan oleh Operator Sekolah. Jika tidak sama, Anda tidak dapat masuk.</p>
           <form id="guru-nip-form">
             <div class="form-group">
-              <label for="guru-nip-input">NIP Guru</label>
+              <label for="guru-name-input">Nama Guru *</label>
+              <input id="guru-name-input" type="text" placeholder="Harus sama dengan data di Portal Operator" required />
+            </div>
+            <div class="form-group">
+              <label for="guru-nip-input">NIP Guru *</label>
               <input id="guru-nip-input" type="text" placeholder="Masukkan NIP Anda..." required />
             </div>
             <p id="guru-nip-error" class="error-text hidden"></p>
-            <button type="submit" class="btn btn-primary btn-block">Masuk ke Portal Guru →</button>
+            <button id="btn-guru-login-submit" type="submit" class="btn btn-primary btn-block">Masuk ke Portal Guru →</button>
           </form>
         </div>
 
         <div id="guru-workspace">
+          <!-- Info Guru yang sedang login -->
+          <div id="guru-logged-banner" class="alert-banner info hidden" style="margin-bottom:16px;">
+            <div>
+              <strong id="guru-logged-title">👨‍🏫 Guru: -</strong>
+              <p id="guru-logged-desc">NIP: -</p>
+            </div>
+            <button id="btn-guru-logout" type="button" class="btn btn-outline">Ganti Guru / Keluar</button>
+          </div>
+
           <!-- Pilihan Guru, Kelas & Mapel -->
           <div class="card" style="margin-bottom:18px;">
             <div class="proctor-schedule-head">

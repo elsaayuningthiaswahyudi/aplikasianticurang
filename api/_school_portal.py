@@ -284,35 +284,36 @@ def _format_schedule(row, q_counts: dict = None) -> dict:
     }
 
 
-def _resolve_school_for_guru(conn, mode: str, headers, school_code: str, nip: str, get_active_subscription):
-    """Mengizinkan akses Portal Guru baik dari sesi berlangganan sekolah aktif maupun link ?guru=SUB-X dengan NIP guru terdaftar."""
-    sub, err = get_active_subscription(headers)
-    if not err and sub:
-        return sub["id"], sub["customer_name"], None
-
+def _resolve_school_for_guru(conn, mode: str, school_code: str, guru_name: str, nip: str):
+    """Memvalidasi akses Portal Guru melalui link ?guru=SUB-X menggunakan Nama Guru DAN NIP yang didaftarkan Operator."""
     sid = _parse_school_id_from_code(school_code)
     if sid <= 0:
-        return 0, "", "Silakan login berlangganan sekolah atau gunakan link Portal Guru yang valid."
+        return 0, "", [], "Link Portal Guru tidak valid."
 
     sub_row = conn.execute(
         _sql(mode, "SELECT id, customer_name, status FROM subscriptions WHERE id = ?"),
         (sid,),
     ).fetchone()
     if not sub_row or sub_row["status"] != "active":
-        return 0, "", "Akun sekolah tidak ditemukan atau lisensi tidak aktif."
+        return 0, "", [], "Akun sekolah tidak ditemukan atau lisensi tidak aktif."
 
-    nip_clean = str(nip or "").strip()
-    if not nip_clean:
-        return 0, "", "Masukkan NIP Guru yang didaftarkan oleh Operator untuk membuka Portal Guru."
+    name_clean = _norm_key(guru_name)
+    nip_clean = _norm_key(nip)
+    if not name_clean or not nip_clean:
+        return 0, "", [], "Nama Guru dan NIP wajib diisi sesuai data yang didaftarkan Operator Sekolah."
 
-    teacher_row = conn.execute(
-        _sql(mode, "SELECT id FROM portal_teachers WHERE school_id = ? AND LOWER(nip) = ?"),
-        (sid, nip_clean.lower()),
-    ).fetchone()
-    if not teacher_row:
-        return 0, "", "NIP Guru tidak terdaftar di sekolah ini. Hubungi Operator Sekolah."
+    all_teachers = conn.execute(
+        _sql(mode, "SELECT * FROM portal_teachers WHERE school_id = ?"),
+        (sid,),
+    ).fetchall()
+    matched = [
+        t for t in all_teachers
+        if _norm_key(t["teacher_name"]) == name_clean and _norm_key(t["nip"]) == nip_clean
+    ]
+    if not matched:
+        return 0, "", [], "Login ditolak: Nama Guru atau NIP tidak sama dengan data yang didaftarkan di Portal Operator Sekolah."
 
-    return sid, sub_row["customer_name"], None
+    return sid, sub_row["customer_name"], matched, None
 
 
 def _get_school_by_code(conn, mode: str, school_code: str):
@@ -563,33 +564,41 @@ def handle_portal_get(route: str, qs: dict, headers, deps: dict):
                 None,
             )
 
-        # ---- ENDPOINT PORTAL GURU (Boleh via sas_session ATAU link ?guru=SUB-X + NIP) ----
+        # ---- ENDPOINT PORTAL GURU (Link ?guru=SUB-X, wajib Nama Guru + NIP cocok) ----
         if route == "portal/guru-bootstrap":
             school_code = (qs.get("schoolCode") or [""])[0].strip()
+            guru_name = (qs.get("guruName") or [""])[0].strip()
             nip = (qs.get("nip") or [""])[0].strip()
-            sid, school_name, err_msg = _resolve_school_for_guru(
-                conn, mode, headers, school_code, nip, deps["get_active_subscription"]
+            sid, school_name, matched_teachers, err_msg = _resolve_school_for_guru(
+                conn, mode, school_code, guru_name, nip
             )
             if err_msg:
                 return 401, {"error": err_msg}, None
 
             q_counts = _get_question_counts_map(conn, mode, sid)
-            t_rows = conn.execute(
-                _sql(mode, "SELECT * FROM portal_teachers WHERE school_id = ? ORDER BY teacher_name ASC, id ASC"),
-                (sid,),
-            ).fetchall()
             s_rows = conn.execute(
                 _sql(mode, "SELECT * FROM portal_schedules WHERE school_id = ? ORDER BY exam_date ASC, start_time ASC, id ASC"),
                 (sid,),
             ).fetchall()
+            nip_low = _norm_key(nip)
+            name_low = _norm_key(guru_name)
+            guru_schedules = [
+                _format_schedule(s, q_counts)
+                for s in s_rows
+                if (_norm_key(s["teacher_nip"]) == nip_low and _norm_key(s["teacher_name"]) == name_low)
+                or any(
+                    _norm_key(s["subject_name"]) == _norm_key(t["subject_name"])
+                    for t in matched_teachers
+                )
+            ]
 
             return (
                 200,
                 {
                     "schoolName": school_name,
                     "schoolCode": f"SUB-{sid}",
-                    "teachers": [_format_teacher(t) for t in t_rows],
-                    "schedules": [_format_schedule(s, q_counts) for s in s_rows],
+                    "teachers": [_format_teacher(t) for t in matched_teachers],
+                    "schedules": guru_schedules,
                     "questionCounts": q_counts,
                     "serverWibDate": _wib_today_str(),
                 },
@@ -598,11 +607,12 @@ def handle_portal_get(route: str, qs: dict, headers, deps: dict):
 
         if route == "portal/guru-questions":
             school_code = (qs.get("schoolCode") or [""])[0].strip()
+            guru_name = (qs.get("guruName") or [""])[0].strip()
             nip = (qs.get("nip") or [""])[0].strip()
             grade = (qs.get("grade") or [""])[0].strip()
             subject_name = (qs.get("subjectName") or [""])[0].strip()
-            sid, _, err_msg = _resolve_school_for_guru(
-                conn, mode, headers, school_code, nip, deps["get_active_subscription"]
+            sid, _, _, err_msg = _resolve_school_for_guru(
+                conn, mode, school_code, guru_name, nip
             )
             if err_msg:
                 return 401, {"error": err_msg}, None
@@ -638,9 +648,10 @@ def handle_portal_get(route: str, qs: dict, headers, deps: dict):
 
         if route == "portal/submissions":
             school_code = (qs.get("schoolCode") or [""])[0].strip()
+            guru_name = (qs.get("guruName") or [""])[0].strip()
             nip = (qs.get("nip") or [""])[0].strip()
-            sid, _, err_msg = _resolve_school_for_guru(
-                conn, mode, headers, school_code, nip, deps["get_active_subscription"]
+            sid, _, matched_teachers, err_msg = _resolve_school_for_guru(
+                conn, mode, school_code, guru_name, nip
             )
             if err_msg:
                 return 401, {"error": err_msg}, None
@@ -648,6 +659,7 @@ def handle_portal_get(route: str, qs: dict, headers, deps: dict):
             grade_f = (qs.get("grade") or ["all"])[0].strip()
             subj_f = (qs.get("subjectName") or ["all"])[0].strip()
             q_search = (qs.get("q") or [""])[0].strip().lower()
+            allowed_subjects = {_norm_key(t["subject_name"]) for t in matched_teachers}
 
             rows = conn.execute(
                 _sql(
@@ -660,6 +672,9 @@ def handle_portal_get(route: str, qs: dict, headers, deps: dict):
             items = []
             recent_snapshots = []
             for r in rows:
+                # Filter khusus hasil ujian milik guru ini
+                if _norm_key(r["teacher_nip"]) != _norm_key(nip) and _norm_key(r["subject_name"]) not in allowed_subjects:
+                    continue
                 if grade_f != "all" and _norm_key(r["grade"]) != _norm_key(grade_f):
                     continue
                 if subj_f != "all" and _norm_key(r["subject_name"]) != _norm_key(subj_f):
@@ -701,9 +716,10 @@ def handle_portal_get(route: str, qs: dict, headers, deps: dict):
 
         if route == "portal/submission-detail":
             school_code = (qs.get("schoolCode") or [""])[0].strip()
+            guru_name = (qs.get("guruName") or [""])[0].strip()
             nip = (qs.get("nip") or [""])[0].strip()
-            sid, _, err_msg = _resolve_school_for_guru(
-                conn, mode, headers, school_code, nip, deps["get_active_subscription"]
+            sid, _, _, err_msg = _resolve_school_for_guru(
+                conn, mode, school_code, guru_name, nip
             )
             if err_msg:
                 return 401, {"error": err_msg}, None
@@ -973,12 +989,13 @@ def handle_portal_post(route: str, headers, body: dict, deps: dict):
                 None,
             )
 
-        # ---- SIMPAN SOAL PORTAL GURU (Boleh via sas_session ATAU link ?guru=SUB-X + NIP) ----
+        # ---- SIMPAN SOAL PORTAL GURU (Link ?guru=SUB-X, wajib Nama Guru + NIP cocok) ----
         if route == "portal/guru-questions-save":
             school_code = str(body.get("schoolCode") or "").strip()
+            guru_name = str(body.get("guruName") or "").strip()
             nip = str(body.get("nip") or "").strip()
-            sid, _, err_msg = _resolve_school_for_guru(
-                conn, mode, headers, school_code, nip, deps["get_active_subscription"]
+            sid, _, _, err_msg = _resolve_school_for_guru(
+                conn, mode, school_code, guru_name, nip
             )
             if err_msg:
                 return 401, {"error": err_msg}, None
@@ -1060,9 +1077,10 @@ def handle_portal_post(route: str, headers, body: dict, deps: dict):
 
         if route == "portal/submission-delete":
             school_code = str(body.get("schoolCode") or "").strip()
+            guru_name = str(body.get("guruName") or "").strip()
             nip = str(body.get("nip") or "").strip()
-            sid, _, err_msg = _resolve_school_for_guru(
-                conn, mode, headers, school_code, nip, deps["get_active_subscription"]
+            sid, _, _, err_msg = _resolve_school_for_guru(
+                conn, mode, school_code, guru_name, nip
             )
             if err_msg:
                 return 401, {"error": err_msg}, None
