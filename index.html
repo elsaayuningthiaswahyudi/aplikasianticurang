@@ -145,8 +145,19 @@
               </form>
 
               <div class="preexam-cam-btns" style="margin-top:10px;">
-                <button id="btn-check-invoice-paid" type="button" class="btn btn-primary" style="flex:1;">🔄 Cek Status &amp; Buka Akses</button>
+                <button id="btn-check-invoice-paid" type="button" class="btn btn-primary" style="flex:1;">🔄 Cek Status</button>
                 <button id="btn-new-order" type="button" class="btn btn-secondary">Buat Tagihan Baru</button>
+              </div>
+              <div id="inv-license-box" class="inv-license-box hidden">
+                <div class="inv-license-head">🔑 Kode Lisensi Aktif Anda</div>
+                <div class="inv-license-code-row">
+                  <code id="inv-license-key-text">-</code>
+                  <button id="btn-copy-inv-license" type="button" class="btn btn-outline btn-xs">📋 Salin</button>
+                </div>
+                <p class="muted" style="margin:6px 0 8px;font-size:0.84rem;">
+                  Simpan kode lisensi di atas, lalu masuk secara manual melalui menu <strong>Sudah Punya Kode Lisensi</strong>.
+                </p>
+                <button id="btn-goto-activate-tab" type="button" class="btn btn-primary btn-xs btn-block">🔑 Login di Menu "Sudah Punya Kode Lisensi" →</button>
               </div>
               <p id="inv-feedback" class="cam-feedback"></p>
             </div>
@@ -1090,7 +1101,7 @@ Kunci: C"></textarea>
                 <li>Isi <strong>Nama Lengkap / Nama Sekolah</strong>, <strong>Email Aktif</strong>, <strong>No. WhatsApp</strong>, dan pilih <strong>Metode Pembayaran</strong> (QRIS atau Transfer Bank).</li>
                 <li>Klik <strong>Buat Tagihan Pembayaran Rp 300.000 →</strong>, lalu lakukan pembayaran sesuai nominal dan rekening/tujuan yang tertera.</li>
                 <li>Isi catatan/nomor referensi pada kolom <strong>Konfirmasi Pembayaran</strong> lalu klik <strong>✅ Saya Sudah Bayar (Kirim Konfirmasi)</strong>, atau klik <strong>💬 Konfirmasi via WA</strong>.</li>
-                <li>Setelah diverifikasi admin, klik <strong>🔄 Cek Status &amp; Buka Akses</strong> untuk langsung masuk ke Portal Sekolah, dan simpan <strong>Kode Lisensi</strong> (<code>SAS-...</code>) untuk login di lain waktu.</li>
+                <li>Setelah diverifikasi admin, klik <strong>🔄 Cek Status</strong> untuk melihat <strong>Kode Lisensi</strong> (<code>SAS-...</code>), lalu login secara manual melalui menu <strong>🔑 Sudah Punya Kode Lisensi</strong>.</li>
               </ol>
             </div>
           </div>

@@ -3114,6 +3114,40 @@ button {
   forced-color-adjust: none;
 }
 
+.inv-license-box {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: #f0fdf4;
+  border: 1.5px solid #22c55e;
+  box-shadow: 0 3px 10px rgba(22, 163, 74, 0.1);
+}
+
+.inv-license-head {
+  font-weight: 700;
+  font-size: 0.9rem;
+  color: #14532d;
+  margin-bottom: 6px;
+}
+
+.inv-license-code-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  background: #ffffff;
+  border: 1px dashed #16a34a;
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+
+.inv-license-code-row code {
+  font-size: 1.05rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #166534;
+}
+
 @media (prefers-color-scheme: dark) {
   :root,
   html,

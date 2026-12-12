@@ -34,6 +34,10 @@
     invWaLink: document.getElementById('inv-wa-link'),
     btnCheckInvoicePaid: document.getElementById('btn-check-invoice-paid'),
     btnNewOrder: document.getElementById('btn-new-order'),
+    invLicenseBox: document.getElementById('inv-license-box'),
+    invLicenseKeyText: document.getElementById('inv-license-key-text'),
+    btnCopyInvLicense: document.getElementById('btn-copy-inv-license'),
+    btnGotoActivateTab: document.getElementById('btn-goto-activate-tab'),
     invFeedback: document.getElementById('inv-feedback'),
 
     activateForm: document.getElementById('license-activate-form'),
@@ -196,6 +200,18 @@
     );
     el.invWaLink.href = `https://wa.me/${waNumber}?text=${waText}`;
     updateInvoiceStatusBadge(invoiceData.invoiceStatus || 'waiting_payment', invoiceData.amountIdr || info.priceIdr || 300000);
+    renderRevealedLicenseBox(Boolean(invoiceData.paid), invoiceData.licenseKey || '');
+  }
+
+  function renderRevealedLicenseBox(isPaid, licenseKey) {
+    if (!el.invLicenseBox || !el.invLicenseKeyText) return;
+    if (isPaid && licenseKey) {
+      el.invLicenseKeyText.textContent = licenseKey;
+      el.invLicenseBox.classList.remove('hidden');
+    } else {
+      el.invLicenseKeyText.textContent = '-';
+      el.invLicenseBox.classList.add('hidden');
+    }
   }
 
   function updateInvoiceStatusBadge(status, amountIdr) {
@@ -228,11 +244,11 @@
         el.invFeedback.style.color = '#dc2626';
         return;
       }
-      updateInvoiceStatusBadge(data.invoiceStatus);
+      updateInvoiceStatusBadge(data.invoiceStatus, data.amountIdr);
+      renderRevealedLicenseBox(Boolean(data.paid), data.licenseKey || '');
       if (data.paid) {
-        el.invFeedback.textContent = `✅ Pembayaran terverifikasi! Kode Lisensi Anda: ${data.licenseKey}. Membuka aplikasi...`;
+        el.invFeedback.textContent = `✅ Pembayaran terverifikasi LUNAS! Kode Lisensi Anda: ${data.licenseKey}. Silakan salin dan login di menu "Sudah Punya Kode Lisensi".`;
         el.invFeedback.style.color = '#059669';
-        await checkSubscriptionAndBoot();
       } else if (data.invoiceStatus === 'waiting_verification') {
         el.invFeedback.textContent = 'Konfirmasi Anda sudah tercatat. Menunggu pemilik mengklik Verifikasi Lunas di Panel Pemilik.';
         el.invFeedback.style.color = '#d97706';
@@ -266,10 +282,6 @@
           const invRes = await fetch('/api/billing/invoice-status?invoiceId=' + encodeURIComponent(currentInvoiceId), { credentials: 'same-origin' });
           if (invRes.ok) {
             const invData = await invRes.json();
-            if (invData.paid) {
-              await checkSubscriptionAndBoot();
-              return;
-            }
             renderInvoiceDetails(invData);
           } else {
             localStorage.removeItem('sas_pending_invoice_id');
@@ -361,7 +373,33 @@
     el.invoiceBox.classList.add('hidden');
     el.subForm.classList.remove('hidden');
     el.invFeedback.textContent = '';
+    renderRevealedLicenseBox(false, '');
   });
+
+  if (el.btnCopyInvLicense) {
+    el.btnCopyInvLicense.addEventListener('click', async () => {
+      const code = (el.invLicenseKeyText && el.invLicenseKeyText.textContent || '').trim();
+      if (!code || code === '-') return;
+      try {
+        await navigator.clipboard.writeText(code);
+        el.btnCopyInvLicense.textContent = '✅ Disalin!';
+        setTimeout(() => { el.btnCopyInvLicense.textContent = '📋 Salin'; }, 1800);
+      } catch (e) {
+        prompt('Salin Kode Lisensi berikut:', code);
+      }
+    });
+  }
+
+  if (el.btnGotoActivateTab) {
+    el.btnGotoActivateTab.addEventListener('click', () => {
+      const code = (el.invLicenseKeyText && el.invLicenseKeyText.textContent || '').trim();
+      el.tabBtnActivate.click();
+      if (code && code !== '-' && el.actLicenseKey) {
+        el.actLicenseKey.value = code;
+        el.actLicenseKey.focus();
+      }
+    });
+  }
 
   // Activate via license key
   el.activateForm.addEventListener('submit', async e => {

@@ -525,18 +525,6 @@ def handle_api_get(route: str, qs: dict, headers):
                 if not inv:
                     return 404, {"error": "Tagihan tidak ditemukan"}, None
                 paid_active = inv["status"] == "paid" and inv["sub_status"] == "active"
-                if paid_active:
-                    exp = parse_iso(inv["expires_at"])
-                    if exp and exp > utc_now():
-                        sess_token = secrets.token_urlsafe(32)
-                        conn.execute(
-                            "INSERT INTO sessions (token, subscription_id, created_at) VALUES (%s, %s, %s)",
-                            (sess_token, inv["subscription_id"], utc_iso()),
-                        )
-                        conn.commit()
-                        extra_headers.append(
-                            ("Set-Cookie", build_cookie_header(sess_token, 30 * 24 * 3600, secure))
-                        )
         else:
             init_sqlite_db()
             conn = get_sqlite_db()
@@ -555,18 +543,6 @@ def handle_api_get(route: str, qs: dict, headers):
                 conn.close()
                 return 404, {"error": "Tagihan tidak ditemukan"}, None
             paid_active = inv["status"] == "paid" and inv["sub_status"] == "active"
-            if paid_active:
-                exp = parse_iso(inv["expires_at"])
-                if exp and exp > utc_now():
-                    sess_token = secrets.token_urlsafe(32)
-                    conn.execute(
-                        "INSERT INTO sessions (token, subscription_id, created_at) VALUES (?, ?, ?)",
-                        (sess_token, inv["subscription_id"], utc_iso()),
-                    )
-                    conn.commit()
-                    extra_headers.append(
-                        ("Set-Cookie", build_cookie_header(sess_token, 30 * 24 * 3600, secure))
-                    )
             conn.close()
 
         return (
