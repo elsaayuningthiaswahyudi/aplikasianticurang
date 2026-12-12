@@ -19,6 +19,7 @@ window.StudentExam = (function () {
   let lastFailedPayload = null;
   let portalSubmitEndpoint = '/api/exam/submit';
   let onPortalBackCallback = null;
+  let onPortalLogoutCallback = null;
   let onPortalSubmittedCallback = null;
 
   const el = {
@@ -163,8 +164,13 @@ window.StudentExam = (function () {
     }
   }
 
-  function getActiveStorageKey(nisn) {
-    return `${ACTIVE_STORAGE_PREFIX}${currentExamCode}__${String(nisn || '').toLowerCase()}`;
+  function normIdentityPart(val) {
+    return String(val == null ? '' : val).trim().toLowerCase().replace(/\s+/g, ' ');
+  }
+
+  function getActiveStorageKey(nisn, nameOverride) {
+    const nm = nameOverride !== undefined ? nameOverride : (currentStudent ? currentStudent.name : '');
+    return `${ACTIVE_STORAGE_PREFIX}${currentExamCode}__${encodeURIComponent(normIdentityPart(nm))}__${encodeURIComponent(normIdentityPart(nisn))}`;
   }
 
   function saveActiveExamLocal() {
@@ -620,6 +626,10 @@ window.StudentExam = (function () {
     if (el.resBackPortalWrap) {
       el.resBackPortalWrap.classList.toggle('hidden', typeof onPortalBackCallback !== 'function');
     }
+    const btnResultLogout = document.getElementById('btn-sp-result-logout');
+    if (btnResultLogout) {
+      btnResultLogout.classList.toggle('hidden', typeof onPortalLogoutCallback !== 'function');
+    }
   }
 
   // ==================== EVENT LISTENERS ====================
@@ -632,7 +642,7 @@ window.StudentExam = (function () {
 
     el.btnSStartPrep.disabled = true;
     try {
-      const res = await fetch(`/api/exam/start?code=${encodeURIComponent(currentExamCode)}&nisn=${encodeURIComponent(nisn)}&clientDate=${encodeURIComponent(getTodayLocalStr())}`);
+      const res = await fetch(`/api/exam/start?code=${encodeURIComponent(currentExamCode)}&nisn=${encodeURIComponent(nisn)}&studentName=${encodeURIComponent(name)}&clientDate=${encodeURIComponent(getTodayLocalStr())}`);
       const data = await res.json();
       if (!res.ok) {
         el.sLoginError.textContent = data.error || 'Gagal memulai ujian.';
@@ -825,11 +835,21 @@ window.StudentExam = (function () {
     });
   }
 
+  const btnSpResultLogout = document.getElementById('btn-sp-result-logout');
+  if (btnSpResultLogout) {
+    btnSpResultLogout.addEventListener('click', () => {
+      if (typeof onPortalLogoutCallback === 'function') {
+        onPortalLogoutCallback();
+      }
+    });
+  }
+
   function startScheduledExam(opts) {
     currentExamCode = 'PORTAL_' + opts.schedule.id;
     currentStudent = opts.student;
     portalSubmitEndpoint = '/api/portal/student-exam-submit';
     onPortalBackCallback = opts.onBack || null;
+    onPortalLogoutCallback = opts.onLogout || null;
     onPortalSubmittedCallback = opts.onSubmitted || null;
 
     const sched = opts.schedule;
@@ -880,24 +900,55 @@ window.StudentExam = (function () {
     }, questions);
   }
 
-  function showSubmittedReport(report, onBack) {
+  function showSubmittedReport(report, onBack, onLogout) {
     onPortalBackCallback = onBack || null;
+    onPortalLogoutCallback = onLogout || null;
     showResultView(report, true);
   }
 
-  function hasLocalActiveExam(scheduleId, nisn) {
+  function buildPortalActiveKey(scheduleId, nisn, studentName) {
+    return `${ACTIVE_STORAGE_PREFIX}PORTAL_${scheduleId}__${encodeURIComponent(normIdentityPart(studentName))}__${encodeURIComponent(normIdentityPart(nisn))}`;
+  }
+
+  function hasLocalActiveExam(scheduleId, nisn, studentName) {
     try {
-      const raw = localStorage.getItem(`${ACTIVE_STORAGE_PREFIX}PORTAL_${scheduleId}__${String(nisn || '').toLowerCase()}`);
+      const raw = localStorage.getItem(buildPortalActiveKey(scheduleId, nisn, studentName));
       return Boolean(raw);
     } catch (e) {
       return false;
     }
   }
 
+  function clearLocalExamDraft(scheduleId, nisn, studentName) {
+    try {
+      localStorage.removeItem(buildPortalActiveKey(scheduleId, nisn, studentName));
+    } catch (e) {}
+  }
+
+  function resetClientState() {
+    if (timerInterval) {
+      clearInterval(timerInterval);
+      timerInterval = null;
+    }
+    try { window.AntiCheatGuard.stop(); } catch (e) {}
+    try { window.CameraProctor.stopMonitoring(); } catch (e) {}
+    try { window.CameraProctor.stopStream(); } catch (e) {}
+    activeExam = null;
+    currentStudent = null;
+    lastFailedPayload = null;
+    onPortalBackCallback = null;
+    onPortalLogoutCallback = null;
+    onPortalSubmittedCallback = null;
+    if (el.overlayAlarm) el.overlayAlarm.classList.add('hidden');
+    if (el.modalPreexam) el.modalPreexam.classList.add('hidden');
+  }
+
   return {
     init,
     startScheduledExam,
     showSubmittedReport,
-    hasLocalActiveExam
+    hasLocalActiveExam,
+    clearLocalExamDraft,
+    resetClientState
   };
 })();

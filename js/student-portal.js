@@ -104,7 +104,7 @@ window.StudentPortal = (function () {
   function findActiveScheduleId() {
     if (!currentStudent) return null;
     for (const ex of todayExams) {
-      if (!ex.completed && window.StudentExam.hasLocalActiveExam(ex.id, currentStudent.nisn)) {
+      if (!ex.completed && window.StudentExam.hasLocalActiveExam(ex.id, currentStudent.nisn, currentStudent.name)) {
         return ex.id;
       }
     }
@@ -181,7 +181,7 @@ window.StudentPortal = (function () {
 
     el.spTodayExamsGrid.innerHTML = '<p class="muted">Memuat jadwal pelajaran hari ini...</p>';
     try {
-      const url = `/api/portal/student-exams?schoolCode=${encodeURIComponent(schoolCode)}&grade=${encodeURIComponent(currentStudent.grade)}&nisn=${encodeURIComponent(currentStudent.nisn)}&clientDate=${encodeURIComponent(clientDateStr())}&clientTime=${encodeURIComponent(clientTimeStr())}`;
+      const url = `/api/portal/student-exams?schoolCode=${encodeURIComponent(schoolCode)}&grade=${encodeURIComponent(currentStudent.grade)}&nisn=${encodeURIComponent(currentStudent.nisn)}&studentName=${encodeURIComponent(currentStudent.name)}&clientDate=${encodeURIComponent(clientDateStr())}&clientTime=${encodeURIComponent(clientTimeStr())}`;
       const res = await fetch(url);
       const data = await res.json();
       if (!res.ok) {
@@ -262,7 +262,7 @@ window.StudentPortal = (function () {
     }
 
     try {
-      const url = `/api/portal/student-exam-start?schoolCode=${encodeURIComponent(schoolCode)}&scheduleId=${encodeURIComponent(scheduleId)}&nisn=${encodeURIComponent(currentStudent.nisn)}&clientDate=${encodeURIComponent(clientDateStr())}&clientTime=${encodeURIComponent(clientTimeStr())}&token=${encodeURIComponent(cleanToken)}`;
+      const url = `/api/portal/student-exam-start?schoolCode=${encodeURIComponent(schoolCode)}&scheduleId=${encodeURIComponent(scheduleId)}&nisn=${encodeURIComponent(currentStudent.nisn)}&studentName=${encodeURIComponent(currentStudent.name)}&clientDate=${encodeURIComponent(clientDateStr())}&clientTime=${encodeURIComponent(clientTimeStr())}&token=${encodeURIComponent(cleanToken)}`;
       const res = await fetch(url);
       const data = await res.json();
       if (!res.ok) {
@@ -284,6 +284,9 @@ window.StudentPortal = (function () {
         onSubmitted: () => {},
         onBack: () => {
           loadAndRenderDashboard();
+        },
+        onLogout: () => {
+          logoutStudentSession(true);
         }
       });
     } catch (err) {
@@ -346,15 +349,39 @@ window.StudentPortal = (function () {
 
   el.btnSpRefreshDash.addEventListener('click', loadAndRenderDashboard);
 
-  el.btnSpLogout.addEventListener('click', () => {
+  function logoutStudentSession(skipConfirm = false) {
     const activeId = findActiveScheduleId();
-    if (activeId && !confirm('Anda masih memiliki ujian aktif yang sedang dikerjakan. Yakin ingin ganti siswa?')) return;
+    if (activeId && !skipConfirm) {
+      if (!confirm('Anda masih memiliki ujian aktif yang sedang dikerjakan. Yakin ingin keluar & ganti siswa?')) {
+        return;
+      }
+      if (currentStudent && typeof window.StudentExam.clearLocalExamDraft === 'function') {
+        window.StudentExam.clearLocalExamDraft(activeId, currentStudent.nisn, currentStudent.name);
+      }
+    }
     currentStudent = null;
+    todayExams = [];
+    otherExams = [];
+    closeStudentTokenModal();
     try { localStorage.removeItem(studentStorageKey()); } catch (err) {}
+    if (typeof window.StudentExam.resetClientState === 'function') {
+      window.StudentExam.resetClientState();
+    }
     el.studentPill.classList.add('hidden');
+    el.studentPillText.textContent = '';
+    el.spTodayExamsGrid.innerHTML = '';
+    el.spOtherExamsGrid.innerHTML = '';
+    el.spInputName.value = '';
+    el.spInputNisn.value = '';
+    showPortalView();
     el.spDashboard.classList.add('hidden');
     el.spLoginWrap.classList.remove('hidden');
-  });
+    setTimeout(() => {
+      if (el.spInputName) el.spInputName.focus();
+    }, 50);
+  }
+
+  el.btnSpLogout.addEventListener('click', () => logoutStudentSession(false));
 
   el.spTodayExamsGrid.addEventListener('click', e => {
     const btn = e.target.closest('button[data-sp-action]');
@@ -366,7 +393,11 @@ window.StudentPortal = (function () {
     } else if (action === 'view-result') {
       const ex = todayExams.find(x => x.id === schedId);
       if (ex && ex.completed) {
-        window.StudentExam.showSubmittedReport(ex.completed, () => loadAndRenderDashboard());
+        window.StudentExam.showSubmittedReport(
+          ex.completed,
+          () => loadAndRenderDashboard(),
+          () => logoutStudentSession(true)
+        );
       }
     }
   });

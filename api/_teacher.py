@@ -791,16 +791,22 @@ def handle_exam_get(route: str, qs: dict, deps: dict):
 
         if route == "exam/start":
             nisn = (qs.get("nisn") or [""])[0].strip().lower()
+            student_name = (qs.get("studentName") or [""])[0].strip().lower()
             if not nisn:
-                return 400, {"error": "NISN / Nomor Absen wajib diisi."}, None
+                return 400, {"error": "Nomor Ujian wajib diisi."}, None
 
-            prev = conn.execute(
+            prev_rows = conn.execute(
                 _sql(
                     mode,
                     "SELECT * FROM teacher_exam_submissions WHERE exam_id = ? AND LOWER(nisn) = ?",
                 ),
                 (ex["id"], nisn),
-            ).fetchone()
+            ).fetchall()
+            prev = None
+            for pr in prev_rows:
+                if not student_name or pr["student_name"].strip().lower() == student_name:
+                    prev = pr
+                    break
             if prev:
                 return (
                     200,
@@ -910,11 +916,11 @@ def handle_exam_post(route: str, body: dict, deps: dict):
         if not ex:
             return 404, {"error": "Ujian tidak ditemukan."}, None
 
-        prev = conn.execute(
-            _sql(mode, "SELECT id FROM teacher_exam_submissions WHERE exam_id = ? AND LOWER(nisn) = ?"),
+        prev_rows = conn.execute(
+            _sql(mode, "SELECT id, student_name FROM teacher_exam_submissions WHERE exam_id = ? AND LOWER(nisn) = ?"),
             (ex["id"], nisn.lower()),
-        ).fetchone()
-        if prev:
+        ).fetchall()
+        if any(pr["student_name"].strip().lower() == student_name.strip().lower() for pr in prev_rows):
             return 409, {"error": "Jawaban Anda untuk ujian ini sudah terkirim sebelumnya."}, None
 
         q_rows = conn.execute(

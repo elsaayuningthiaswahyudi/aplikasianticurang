@@ -46,6 +46,15 @@ def _norm_key(val: str) -> str:
     return re.sub(r"\s+", " ", str(val or "").strip().lower())
 
 
+def _student_identity_matches(row_name: str, row_nisn: str, given_name: str, given_nisn: str) -> bool:
+    """Satu device bisa dipakai bergantian; unik 1x pengerjaan per kombinasi (Nama Siswa + Nomor Ujian)."""
+    if _norm_key(row_nisn) != _norm_key(given_nisn):
+        return False
+    if str(given_name or "").strip():
+        return _norm_key(row_name) == _norm_key(given_name)
+    return True
+
+
 def _parse_school_id_from_code(school_code: str) -> int:
     s = str(school_code or "").strip().upper()
     m = re.match(r"^(?:SUB-|SEK-)?(\d+)$", s)
@@ -464,6 +473,7 @@ def handle_portal_get(route: str, qs: dict, headers, deps: dict):
             school_code = (qs.get("schoolCode") or [""])[0].strip()
             grade = (qs.get("grade") or [""])[0].strip()
             nisn = (qs.get("nisn") or [""])[0].strip()
+            student_name = (qs.get("studentName") or [""])[0].strip()
             client_date = (qs.get("clientDate") or [""])[0].strip()
             client_time = (qs.get("clientTime") or [""])[0].strip()
 
@@ -490,7 +500,7 @@ def handle_portal_get(route: str, qs: dict, headers, deps: dict):
                 (sid, _norm_key(grade)),
             ).fetchall()
 
-            # Ambil riwayat ujian siswa yang sudah disubmit
+            # Ambil riwayat ujian siswa yang sudah disubmit untuk kombinasi Nama + Nomor Ujian ini
             done_map = {}
             if nisn:
                 subm_rows = conn.execute(
@@ -498,13 +508,15 @@ def handle_portal_get(route: str, qs: dict, headers, deps: dict):
                         mode,
                         """
                         SELECT * FROM portal_submissions
-                        WHERE school_id = ? AND LOWER(nisn) = ? AND LOWER(grade) = ?
+                        WHERE school_id = ? AND LOWER(grade) = ?
                         ORDER BY submitted_at DESC
                         """,
                     ),
-                    (sid, nisn.lower(), _norm_key(grade)),
+                    (sid, _norm_key(grade)),
                 ).fetchall()
                 for sr in subm_rows:
+                    if not _student_identity_matches(sr["student_name"], sr["nisn"], student_name, nisn):
+                        continue
                     key = f"{sr['schedule_id']}"
                     subj_key = _norm_key(sr["subject_name"])
                     done_data = {
@@ -559,6 +571,7 @@ def handle_portal_get(route: str, qs: dict, headers, deps: dict):
         if route == "portal/student-exam-start":
             school_code = (qs.get("schoolCode") or [""])[0].strip()
             nisn = (qs.get("nisn") or [""])[0].strip()
+            student_name = (qs.get("studentName") or [""])[0].strip()
             client_date = (qs.get("clientDate") or [""])[0].strip()
             client_time = (qs.get("clientTime") or [""])[0].strip()
             try:
@@ -578,17 +591,17 @@ def handle_portal_get(route: str, qs: dict, headers, deps: dict):
             if not sched:
                 return 404, {"error": "Jadwal ujian tidak ditemukan."}, None
 
-            prev = conn.execute(
+            prev_rows = conn.execute(
                 _sql(
                     mode,
                     """
-                    SELECT * FROM portal_submissions
-                    WHERE school_id = ? AND schedule_id = ? AND LOWER(nisn) = ?
+                    SELECT student_name, nisn FROM portal_submissions
+                    WHERE school_id = ? AND schedule_id = ?
                     """,
                 ),
-                (sid, schedule_id, nisn.lower()),
-            ).fetchone()
-            if prev:
+                (sid, schedule_id),
+            ).fetchall()
+            if any(_student_identity_matches(pr["student_name"], pr["nisn"], student_name, nisn) for pr in prev_rows):
                 return 409, {"error": "Anda sudah menyelesaikan ujian mata pelajaran ini."}, None
 
             win_status, win_reason = _check_schedule_window(sched, client_date, client_time)
@@ -932,14 +945,14 @@ def handle_portal_post(route: str, headers, body: dict, deps: dict):
             if not sched:
                 return 404, {"error": "Jadwal ujian tidak ditemukan."}, None
 
-            prev = conn.execute(
+            prev_rows = conn.execute(
                 _sql(
                     mode,
-                    "SELECT id FROM portal_submissions WHERE school_id = ? AND schedule_id = ? AND LOWER(nisn) = ?",
+                    "SELECT id, student_name, nisn FROM portal_submissions WHERE school_id = ? AND schedule_id = ?",
                 ),
-                (sid, schedule_id, nisn.lower()),
-            ).fetchone()
-            if prev:
+                (sid, schedule_id),
+            ).fetchall()
+            if any(_student_identity_matches(pr["student_name"], pr["nisn"], student_name, nisn) for pr in prev_rows):
                 return 409, {"error": "Anda sudah mengumpulkan ujian ini sebelumnya."}, None
 
             q_rows = conn.execute(
