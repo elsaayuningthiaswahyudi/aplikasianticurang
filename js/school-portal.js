@@ -1164,16 +1164,50 @@ window.SchoolPortal = (function () {
         `;
       }).join('');
 
-      const logsHtml = (s.logs || []).map(l => `<div class="result-log-item">[${escapeHtml(l.time)}] ${escapeHtml(l.message)}</div>`).join('');
-      const snapsHtml = (s.snapshots || []).map(sn => `
-        <div class="evidence-card">
-          <img src="${escapeHtml(sn.dataUrl)}" alt="Bukti Kamera" />
-          <div class="ev-body">
-            <div>${escapeHtml(sn.time)}</div>
-            <div style="color:#b91c1c;">${escapeHtml(sn.reason)}</div>
+      const allSnaps = Array.isArray(s.snapshots) ? s.snapshots : [];
+      const usedSnapIdx = new Set();
+      const logItemsHtml = (s.logs || []).map(l => {
+        let matchIdx = allSnaps.findIndex((sn, idx) => !usedSnapIdx.has(idx) && sn && sn.time === l.time && sn.reason === l.message);
+        if (matchIdx === -1) {
+          matchIdx = allSnaps.findIndex((sn, idx) => !usedSnapIdx.has(idx) && sn && sn.time === l.time);
+        }
+        let snapHtml = '';
+        if (matchIdx !== -1 && allSnaps[matchIdx] && allSnaps[matchIdx].dataUrl) {
+          usedSnapIdx.add(matchIdx);
+          const sn = allSnaps[matchIdx];
+          snapHtml = `
+            <div class="result-log-snap">
+              <img src="${escapeHtml(sn.dataUrl)}" alt="Tangkapan Kamera Siswa" />
+              <div class="result-log-snap-meta">📷 <strong>Tangkapan Kamera</strong> (${escapeHtml(sn.time || l.time)})</div>
+            </div>
+          `;
+        }
+        const levelCls = l.level === 'danger' ? ' log-danger' : l.level === 'warn' ? ' log-warn' : '';
+        return `
+          <div class="result-log-item${levelCls}">
+            <div class="result-log-msg">[${escapeHtml(l.time)}] ${escapeHtml(l.message)}</div>
+            ${snapHtml}
           </div>
-        </div>
-      `).join('');
+        `;
+      });
+
+      allSnaps.forEach((sn, idx) => {
+        if (usedSnapIdx.has(idx) || !sn || !sn.dataUrl) return;
+        logItemsHtml.push(`
+          <div class="result-log-item log-warn">
+            <div class="result-log-msg">[${escapeHtml(sn.time || '-')}] 📷 Tangkapan Kamera: ${escapeHtml(sn.reason || 'Deteksi aktivitas kamera')}</div>
+            <div class="result-log-snap">
+              <img src="${escapeHtml(sn.dataUrl)}" alt="Tangkapan Kamera Siswa" />
+              <div class="result-log-snap-meta">📷 <strong>Tangkapan Kamera</strong> (${escapeHtml(sn.time || '-')})</div>
+            </div>
+          </div>
+        `);
+      });
+
+      const logsHtml = logItemsHtml.join('');
+      const snapNoteHtml = allSnaps.length === 0
+        ? `<div class="result-log-empty-cam muted">📷 Tidak ada tangkapan foto kamera tersimpan pada sesi ini${s.cameraSimulated ? ' (siswa memakai mode simulasi / tanpa kamera aktif)' : ''}.</div>`
+        : '';
 
       el.submDetailBody.innerHTML = `
         <div class="result-summary-grid">
@@ -1193,9 +1227,8 @@ window.SchoolPortal = (function () {
         </div>
         <h4>Detail Jawaban Per Soal</h4>
         <div class="subm-detail-list">${answersHtml}</div>
-        <h4 class="mt-20">Log Pengawasan (${(s.logs || []).length})</h4>
-        <div class="result-logs-list">${logsHtml || '<p class="muted">Tidak ada log.</p>'}</div>
-        ${snapsHtml ? `<h4 class="mt-20">Bukti Tangkapan Kamera</h4><div class="evidence-grid">${snapsHtml}</div>` : ''}
+        <h4 class="mt-20">Log Pengawasan (${logItemsHtml.length}${allSnaps.length > 0 ? ` • 📷 ${allSnaps.length} Tangkapan Kamera` : ''})</h4>
+        <div class="result-logs-list">${logsHtml || '<p class="muted">Tidak ada log.</p>'}${snapNoteHtml}</div>
       `;
     } catch (err) {
       el.submDetailBody.innerHTML = `<p class="error-text">${escapeHtml(err.message)}</p>`;

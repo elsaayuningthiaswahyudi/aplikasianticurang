@@ -296,6 +296,16 @@ window.StudentExam = (function () {
       onStatus: handleCameraStatus,
       onSuspicious: handleCameraSuspicious
     });
+
+    setTimeout(() => {
+      if (!activeExam || !window.CameraProctor) return;
+      if ((activeExam.snapshots || []).length === 0) {
+        const initSnap = window.CameraProctor.captureSnapshot();
+        if (initSnap) {
+          addExamLog('ok', 'Tangkapan Kamera Awal: Verifikasi wajah peserta saat ujian dimulai.', initSnap);
+        }
+      }
+    }, 1000);
   }
 
   function startExamTimer() {
@@ -394,7 +404,8 @@ window.StudentExam = (function () {
     activeExam.exitCount = info.exitCount;
     saveActiveExamLocal();
     renderExitChip(info.exitCount, info.maxAllowed);
-    addExamLog('danger', `Keluar web (${info.exitCount}/${info.maxAllowed}): ${info.reason}`);
+    const exitSnap = window.CameraProctor ? window.CameraProctor.captureSnapshot() : null;
+    addExamLog('danger', `Keluar web (${info.exitCount}/${info.maxAllowed}): ${info.reason}`, exitSnap);
 
     el.alarmReasonText.textContent = info.reason;
     el.alarmExitBadge.textContent = `${info.exitCount} / ${info.maxAllowed}`;
@@ -416,7 +427,8 @@ window.StudentExam = (function () {
     if (!activeExam) return;
     activeExam.exitCount = info.exitCount;
     saveActiveExamLocal();
-    addExamLog('danger', `AUTO-SUBMIT! Pelanggaran keluar ke-${info.exitCount} (melebihi batas ${info.maxAllowed}x): ${info.reason}`);
+    const autoSnap = window.CameraProctor ? window.CameraProctor.captureSnapshot() : null;
+    addExamLog('danger', `AUTO-SUBMIT! Pelanggaran keluar ke-${info.exitCount} (melebihi batas ${info.maxAllowed}x): ${info.reason}`, autoSnap);
     el.overlayAlarm.classList.add('hidden');
     finalizeExamSubmit('AUTO_EXIT_LIMIT', `Pelanggaran keluar ke-${info.exitCount} (melebihi batas ${info.maxAllowed}x keluar dari web ujian). Jawaban disubmit otomatis!`);
   }
@@ -512,6 +524,19 @@ window.StudentExam = (function () {
     el.overlayAlarm.classList.add('hidden');
     const finishConfirmModalEl = document.getElementById('modal-finish-confirm');
     if (finishConfirmModalEl) finishConfirmModalEl.classList.add('hidden');
+    if (submitMode === 'MANUAL' || submitMode === 'TIMEOUT') {
+      const endSnap = window.CameraProctor ? window.CameraProctor.captureSnapshot() : null;
+      if (endSnap) {
+        addExamLog(
+          'ok',
+          submitMode === 'TIMEOUT'
+            ? 'Tangkapan Kamera Akhir (Waktu Ujian Habis).'
+            : 'Tangkapan Kamera Akhir (Saat Siswa Menyelesaikan Ujian).',
+          endSnap
+        );
+      }
+    }
+
     if (submitMode === 'AUTO_EXIT_LIMIT') {
       window.AntiCheatGuard.stop({ keepAlarm: true });
     } else {

@@ -1153,7 +1153,7 @@ body.exam-lock-mode {
 
 .result-logs-list {
   margin-top: 10px;
-  max-height: 220px;
+  max-height: 460px;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
@@ -1166,6 +1166,48 @@ body.exam-lock-mode {
   padding: 8px 12px;
   border-radius: 8px;
   font-size: 0.85rem;
+}
+
+.result-log-item.log-danger {
+  background: #fef2f2;
+  border-color: #fecaca;
+}
+
+.result-log-item.log-warn {
+  background: #fffbeb;
+  border-color: #fde68a;
+}
+
+.result-log-snap {
+  margin-top: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+}
+
+.result-log-snap img {
+  width: 150px;
+  height: 112px;
+  object-fit: cover;
+  border-radius: 6px;
+  display: block;
+}
+
+.result-log-snap-meta {
+  font-size: 0.78rem;
+  color: #7f1d1d;
+}
+
+.result-log-empty-cam {
+  font-size: 0.82rem;
+  padding: 8px 12px;
+  background: #f8fafc;
+  border: 1px dashed #cbd5e1;
+  border-radius: 8px;
 }
 
 .result-actions {
