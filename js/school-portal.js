@@ -19,6 +19,7 @@ window.SchoolPortal = (function () {
   let draftFormImages = [];
   let recapCache = [];
   let hasUnsavedChanges = false;
+  let editingScheduleGrade = '';
 
   const el = {
     viewSchoolSystem: document.getElementById('view-school-system'),
@@ -62,7 +63,6 @@ window.SchoolPortal = (function () {
     opSTeacherSelect: document.getElementById('op-s-teacher-select'),
     opSSubjectSelect: document.getElementById('op-s-subject-select'),
     opSSubjectCustom: document.getElementById('op-s-subject-custom'),
-    opSGrade: document.getElementById('op-s-grade'),
     opSDate: document.getElementById('op-s-date'),
     opSStartTime: document.getElementById('op-s-start-time'),
     opSEndTime: document.getElementById('op-s-end-time'),
@@ -299,7 +299,9 @@ window.SchoolPortal = (function () {
     if (!dl) return;
     const set = new Set(['Kelas 7', 'Kelas 8', 'Kelas 9', 'Kelas 10', 'Kelas 11', 'Kelas 12']);
     teachersList.forEach(t => (t.classes || []).forEach(c => { if (String(c).trim()) set.add(String(c).trim()); }));
-    schedulesList.forEach(s => { if (s.grade && s.grade.trim()) set.add(s.grade.trim()); });
+    schedulesList.forEach(s => {
+      if (s.grade && s.grade.trim() && normKey(s.grade) !== 'semua kelas') set.add(s.grade.trim());
+    });
     dl.innerHTML = Array.from(set).map(g => `<option value="${escapeHtml(g)}"></option>`).join('');
   }
 
@@ -347,9 +349,6 @@ window.SchoolPortal = (function () {
     const t = teachersList.find(x => x.id === tid);
     if (!t) return;
     setSubjectControls(el.opSSubjectSelect, el.opSSubjectCustom, t.subjectName);
-    if (t.classes && t.classes.length > 0 && !el.opSEditId.value && !el.opSGrade.value.trim()) {
-      el.opSGrade.value = t.classes.join(', ');
-    }
   }
 
   function renderSchedulesTable() {
@@ -528,7 +527,8 @@ window.SchoolPortal = (function () {
     const grade = el.pgGradeInput.value.trim();
     const { subjectName } = getSubjectFromControls(el.pgSubjectSelect, el.pgSubjectCustom);
     const matching = schedulesList.filter(
-      s => normKey(s.grade) === normKey(grade) && normKey(s.subjectName) === normKey(subjectName)
+      s => normKey(s.subjectName) === normKey(subjectName) &&
+        (normKey(s.grade) === normKey(grade) || !s.grade || normKey(s.grade) === 'semua kelas' || normKey(s.grade) === 'all')
     );
     if (matching.length > 0) {
       const desc = matching.map(s => `${s.examTitle ? '[' + s.examTitle + '] ' : ''}${formatDateIndo(s.examDate)} pukul ${s.startTime}–${s.endTime} (${s.teacherName})`).join(' | ');
@@ -1254,7 +1254,7 @@ window.SchoolPortal = (function () {
           subjectId,
           subjectName,
           examTitle: el.opSTitle ? el.opSTitle.value.trim() : '',
-          grade: el.opSGrade.value.trim(),
+          grade: editingScheduleGrade || 'Semua Kelas',
           examDate: el.opSDate.value,
           startTime: el.opSStartTime.value,
           endTime: el.opSEndTime.value,
@@ -1264,6 +1264,7 @@ window.SchoolPortal = (function () {
         })
       });
       el.opSEditId.value = '';
+      editingScheduleGrade = '';
       if (el.opSTitle) el.opSTitle.value = '';
       el.opSFormTitle.textContent = '📅 Tambah Jadwal Ujian Siswa';
       el.btnOpCancelSchedule.classList.add('hidden');
@@ -1275,6 +1276,7 @@ window.SchoolPortal = (function () {
 
   el.btnOpCancelSchedule.addEventListener('click', () => {
     el.opSEditId.value = '';
+    editingScheduleGrade = '';
     if (el.opSTitle) el.opSTitle.value = '';
     el.opSFormTitle.textContent = '📅 Tambah Jadwal Ujian Siswa';
     el.btnOpCancelSchedule.classList.add('hidden');
@@ -1292,12 +1294,12 @@ window.SchoolPortal = (function () {
       switchTab('guru');
     } else if (action === 'edit' && s) {
       el.opSEditId.value = String(s.id);
-      el.opSFormTitle.textContent = `✏️ Edit Jadwal: ${s.examTitle || s.subjectName} (${s.grade})`;
+      editingScheduleGrade = s.grade || 'Semua Kelas';
+      el.opSFormTitle.textContent = `✏️ Edit Jadwal: ${s.examTitle || s.subjectName}`;
       el.btnOpCancelSchedule.classList.remove('hidden');
       if (el.opSTitle) el.opSTitle.value = s.examTitle || '';
       if (s.teacherId) el.opSTeacherSelect.value = String(s.teacherId);
       setSubjectControls(el.opSSubjectSelect, el.opSSubjectCustom, s.subjectName);
-      el.opSGrade.value = s.grade;
       el.opSDate.value = s.examDate;
       el.opSStartTime.value = s.startTime;
       el.opSEndTime.value = s.endTime;

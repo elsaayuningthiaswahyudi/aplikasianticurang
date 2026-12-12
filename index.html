@@ -291,18 +291,6 @@
                 <input id="op-s-subject-custom" type="text" class="hidden" style="margin-top:8px;" placeholder="Ketik nama mata pelajaran..." />
               </div>
               <div class="form-group">
-                <label for="op-s-grade">Kelas * <small class="muted">(Ketik kelas apa saja, pisahkan koma jika &gt; 1 kelas)</small></label>
-                <input id="op-s-grade" type="text" list="op-grade-datalist" placeholder="Contoh: Kelas 7, 8A, X IPA 1, Kelas 12" required />
-                <datalist id="op-grade-datalist">
-                  <option value="Kelas 7"></option>
-                  <option value="Kelas 8"></option>
-                  <option value="Kelas 9"></option>
-                  <option value="Kelas 10"></option>
-                  <option value="Kelas 11"></option>
-                  <option value="Kelas 12"></option>
-                </datalist>
-              </div>
-              <div class="form-group">
                 <label for="op-s-date">Tanggal &amp; Hari Ujian *</label>
                 <input id="op-s-date" type="date" class="select-full" required />
               </div>
@@ -404,6 +392,14 @@
               <div class="form-group">
                 <label for="pg-grade-input">Kelas *</label>
                 <input id="pg-grade-input" type="text" list="op-grade-datalist" value="Kelas 7" placeholder="Contoh: Kelas 7" />
+                <datalist id="op-grade-datalist">
+                  <option value="Kelas 7"></option>
+                  <option value="Kelas 8"></option>
+                  <option value="Kelas 9"></option>
+                  <option value="Kelas 10"></option>
+                  <option value="Kelas 11"></option>
+                  <option value="Kelas 12"></option>
+                </datalist>
               </div>
               <div class="form-group">
                 <label for="pg-subject-select">Mata Pelajaran *</label>

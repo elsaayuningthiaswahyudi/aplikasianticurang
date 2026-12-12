@@ -263,7 +263,7 @@ window.StudentPortal = (function () {
     }
 
     try {
-      const url = `/api/portal/student-exam-start?schoolCode=${encodeURIComponent(schoolCode)}&scheduleId=${encodeURIComponent(scheduleId)}&nisn=${encodeURIComponent(currentStudent.nisn)}&studentName=${encodeURIComponent(currentStudent.name)}&clientDate=${encodeURIComponent(clientDateStr())}&clientTime=${encodeURIComponent(clientTimeStr())}&token=${encodeURIComponent(cleanToken)}`;
+      const url = `/api/portal/student-exam-start?schoolCode=${encodeURIComponent(schoolCode)}&scheduleId=${encodeURIComponent(scheduleId)}&nisn=${encodeURIComponent(currentStudent.nisn)}&studentName=${encodeURIComponent(currentStudent.name)}&studentGrade=${encodeURIComponent(currentStudent.grade)}&clientDate=${encodeURIComponent(clientDateStr())}&clientTime=${encodeURIComponent(clientTimeStr())}&token=${encodeURIComponent(cleanToken)}`;
       const res = await fetch(url);
       const data = await res.json();
       if (!res.ok) {
