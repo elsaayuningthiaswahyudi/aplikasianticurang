@@ -259,7 +259,7 @@ window.SchoolPortal = (function () {
     el.opStudentPortalUrl.value = studentUrl;
     el.btnOpOpenStudentLink.href = studentUrl;
     const waText = encodeURIComponent(
-      `Assalamu'alaikum / Salam sejahtera.\nBerikut Link Portal Ujian Siswa untuk ${schoolName || 'Sekolah'}:\n${studentUrl}\n\nSilakan login menggunakan Nama Lengkap, NISN, dan Kelas Anda untuk mengerjakan ujian hari ini.`
+      `Assalamu'alaikum / Salam sejahtera.\nBerikut Link Portal Ujian Siswa untuk ${schoolName || 'Sekolah'}:\n${studentUrl}\n\nSilakan login menggunakan Nama Lengkap, Nomor Ujian, dan Kelas Anda untuk mengerjakan ujian hari ini.`
     );
     el.btnOpWaStudentLink.href = `https://wa.me/?text=${waText}`;
 

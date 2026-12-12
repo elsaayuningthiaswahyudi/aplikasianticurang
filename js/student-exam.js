@@ -263,7 +263,7 @@ window.StudentExam = (function () {
 
     el.examGradeTag.textContent = activeExam.grade;
     el.examSubjectTitle.textContent = activeExam.subjectName;
-    el.examStudentMeta.textContent = `${currentStudent.name} • NISN/Absen: ${currentStudent.nisn}`;
+    el.examStudentMeta.textContent = `${currentStudent.name} • Nomor Ujian: ${currentStudent.nisn}`;
 
     renderExitChip(activeExam.exitCount, activeExam.maxExits);
     el.camViolationCount.textContent = String(activeExam.cameraViolations);

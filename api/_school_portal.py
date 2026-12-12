@@ -568,7 +568,7 @@ def handle_portal_get(route: str, qs: dict, headers, deps: dict):
 
             sub_row = _get_school_by_code(conn, mode, school_code)
             if not sub_row or schedule_id <= 0 or not nisn:
-                return 400, {"error": "Data ujian atau NISN siswa tidak valid."}, None
+                return 400, {"error": "Data ujian atau Nomor Ujian siswa tidak valid."}, None
             sid = sub_row["id"]
 
             sched = conn.execute(
