@@ -1483,6 +1483,18 @@ def handle_portal_post(route: str, headers, body: dict, deps: dict):
 
             q_counts = _get_question_counts_map(conn, mode, sid)
             tokens_map = _get_tokens_map(conn, mode, sid)
+            grade_list = []
+            seen_g = set()
+            for g in grade_raw.split(","):
+                g_clean = g.strip()
+                if g_clean and _norm_key(g_clean) not in seen_g:
+                    seen_g.add(_norm_key(g_clean))
+                    grade_list.append(g_clean)
+            if not grade_list:
+                grade_list = ["Semua Kelas"]
+
+            created_rows = []
+            extra_grades = grade_list
             if sched_id > 0:
                 conn.execute(
                     _sql(
@@ -1497,26 +1509,15 @@ def handle_portal_post(route: str, headers, body: dict, deps: dict):
                     ),
                     (
                         tid, teacher_name, teacher_nip, subject_name, subject_id,
-                        exam_title, grade_raw, exam_date, start_time, end_time, duration_minutes,
+                        exam_title, grade_list[0], exam_date, start_time, end_time, duration_minutes,
                         max_exits, is_active, now_str, sched_id, sid,
                     ),
                 )
-                conn.commit()
                 row = conn.execute(_sql(mode, "SELECT * FROM portal_schedules WHERE id = ?"), (sched_id,)).fetchone()
-                fmt = _format_schedule(row, q_counts, tokens_map, include_token=True)
-                return 200, {"ok": True, "schedule": fmt, "schedules": [fmt], "count": 1}, None
+                if row:
+                    created_rows.append(_format_schedule(row, q_counts, tokens_map, include_token=True))
+                extra_grades = grade_list[1:]
 
-            grade_list = []
-            seen_g = set()
-            for g in grade_raw.split(","):
-                g_clean = g.strip()
-                if g_clean and _norm_key(g_clean) not in seen_g:
-                    seen_g.add(_norm_key(g_clean))
-                    grade_list.append(g_clean)
-            if not grade_list:
-                return 400, {"error": "Minimal 1 kelas wajib diisi."}, None
-
-            created_rows = []
             insert_sql = _sql(
                 mode,
                 """
@@ -1527,7 +1528,7 @@ def handle_portal_post(route: str, headers, body: dict, deps: dict):
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
             )
-            for grade_item in grade_list:
+            for grade_item in extra_grades:
                 params = (
                     sid, tid, teacher_name, teacher_nip, subject_name, subject_id,
                     exam_title, grade_item, exam_date, start_time, end_time, duration_minutes, max_exits, is_active,

@@ -14,6 +14,7 @@ window.SchoolPortal = (function () {
   let teachersList = [];
   let schedulesList = [];
   let classesList = [];
+  let studentClasses = [];
   let questionCounts = {};
   let examTokens = {};
   let currentQuestions = [];
@@ -69,6 +70,7 @@ window.SchoolPortal = (function () {
     opSFormTitle: document.getElementById('op-s-form-title'),
     opSEditId: document.getElementById('op-s-edit-id'),
     opSTitle: document.getElementById('op-s-title'),
+    opSClassesChecks: document.getElementById('op-s-classes-checks'),
     opSTeacherSelect: document.getElementById('op-s-teacher-select'),
     opSSubjectSelect: document.getElementById('op-s-subject-select'),
     opSSubjectCustom: document.getElementById('op-s-subject-custom'),
@@ -292,17 +294,71 @@ window.SchoolPortal = (function () {
     teachersList = data.teachers || [];
     schedulesList = data.schedules || [];
     classesList = data.classesList || [];
+    studentClasses = data.studentClasses || [];
     questionCounts = data.questionCounts || {};
     examTokens = data.examTokens || {};
 
     updatePortalLinksUI();
     renderTeachersTable();
     renderClassesList();
+    renderScheduleClassPicker();
     refreshGradeDatalist();
     populateScheduleTeacherDropdown();
     renderSchedulesTable();
     renderGuruAssignedPills();
     updateGuruScheduleBanner();
+  }
+
+  function getAvailableScheduleClasses() {
+    if (classesList.length > 0) {
+      return classesList.map(c => c.gradeName);
+    }
+    if (studentClasses.length > 0) {
+      return studentClasses.slice();
+    }
+    return ['Kelas 7', 'Kelas 8', 'Kelas 9'];
+  }
+
+  function getSelectedScheduleClasses() {
+    if (!el.opSClassesChecks) return [editingScheduleGrade || 'Semua Kelas'];
+    const allCb = el.opSClassesChecks.querySelector('input[value="__ALL__"]');
+    if (allCb && allCb.checked) return ['Semua Kelas'];
+    const checked = [];
+    el.opSClassesChecks.querySelectorAll('input[name="op-s-class"]:checked').forEach(cb => {
+      if (cb.value && cb.value !== '__ALL__') checked.push(cb.value);
+    });
+    return checked.length > 0 ? checked : ['Semua Kelas'];
+  }
+
+  function renderScheduleClassPicker(explicitSelected = null) {
+    if (!el.opSClassesChecks) return;
+    const prevSelected = explicitSelected || getSelectedScheduleClasses();
+    const selSet = new Set(prevSelected.map(x => normKey(x)));
+    const allChecked = selSet.size === 0 || selSet.has('semua kelas') || selSet.has('all') || selSet.has('__all__');
+
+    const options = getAvailableScheduleClasses();
+    if (editingScheduleGrade && normKey(editingScheduleGrade) !== 'semua kelas') {
+      if (!options.some(o => normKey(o) === normKey(editingScheduleGrade))) {
+        options.push(editingScheduleGrade);
+      }
+    }
+
+    let html = `
+      <label class="checkbox-label">
+        <input type="checkbox" name="op-s-class" value="__ALL__" ${allChecked ? 'checked' : ''} />
+        <span>Semua Kelas</span>
+      </label>
+    `;
+    options.forEach(clsName => {
+      const isChecked = !allChecked && selSet.has(normKey(clsName));
+      html += `
+        <label class="checkbox-label">
+          <input type="checkbox" name="op-s-class" value="${escapeHtml(clsName)}" ${isChecked ? 'checked' : ''} />
+          <span>${escapeHtml(clsName)}</span>
+        </label>
+      `;
+    });
+    el.opSClassesChecks.innerHTML = html;
   }
 
   function renderClassesList() {
@@ -1283,6 +1339,7 @@ window.SchoolPortal = (function () {
         classesList = res.classesList || [];
         el.opCName.value = '';
         renderClassesList();
+        renderScheduleClassPicker();
         refreshGradeDatalist();
       } catch (err) {
         alert(err.message);
@@ -1311,6 +1368,7 @@ window.SchoolPortal = (function () {
         });
         classesList = res.classesList || [];
         renderClassesList();
+        renderScheduleClassPicker();
         refreshGradeDatalist();
       } catch (err) {
         alert(err.message);
@@ -1334,9 +1392,32 @@ window.SchoolPortal = (function () {
         });
         classesList = res.classesList || [];
         renderClassesList();
+        renderScheduleClassPicker();
         refreshGradeDatalist();
       } catch (err) {
         alert(err.message);
+      }
+    });
+  }
+
+  if (el.opSClassesChecks) {
+    el.opSClassesChecks.addEventListener('change', e => {
+      const cb = e.target;
+      if (!cb || cb.name !== 'op-s-class') return;
+      const allCb = el.opSClassesChecks.querySelector('input[value="__ALL__"]');
+      const others = Array.from(el.opSClassesChecks.querySelectorAll('input[name="op-s-class"]:not([value="__ALL__"])'));
+      if (cb.value === '__ALL__') {
+        if (cb.checked) {
+          others.forEach(o => { o.checked = false; });
+        } else if (!others.some(o => o.checked)) {
+          cb.checked = true;
+        }
+      } else {
+        if (cb.checked && allCb) {
+          allCb.checked = false;
+        } else if (!others.some(o => o.checked) && allCb) {
+          allCb.checked = true;
+        }
       }
     });
   }
@@ -1351,6 +1432,7 @@ window.SchoolPortal = (function () {
       return;
     }
     const { subjectId, subjectName } = getSubjectFromControls(el.opSSubjectSelect, el.opSSubjectCustom);
+    const chosenClasses = getSelectedScheduleClasses();
     try {
       await apiJson('/api/portal/schedule-save', {
         method: 'POST',
@@ -1363,7 +1445,7 @@ window.SchoolPortal = (function () {
           subjectId,
           subjectName,
           examTitle: el.opSTitle ? el.opSTitle.value.trim() : '',
-          grade: editingScheduleGrade || 'Semua Kelas',
+          grade: chosenClasses.join(', '),
           examDate: el.opSDate.value,
           startTime: el.opSStartTime.value,
           endTime: el.opSEndTime.value,
@@ -1377,6 +1459,7 @@ window.SchoolPortal = (function () {
       if (el.opSTitle) el.opSTitle.value = '';
       el.opSFormTitle.textContent = '📅 Tambah Jadwal Ujian Siswa';
       el.btnOpCancelSchedule.classList.add('hidden');
+      renderScheduleClassPicker(['Semua Kelas']);
       await loadOperatorData();
     } catch (err) {
       alert(err.message);
@@ -1389,6 +1472,7 @@ window.SchoolPortal = (function () {
     if (el.opSTitle) el.opSTitle.value = '';
     el.opSFormTitle.textContent = '📅 Tambah Jadwal Ujian Siswa';
     el.btnOpCancelSchedule.classList.add('hidden');
+    renderScheduleClassPicker(['Semua Kelas']);
   });
 
   el.opSchedulesTbody.addEventListener('click', async e => {
@@ -1409,6 +1493,7 @@ window.SchoolPortal = (function () {
       if (el.opSTitle) el.opSTitle.value = s.examTitle || '';
       if (s.teacherId) el.opSTeacherSelect.value = String(s.teacherId);
       setSubjectControls(el.opSSubjectSelect, el.opSSubjectCustom, s.subjectName);
+      renderScheduleClassPicker([editingScheduleGrade]);
       el.opSDate.value = s.examDate;
       el.opSStartTime.value = s.startTime;
       el.opSEndTime.value = s.endTime;
