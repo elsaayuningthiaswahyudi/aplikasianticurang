@@ -54,6 +54,56 @@
     return 'Rp ' + Number(num || 0).toLocaleString('id-ID');
   }
 
+  function escHtml(val) {
+    return String(val ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function formatBankAccountsHtml(accounts, fallbackText) {
+    if (Array.isArray(accounts) && accounts.length > 0) {
+      return '<ul class="bank-dest-list">' + accounts.map(a => {
+        const title = escHtml(a.bankName || 'Bank');
+        const num = escHtml(a.accountNumber || '-');
+        const holder = a.accountHolder ? ` <span class="muted">(a.n. ${escHtml(a.accountHolder)})</span>` : '';
+        return `<li><strong>${title}</strong>: <code>${num}</code>${holder}</li>`;
+      }).join('') + '</ul>';
+    }
+    return escHtml(fallbackText || '-');
+  }
+
+  function populatePaymentMethodSelect(accounts, hasQris) {
+    if (!el.subMethod) return;
+    const prev = el.subMethod.value;
+    const opts = [];
+    opts.push({
+      value: 'QRIS / E-Wallet',
+      label: hasQris ? 'QRIS (Scan QR) / E-Wallet' : 'QRIS / DANA / GoPay / OVO'
+    });
+    if (Array.isArray(accounts) && accounts.length > 0) {
+      accounts.forEach(a => {
+        const label = [a.bankName, a.accountNumber].filter(Boolean).join(' — ');
+        const holder = a.accountHolder ? ` (a.n. ${a.accountHolder})` : '';
+        opts.push({
+          value: `Transfer ${a.bankName || 'Bank'} (${a.accountNumber || ''})`.trim(),
+          label: `Transfer ${label}${holder}`
+        });
+      });
+    } else {
+      opts.push({
+        value: 'Transfer Bank BCA/BRI/Mandiri',
+        label: 'Transfer Bank (BCA / BRI / Mandiri)'
+      });
+    }
+    el.subMethod.innerHTML = opts.map(o => `<option value="${escHtml(o.value)}">${escHtml(o.label)}</option>`).join('');
+    if (opts.some(o => o.value === prev)) {
+      el.subMethod.value = prev;
+    }
+  }
+
   function showPaywall(reasonMsg) {
     document.querySelectorAll('.view-section').forEach(v => v.classList.remove('active'));
     el.viewPaywall.classList.add('active');
@@ -95,6 +145,7 @@
       if (el.subMethodLabel) el.subMethodLabel.textContent = `Metode Pembayaran (${priceText}/bulan)`;
       if (el.btnCreateInvoiceSubmit) el.btnCreateInvoiceSubmit.textContent = `Buat Tagihan Pembayaran ${priceText} →`;
       if (el.actPriceNote) el.actPriceNote.textContent = `Masukkan kode lisensi bulanan yang diberikan oleh pemilik aplikasi setelah pembayaran ${priceText} terverifikasi.`;
+      populatePaymentMethodSelect(billingInfo.bankAccounts, Boolean(billingInfo.qrisImage));
     } catch (e) {}
   }
 
@@ -106,14 +157,28 @@
     el.invMethodDisplay.textContent = invoiceData.paymentMethod;
 
     const info = billingInfo || {};
-    const destLines = [];
-    if (invoiceData.paymentMethod.includes('Bank')) {
-      destLines.push(`<strong>Rekening Tujuan:</strong> ${invoiceData.bankInfo || info.bankInfo || '-'}`);
+    const bankAccounts = (Array.isArray(invoiceData.bankAccounts) && invoiceData.bankAccounts.length)
+      ? invoiceData.bankAccounts
+      : (info.bankAccounts || []);
+    const bankFallback = invoiceData.bankInfo || info.bankInfo || '-';
+    const ewalletText = invoiceData.ewalletInfo || info.ewalletInfo || '-';
+    const qrisImage = invoiceData.qrisImage || info.qrisImage || '';
+    const isBankMethod = /bank|transfer/i.test(invoiceData.paymentMethod || '') && !/qris/i.test(invoiceData.paymentMethod || '');
+
+    const blocks = [];
+    if (isBankMethod) {
+      blocks.push(`<div><strong>Rekening Bank Tujuan:</strong>${formatBankAccountsHtml(bankAccounts, bankFallback)}</div>`);
+      if (qrisImage) {
+        blocks.push(`<div class="qris-pay-box"><small class="muted">Alternatif Scan QRIS:</small><img class="qris-pay-img" src="${escHtml(qrisImage)}" alt="QRIS Pembayaran" /></div>`);
+      }
     } else {
-      destLines.push(`<strong>Pembayaran Digital / QRIS:</strong> ${invoiceData.ewalletInfo || info.ewalletInfo || '-'}`);
-      destLines.push(`<strong>Alternatif Bank:</strong> ${invoiceData.bankInfo || info.bankInfo || '-'}`);
+      blocks.push(`<div><strong>Pembayaran Digital / QRIS:</strong> ${escHtml(ewalletText)}</div>`);
+      if (qrisImage) {
+        blocks.push(`<div class="qris-pay-box"><strong>Scan QR QRIS di bawah ini:</strong><img class="qris-pay-img" src="${escHtml(qrisImage)}" alt="QRIS Pembayaran" /></div>`);
+      }
+      blocks.push(`<div style="margin-top:6px;"><strong>Alternatif Rekening Bank:</strong>${formatBankAccountsHtml(bankAccounts, bankFallback)}</div>`);
     }
-    el.invDestInfo.innerHTML = destLines.join('<br>');
+    el.invDestInfo.innerHTML = blocks.join('');
 
     const waNumber = (invoiceData.whatsappAdmin || info.whatsappAdmin || '6281200000000').replace(/[^0-9]/g, '');
     const amtText = formatRupiah(invoiceData.amountIdr || info.priceIdr || 300000);

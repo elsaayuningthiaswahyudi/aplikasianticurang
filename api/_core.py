@@ -5,6 +5,7 @@ Terhubung ke database billing yang sama dengan Panel Pemilik.
 """
 import datetime
 import http.cookies
+import json
 import os
 import secrets
 import sqlite3
@@ -44,9 +45,41 @@ DEFAULT_SETTINGS = {
     "price_idr": str(DEFAULT_PRICE_IDR),
     "duration_days": str(DEFAULT_DURATION_DAYS),
     "bank_info": "Bank BCA 1234-567-890 a.n. Pengelola SAS SMP",
+    "bank_accounts": json.dumps(
+        [{"bankName": "Bank BCA", "accountNumber": "1234-567-890", "accountHolder": "Pengelola SAS SMP"}],
+        ensure_ascii=False,
+    ),
     "ewallet_info": "QRIS / DANA / GoPay / OVO: 0812-0000-0000",
+    "qris_image": "",
     "whatsapp_admin": "6281200000000",
 }
+
+
+def parse_bank_accounts(raw_val):
+    if not raw_val:
+        return []
+    try:
+        items = json.loads(raw_val) if isinstance(raw_val, str) else raw_val
+    except Exception:
+        return []
+    if not isinstance(items, list):
+        return []
+    cleaned = []
+    for item in items[:20]:
+        if not isinstance(item, dict):
+            continue
+        bank_name = str(item.get("bankName") or "").strip()[:80]
+        acc_num = str(item.get("accountNumber") or "").strip()[:60]
+        acc_holder = str(item.get("accountHolder") or "").strip()[:100]
+        if bank_name or acc_num:
+            cleaned.append(
+                {
+                    "bankName": bank_name,
+                    "accountNumber": acc_num,
+                    "accountHolder": acc_holder,
+                }
+            )
+    return cleaned
 
 _PG_INITIALIZED = False
 
@@ -409,7 +442,9 @@ def handle_api_get(route: str, qs: dict, headers):
                     "priceIdr": int(DEFAULT_SETTINGS["price_idr"]),
                     "durationDays": int(DEFAULT_SETTINGS["duration_days"]),
                     "bankInfo": DEFAULT_SETTINGS["bank_info"],
+                    "bankAccounts": parse_bank_accounts(DEFAULT_SETTINGS["bank_accounts"]),
                     "ewalletInfo": DEFAULT_SETTINGS["ewallet_info"],
+                    "qrisImage": DEFAULT_SETTINGS["qris_image"],
                     "whatsappAdmin": DEFAULT_SETTINGS["whatsapp_admin"],
                     "storageMode": "ephemeral",
                 },
@@ -430,7 +465,9 @@ def handle_api_get(route: str, qs: dict, headers):
                 "priceIdr": int(settings.get("price_idr", DEFAULT_PRICE_IDR)),
                 "durationDays": int(settings.get("duration_days", DEFAULT_DURATION_DAYS)),
                 "bankInfo": settings.get("bank_info", ""),
+                "bankAccounts": parse_bank_accounts(settings.get("bank_accounts", "")),
                 "ewalletInfo": settings.get("ewallet_info", ""),
+                "qrisImage": settings.get("qris_image", ""),
                 "whatsappAdmin": settings.get("whatsapp_admin", ""),
                 "storageMode": mode,
             },
@@ -470,9 +507,11 @@ def handle_api_get(route: str, qs: dict, headers):
             return 400, {"error": "invoiceId wajib diisi"}, None
 
         extra_headers = []
+        settings = {}
         if mode == "postgres":
             init_pg_db()
             with get_pg_conn() as conn:
+                settings = _get_settings_dict(conn.execute("SELECT key, value FROM settings").fetchall())
                 inv = conn.execute(
                     """
                     SELECT i.*, s.customer_name, s.email, s.phone, s.license_key, s.status AS sub_status,
@@ -501,6 +540,7 @@ def handle_api_get(route: str, qs: dict, headers):
         else:
             init_sqlite_db()
             conn = get_sqlite_db()
+            settings = _get_settings_dict(conn.execute("SELECT key, value FROM settings").fetchall())
             inv = conn.execute(
                 """
                 SELECT i.*, s.customer_name, s.email, s.phone, s.license_key, s.status AS sub_status,
@@ -539,6 +579,11 @@ def handle_api_get(route: str, qs: dict, headers):
                 "paid": paid_active,
                 "licenseKey": inv["license_key"] if paid_active else None,
                 "expiresAt": inv["expires_at"] if paid_active else None,
+                "bankInfo": settings.get("bank_info", ""),
+                "bankAccounts": parse_bank_accounts(settings.get("bank_accounts", "")),
+                "ewalletInfo": settings.get("ewallet_info", ""),
+                "qrisImage": settings.get("qris_image", ""),
+                "whatsappAdmin": settings.get("whatsapp_admin", ""),
             },
             extra_headers or None,
         )
@@ -685,7 +730,9 @@ def handle_api_post(route: str, headers, body: dict):
                 "durationDays": int(settings.get("duration_days", DEFAULT_DURATION_DAYS)),
                 "paymentMethod": method,
                 "bankInfo": settings.get("bank_info", ""),
+                "bankAccounts": parse_bank_accounts(settings.get("bank_accounts", "")),
                 "ewalletInfo": settings.get("ewallet_info", ""),
+                "qrisImage": settings.get("qris_image", ""),
                 "whatsappAdmin": settings.get("whatsapp_admin", ""),
             },
             None,
@@ -711,6 +758,7 @@ def handle_api_post(route: str, headers, body: dict):
         else:
             init_sqlite_db()
             conn = get_sqlite_db()
+            settings = _get_settings_dict(conn.execute("SELECT key, value FROM settings").fetchall())
             inv = conn.execute("SELECT * FROM invoices WHERE invoice_id = ?", (invoice_id,)).fetchone()
             if not inv:
                 conn.close()
