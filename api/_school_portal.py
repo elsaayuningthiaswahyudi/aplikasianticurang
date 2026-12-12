@@ -88,6 +88,7 @@ def init_portal_tables_sqlite(conn):
             teacher_nip TEXT DEFAULT '',
             subject_name TEXT NOT NULL,
             subject_id TEXT DEFAULT '',
+            exam_title TEXT NOT NULL DEFAULT '',
             grade TEXT NOT NULL,
             exam_date TEXT NOT NULL,
             start_time TEXT NOT NULL DEFAULT '00:00',
@@ -160,6 +161,9 @@ def init_portal_tables_sqlite(conn):
             ON portal_exam_tokens (school_id, grade_key, subject_key);
         """
     )
+    cols = {r[1] if not isinstance(r, dict) else r["name"] for r in conn.execute("PRAGMA table_info(portal_schedules)").fetchall()}
+    if "exam_title" not in cols:
+        conn.execute("ALTER TABLE portal_schedules ADD COLUMN exam_title TEXT NOT NULL DEFAULT ''")
 
 
 def init_portal_tables_pg(cur):
@@ -187,6 +191,7 @@ def init_portal_tables_pg(cur):
             teacher_nip TEXT DEFAULT '',
             subject_name TEXT NOT NULL,
             subject_id TEXT DEFAULT '',
+            exam_title TEXT NOT NULL DEFAULT '',
             grade TEXT NOT NULL,
             exam_date TEXT NOT NULL,
             start_time TEXT NOT NULL DEFAULT '00:00',
@@ -259,6 +264,7 @@ def init_portal_tables_pg(cur):
             ON portal_exam_tokens (school_id, grade_key, subject_key);
         """
     )
+    cur.execute("ALTER TABLE portal_schedules ADD COLUMN IF NOT EXISTS exam_title TEXT NOT NULL DEFAULT ''")
 
 
 def _format_teacher(row) -> dict:
@@ -337,6 +343,10 @@ def _format_schedule(row, q_counts: dict = None, tokens_map: dict = None, includ
     sk = _norm_key(row["subject_name"])
     q_cnt = q_counts.get(f"{gk}||{sk}", 0) if q_counts is not None else 0
     tok = tokens_map.get(f"{gk}||{sk}", "") if tokens_map is not None else ""
+    try:
+        exam_title = row["exam_title"] or ""
+    except Exception:
+        exam_title = ""
     out = {
         "id": row["id"],
         "teacherId": row["teacher_id"],
@@ -344,6 +354,7 @@ def _format_schedule(row, q_counts: dict = None, tokens_map: dict = None, includ
         "teacherNip": row["teacher_nip"] or "",
         "subjectName": row["subject_name"],
         "subjectId": row["subject_id"] or "",
+        "examTitle": exam_title,
         "grade": row["grade"],
         "examDate": row["exam_date"],
         "startTime": row["start_time"],
@@ -438,8 +449,8 @@ def handle_portal_get(route: str, qs: dict, headers, deps: dict):
             if sub_row["status"] != "active":
                 return 403, {"error": "Lisensi sekolah sedang tidak aktif. Hubungi Operator Sekolah."}, None
 
-            # Kumpulkan kelas dari jadwal & guru yang ada, minimal Kelas 7, 8, 9
-            class_set = {"Kelas 7", "Kelas 8", "Kelas 9"}
+            # Kumpulkan seluruh kelas terdaftar di jadwal & data guru (fallback 7/8/9 hanya bila masih kosong)
+            class_set = set()
             s_rows = conn.execute(
                 _sql(mode, "SELECT DISTINCT grade FROM portal_schedules WHERE school_id = ?"),
                 (sid,),
@@ -458,6 +469,8 @@ def handle_portal_get(route: str, qs: dict, headers, deps: dict):
                             class_set.add(str(c).strip())
                 except Exception:
                     pass
+            if not class_set:
+                class_set = {"Kelas 7", "Kelas 8", "Kelas 9"}
 
             return (
                 200,
@@ -1344,7 +1357,8 @@ def handle_portal_post(route: str, headers, body: dict, deps: dict):
             teacher_nip = str(body.get("teacherNip") or "").strip()
             subject_name = str(body.get("subjectName") or "").strip()
             subject_id = str(body.get("subjectId") or "").strip()
-            grade = str(body.get("grade") or "").strip()
+            exam_title = str(body.get("examTitle") or "").strip()
+            grade_raw = str(body.get("grade") or "").strip()
             exam_date = str(body.get("examDate") or "").strip()
             start_time = str(body.get("startTime") or "00:00").strip()
             end_time = str(body.get("endTime") or "23:59").strip()
@@ -1367,7 +1381,7 @@ def handle_portal_post(route: str, headers, body: dict, deps: dict):
                     teacher_name = t_row["teacher_name"]
                     teacher_nip = t_row["nip"]
 
-            if not teacher_name or not subject_name or not grade or len(exam_date) != 10:
+            if not teacher_name or not subject_name or not grade_raw or len(exam_date) != 10:
                 return 400, {"error": "Guru, Mata Pelajaran, Kelas, dan Tanggal Ujian wajib diisi."}, None
 
             try:
@@ -1375,6 +1389,8 @@ def handle_portal_post(route: str, headers, body: dict, deps: dict):
             except (TypeError, ValueError):
                 sched_id = 0
 
+            q_counts = _get_question_counts_map(conn, mode, sid)
+            tokens_map = _get_tokens_map(conn, mode, sid)
             if sched_id > 0:
                 conn.execute(
                     _sql(
@@ -1382,43 +1398,64 @@ def handle_portal_post(route: str, headers, body: dict, deps: dict):
                         """
                         UPDATE portal_schedules
                         SET teacher_id = ?, teacher_name = ?, teacher_nip = ?, subject_name = ?, subject_id = ?,
-                            grade = ?, exam_date = ?, start_time = ?, end_time = ?, duration_minutes = ?,
+                            exam_title = ?, grade = ?, exam_date = ?, start_time = ?, end_time = ?, duration_minutes = ?,
                             max_exits = ?, is_active = ?, updated_at = ?
                         WHERE id = ? AND school_id = ?
                         """,
                     ),
                     (
                         tid, teacher_name, teacher_nip, subject_name, subject_id,
-                        grade, exam_date, start_time, end_time, duration_minutes,
+                        exam_title, grade_raw, exam_date, start_time, end_time, duration_minutes,
                         max_exits, is_active, now_str, sched_id, sid,
                     ),
                 )
-            else:
-                insert_sql = _sql(
-                    mode,
-                    """
-                    INSERT INTO portal_schedules (
-                        school_id, teacher_id, teacher_name, teacher_nip, subject_name, subject_id,
-                        grade, exam_date, start_time, end_time, duration_minutes, max_exits, is_active,
-                        created_at, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
-                )
+                conn.commit()
+                row = conn.execute(_sql(mode, "SELECT * FROM portal_schedules WHERE id = ?"), (sched_id,)).fetchone()
+                fmt = _format_schedule(row, q_counts, tokens_map, include_token=True)
+                return 200, {"ok": True, "schedule": fmt, "schedules": [fmt], "count": 1}, None
+
+            grade_list = []
+            seen_g = set()
+            for g in grade_raw.split(","):
+                g_clean = g.strip()
+                if g_clean and _norm_key(g_clean) not in seen_g:
+                    seen_g.add(_norm_key(g_clean))
+                    grade_list.append(g_clean)
+            if not grade_list:
+                return 400, {"error": "Minimal 1 kelas wajib diisi."}, None
+
+            created_rows = []
+            insert_sql = _sql(
+                mode,
+                """
+                INSERT INTO portal_schedules (
+                    school_id, teacher_id, teacher_name, teacher_nip, subject_name, subject_id,
+                    exam_title, grade, exam_date, start_time, end_time, duration_minutes, max_exits, is_active,
+                    created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+            )
+            for grade_item in grade_list:
                 params = (
                     sid, tid, teacher_name, teacher_nip, subject_name, subject_id,
-                    grade, exam_date, start_time, end_time, duration_minutes, max_exits, is_active,
+                    exam_title, grade_item, exam_date, start_time, end_time, duration_minutes, max_exits, is_active,
                     now_str, now_str,
                 )
                 if mode == "postgres":
-                    sched_id = conn.execute(insert_sql + " RETURNING id", params).fetchone()["id"]
+                    new_id = conn.execute(insert_sql + " RETURNING id", params).fetchone()["id"]
                 else:
                     cur = conn.cursor()
                     cur.execute(insert_sql, params)
-                    sched_id = cur.lastrowid
+                    new_id = cur.lastrowid
+                row = conn.execute(_sql(mode, "SELECT * FROM portal_schedules WHERE id = ?"), (new_id,)).fetchone()
+                created_rows.append(_format_schedule(row, q_counts, tokens_map, include_token=True))
             conn.commit()
-            q_counts = _get_question_counts_map(conn, mode, sid)
-            row = conn.execute(_sql(mode, "SELECT * FROM portal_schedules WHERE id = ?"), (sched_id,)).fetchone()
-            return 200, {"ok": True, "schedule": _format_schedule(row, q_counts)}, None
+            return 200, {
+                "ok": True,
+                "schedule": created_rows[0],
+                "schedules": created_rows,
+                "count": len(created_rows),
+            }, None
 
         if route == "portal/schedule-delete":
             try:

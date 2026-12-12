@@ -161,7 +161,8 @@ window.StudentPortal = (function () {
           <span class="status-badge ${badgeClass}">${escapeHtml(badgeText)}</span>
         </div>
         <div class="subject-info" style="margin-top:12px;">
-          <h4>${escapeHtml(ex.subjectName)}</h4>
+          <h4>${escapeHtml(ex.examTitle || ex.subjectName)}</h4>
+          ${ex.examTitle ? `<p class="muted" style="margin-bottom:2px;">Mapel: <strong>${escapeHtml(ex.subjectName)}</strong></p>` : ''}
           <p class="muted">Guru: <strong>${escapeHtml(ex.teacherName)}</strong>${ex.teacherNip ? ' (' + escapeHtml(ex.teacherNip) + ')' : ''}</p>
           <p class="subject-meta-line">${escapeHtml(ex.grade)} • ${escapeHtml(formatDateIndo(ex.examDate))} • Pukul ${escapeHtml(ex.startTime)}–${escapeHtml(ex.endTime)} • ${ex.questionCount} Soal • ${ex.durationMinutes} Menit</p>
         </div>
@@ -231,7 +232,7 @@ window.StudentPortal = (function () {
   function openStudentTokenModal(schedObj, errorMsg = '') {
     pendingTokenScheduleId = schedObj ? schedObj.id : pendingTokenScheduleId;
     if (el.spTokenSubjLabel && schedObj) {
-      el.spTokenSubjLabel.textContent = `${schedObj.subjectName} • ${schedObj.grade}`;
+      el.spTokenSubjLabel.textContent = `${schedObj.examTitle ? schedObj.examTitle + ' — ' + schedObj.subjectName : schedObj.subjectName} • ${schedObj.grade}`;
     }
     if (errorMsg) {
       el.spTokenError.textContent = errorMsg;

@@ -237,7 +237,9 @@ window.StudentExam = (function () {
 
   function openPreExamModal(examMeta, questions) {
     el.preGradeBadge.textContent = examMeta.grade;
-    el.preSubjectName.textContent = examMeta.subjectName;
+    el.preSubjectName.textContent = examMeta.examTitle
+      ? `${examMeta.examTitle} — ${examMeta.subjectName}`
+      : examMeta.subjectName;
     el.preSubjectMeta.textContent = `${questions.length} Soal Pilihan Ganda • Durasi ${examMeta.durationMinutes} Menit`;
     const maxEx = Number(examMeta.maxExits || 3);
     el.preMaxExits.textContent = String(maxEx);
@@ -268,7 +270,9 @@ window.StudentExam = (function () {
     await window.AntiCheatGuard.enterFullscreen();
 
     el.examGradeTag.textContent = activeExam.grade;
-    el.examSubjectTitle.textContent = activeExam.subjectName;
+    el.examSubjectTitle.textContent = activeExam.examTitle
+      ? `${activeExam.examTitle} (${activeExam.subjectName})`
+      : activeExam.subjectName;
     el.examStudentMeta.textContent = `${currentStudent.name} • Nomor Ujian: ${currentStudent.nisn}`;
 
     renderExitChip(activeExam.exitCount, activeExam.maxExits);
@@ -870,6 +874,7 @@ window.StudentExam = (function () {
         submitEndpoint: '/api/portal/student-exam-submit',
         schoolCode: opts.schoolCode,
         scheduleId: sched.id,
+        examTitle: sched.examTitle || '',
         subjectName: sched.subjectName,
         teacherName: sched.teacherName,
         grade: sched.grade,
@@ -894,6 +899,7 @@ window.StudentExam = (function () {
     }
     openPreExamModal({
       grade: sched.grade,
+      examTitle: sched.examTitle || '',
       subjectName: sched.subjectName,
       durationMinutes: sched.durationMinutes,
       maxExits: sched.maxExits

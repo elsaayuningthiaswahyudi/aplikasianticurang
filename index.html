@@ -276,6 +276,10 @@
           <form id="op-schedule-form" class="adm-subpanel">
             <h4 id="op-s-form-title">📅 Tambah Jadwal Ujian Siswa</h4>
             <input type="hidden" id="op-s-edit-id" value="" />
+            <div class="form-group">
+              <label for="op-s-title">Judul Ujian</label>
+              <input id="op-s-title" type="text" placeholder="Contoh: Penilaian Akhir Semester (PAS) / Ujian Harian Bab 1" />
+            </div>
             <div class="adm-options-grid">
               <div class="form-group">
                 <label for="op-s-teacher-select">Pilih Guru Pengampu *</label>
@@ -287,12 +291,15 @@
                 <input id="op-s-subject-custom" type="text" class="hidden" style="margin-top:8px;" placeholder="Ketik nama mata pelajaran..." />
               </div>
               <div class="form-group">
-                <label for="op-s-grade">Kelas *</label>
-                <input id="op-s-grade" type="text" list="op-grade-datalist" value="Kelas 7" placeholder="Contoh: Kelas 7" required />
+                <label for="op-s-grade">Kelas * <small class="muted">(Ketik kelas apa saja, pisahkan koma jika &gt; 1 kelas)</small></label>
+                <input id="op-s-grade" type="text" list="op-grade-datalist" placeholder="Contoh: Kelas 7, 8A, X IPA 1, Kelas 12" required />
                 <datalist id="op-grade-datalist">
                   <option value="Kelas 7"></option>
                   <option value="Kelas 8"></option>
                   <option value="Kelas 9"></option>
+                  <option value="Kelas 10"></option>
+                  <option value="Kelas 11"></option>
+                  <option value="Kelas 12"></option>
                 </datalist>
               </div>
               <div class="form-group">
@@ -335,7 +342,7 @@
                   <th>Hari &amp; Tanggal</th>
                   <th>Pukul</th>
                   <th>Kelas</th>
-                  <th>Mata Pelajaran</th>
+                  <th>Judul &amp; Mata Pelajaran</th>
                   <th>Guru (NIP)</th>
                   <th>Soal Tersimpan</th>
                   <th>Status</th>

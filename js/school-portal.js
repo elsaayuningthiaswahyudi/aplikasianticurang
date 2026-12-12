@@ -58,6 +58,7 @@ window.SchoolPortal = (function () {
     opScheduleForm: document.getElementById('op-schedule-form'),
     opSFormTitle: document.getElementById('op-s-form-title'),
     opSEditId: document.getElementById('op-s-edit-id'),
+    opSTitle: document.getElementById('op-s-title'),
     opSTeacherSelect: document.getElementById('op-s-teacher-select'),
     opSSubjectSelect: document.getElementById('op-s-subject-select'),
     opSSubjectCustom: document.getElementById('op-s-subject-custom'),
@@ -286,10 +287,20 @@ window.SchoolPortal = (function () {
 
     updatePortalLinksUI();
     renderTeachersTable();
+    refreshGradeDatalist();
     populateScheduleTeacherDropdown();
     renderSchedulesTable();
     renderGuruAssignedPills();
     updateGuruScheduleBanner();
+  }
+
+  function refreshGradeDatalist() {
+    const dl = document.getElementById('op-grade-datalist');
+    if (!dl) return;
+    const set = new Set(['Kelas 7', 'Kelas 8', 'Kelas 9', 'Kelas 10', 'Kelas 11', 'Kelas 12']);
+    teachersList.forEach(t => (t.classes || []).forEach(c => { if (String(c).trim()) set.add(String(c).trim()); }));
+    schedulesList.forEach(s => { if (s.grade && s.grade.trim()) set.add(s.grade.trim()); });
+    dl.innerHTML = Array.from(set).map(g => `<option value="${escapeHtml(g)}"></option>`).join('');
   }
 
   function renderTeachersTable() {
@@ -336,8 +347,8 @@ window.SchoolPortal = (function () {
     const t = teachersList.find(x => x.id === tid);
     if (!t) return;
     setSubjectControls(el.opSSubjectSelect, el.opSSubjectCustom, t.subjectName);
-    if (t.classes && t.classes.length > 0 && !el.opSEditId.value) {
-      el.opSGrade.value = t.classes[0];
+    if (t.classes && t.classes.length > 0 && !el.opSEditId.value && !el.opSGrade.value.trim()) {
+      el.opSGrade.value = t.classes.join(', ');
     }
   }
 
@@ -358,11 +369,14 @@ window.SchoolPortal = (function () {
       const tokBadge = s.examToken
         ? `<br><small style="color:#7f1d1d;font-weight:700;">🔑 ${escapeHtml(s.examToken)}</small>`
         : '';
+      const titleLine = s.examTitle
+        ? `<strong>${escapeHtml(s.examTitle)}</strong><br><small class="muted">${escapeHtml(s.subjectName)}</small>`
+        : `<strong>${escapeHtml(s.subjectName)}</strong>`;
       tr.innerHTML = `
         <td><strong>${escapeHtml(formatDateIndo(s.examDate))}</strong><br><small class="muted">${escapeHtml(s.examDate)}</small></td>
         <td><strong>${escapeHtml(s.startTime)} – ${escapeHtml(s.endTime)}</strong><br><small>${s.durationMinutes} mnt</small></td>
         <td><strong>${escapeHtml(s.grade)}</strong></td>
-        <td>${escapeHtml(s.subjectName)}</td>
+        <td>${titleLine}</td>
         <td>${escapeHtml(s.teacherName)}<br><small>${escapeHtml(s.teacherNip)}</small></td>
         <td>${qBadge}${tokBadge}</td>
         <td>${statusBadge}</td>
@@ -517,7 +531,7 @@ window.SchoolPortal = (function () {
       s => normKey(s.grade) === normKey(grade) && normKey(s.subjectName) === normKey(subjectName)
     );
     if (matching.length > 0) {
-      const desc = matching.map(s => `${formatDateIndo(s.examDate)} pukul ${s.startTime}–${s.endTime} (${s.teacherName})`).join(' | ');
+      const desc = matching.map(s => `${s.examTitle ? '[' + s.examTitle + '] ' : ''}${formatDateIndo(s.examDate)} pukul ${s.startTime}–${s.endTime} (${s.teacherName})`).join(' | ');
       el.pgScheduleInfoBanner.classList.remove('warning');
       el.pgScheduleInfoBanner.classList.add('info');
       el.pgScheduleInfoText.textContent = `📅 Terjadwal di Portal Operator: ${desc}`;
@@ -1239,6 +1253,7 @@ window.SchoolPortal = (function () {
           teacherNip: tObj.nip,
           subjectId,
           subjectName,
+          examTitle: el.opSTitle ? el.opSTitle.value.trim() : '',
           grade: el.opSGrade.value.trim(),
           examDate: el.opSDate.value,
           startTime: el.opSStartTime.value,
@@ -1249,6 +1264,7 @@ window.SchoolPortal = (function () {
         })
       });
       el.opSEditId.value = '';
+      if (el.opSTitle) el.opSTitle.value = '';
       el.opSFormTitle.textContent = '📅 Tambah Jadwal Ujian Siswa';
       el.btnOpCancelSchedule.classList.add('hidden');
       await loadOperatorData();
@@ -1259,6 +1275,7 @@ window.SchoolPortal = (function () {
 
   el.btnOpCancelSchedule.addEventListener('click', () => {
     el.opSEditId.value = '';
+    if (el.opSTitle) el.opSTitle.value = '';
     el.opSFormTitle.textContent = '📅 Tambah Jadwal Ujian Siswa';
     el.btnOpCancelSchedule.classList.add('hidden');
   });
@@ -1275,8 +1292,9 @@ window.SchoolPortal = (function () {
       switchTab('guru');
     } else if (action === 'edit' && s) {
       el.opSEditId.value = String(s.id);
-      el.opSFormTitle.textContent = `✏️ Edit Jadwal: ${s.subjectName} (${s.grade})`;
+      el.opSFormTitle.textContent = `✏️ Edit Jadwal: ${s.examTitle || s.subjectName} (${s.grade})`;
       el.btnOpCancelSchedule.classList.remove('hidden');
+      if (el.opSTitle) el.opSTitle.value = s.examTitle || '';
       if (s.teacherId) el.opSTeacherSelect.value = String(s.teacherId);
       setSubjectControls(el.opSSubjectSelect, el.opSSubjectCustom, s.subjectName);
       el.opSGrade.value = s.grade;
