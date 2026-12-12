@@ -2285,3 +2285,196 @@ body:has(#view-paywall.active) {
     animation: none !important;
   }
 }
+
+/* ==================== TEMA BATIK TAPIS & SIGER: PORTAL OPERATOR & PORTAL GURU ==================== */
+body:has(#view-school-system.active) {
+  background-color: #fbf6eb;
+  background-image:
+    radial-gradient(circle at 12% 14%, rgba(217, 119, 6, 0.14) 0%, transparent 42%),
+    radial-gradient(circle at 88% 22%, rgba(127, 29, 29, 0.10) 0%, transparent 46%),
+    url("data:image/svg+xml,%3Csvg width='72' height='48' viewBox='0 0 72 48' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M0 48 L18 16 L36 48 L54 16 L72 48' fill='none' stroke='%23b45309' stroke-width='1' stroke-opacity='0.10'/%3E%3Cpolygon points='18,4 24,10 18,16 12,10' fill='%237f1d1d' fill-opacity='0.06'/%3E%3Cpolygon points='54,4 60,10 54,16 48,10' fill='%237f1d1d' fill-opacity='0.06'/%3E%3C/svg%3E");
+}
+
+#view-school-system .admin-tab {
+  background: #fdf6e7;
+  border: 1.5px solid #e4cb98;
+  color: #5c1a1b;
+}
+
+#view-school-system .admin-tab:hover {
+  background: #faeccd;
+  border-color: #d4a017;
+}
+
+#view-school-system .admin-tab.active {
+  background: linear-gradient(135deg, #7f1d1d 0%, #991b1b 100%);
+  color: #fef3c7;
+  border-color: #d4a017;
+  box-shadow: 0 4px 14px rgba(127, 29, 29, 0.28);
+}
+
+#view-school-system .card {
+  background: linear-gradient(170deg, #fffdf8 0%, #fdf5e4 100%);
+  border: 1.5px solid #e6c687;
+  border-top: 5px solid #881337;
+  box-shadow: 0 12px 30px rgba(92, 17, 27, 0.08);
+}
+
+#view-school-system .publish-action-card {
+  background:
+    repeating-linear-gradient(
+      -45deg,
+      rgba(217, 119, 6, 0.035) 0px,
+      rgba(217, 119, 6, 0.035) 8px,
+      transparent 8px,
+      transparent 18px
+    ),
+    linear-gradient(165deg, #fffdf7 0%, #fdf2d6 100%);
+  border: 2px solid #d4a017;
+  border-top: 5px solid #7f1d1d;
+  box-shadow: 0 14px 34px rgba(107, 17, 28, 0.11);
+}
+
+#view-school-system .published-link-head {
+  color: #5c111b;
+}
+
+#view-school-system .published-link-box {
+  background: rgba(255, 253, 248, 0.92);
+  border: 1.5px solid #e4cb98;
+  border-left: 4px solid #d4a017;
+}
+
+#view-school-system .link-copy-row input {
+  background: #fffdf8;
+  border: 1.5px solid #dec596;
+  color: #3f0d12;
+}
+
+#view-school-system .pill-badge {
+  background: linear-gradient(135deg, #7f1d1d 0%, #991b1b 100%);
+  color: #fef08a;
+  border: 1px solid #d4a017;
+  box-shadow: 0 2px 8px rgba(127, 29, 29, 0.18);
+}
+
+#view-school-system .card h3,
+#view-school-system .card h4 {
+  color: #450a0a;
+}
+
+#view-school-system .adm-subpanel {
+  background: rgba(255, 253, 248, 0.88);
+  border: 1.5px solid #ead4a6;
+  border-left: 4px solid #d4a017;
+  box-shadow: 0 3px 12px rgba(120, 53, 15, 0.05);
+}
+
+#view-school-system .form-group label,
+#view-school-system .control-group label {
+  color: #451a03;
+}
+
+#view-school-system input[type="text"],
+#view-school-system input[type="email"],
+#view-school-system input[type="number"],
+#view-school-system input[type="date"],
+#view-school-system input[type="time"],
+#view-school-system select,
+#view-school-system textarea,
+#view-school-system .op-classes-checks {
+  background: #ffffff;
+  border-color: #dec596;
+  color: #291408;
+}
+
+#view-school-system input:focus,
+#view-school-system select:focus,
+#view-school-system textarea:focus {
+  outline: 2px solid #eab308;
+  border-color: #d97706;
+}
+
+#view-school-system input[type="checkbox"] {
+  accent-color: #881337;
+}
+
+#view-school-system .btn-primary {
+  background: linear-gradient(135deg, #7f1d1d 0%, #b45309 62%, #d97706 100%);
+  border-color: #f59e0b;
+  color: #fffbeb;
+  box-shadow: 0 4px 14px rgba(127, 29, 29, 0.22);
+}
+
+#view-school-system .btn-primary:hover:not(:disabled) {
+  background: linear-gradient(135deg, #691414 0%, #92400e 60%, #b45309 100%);
+  transform: translateY(-1px);
+  box-shadow: 0 6px 18px rgba(127, 29, 29, 0.30);
+}
+
+#view-school-system .btn-outline {
+  background: #fffdf8;
+  color: #5c1a1b;
+  border-color: #dec596;
+}
+
+#view-school-system .btn-outline:hover:not(:disabled) {
+  background: #fdf2d6;
+  border-color: #d4a017;
+}
+
+#view-school-system .proctor-table th {
+  background: linear-gradient(180deg, #faeccd 0%, #f4dfb2 100%);
+  color: #450a0a;
+  border-bottom: 2px solid #d4a017;
+}
+
+#view-school-system .proctor-table td {
+  border-bottom-color: #f1e3c4;
+}
+
+#view-school-system .proctor-table tbody tr:hover {
+  background: #fef9ec;
+}
+
+#view-school-system .alert-banner.info {
+  background: #fef8e7;
+  border: 1.5px solid #e4b855;
+  color: #5c1a1b;
+}
+
+#view-school-system .file-upload-drop {
+  background: #fffdf8;
+  border: 2px dashed #d4a017;
+}
+
+#view-school-system .adm-q-summary {
+  background: linear-gradient(135deg, #fdf3d7 0%, #f6e1ad 100%);
+  border: 1.5px solid #d4a017;
+  color: #450a0a;
+}
+
+#view-school-system .adm-q-card {
+  background: #fffdf8;
+  border: 1.5px solid #ead4a6;
+  border-left: 4px solid #d4a017;
+}
+
+#view-school-system .adm-q-opt {
+  background: #fdf7ea;
+  border-color: #ecd7ad;
+}
+
+#view-school-system .grade-quick-pills button,
+#view-school-system .grade-quick-pills .grade-pill-btn {
+  border-color: #dec596;
+}
+
+#view-school-system .stat-box {
+  background: #fffdf8;
+  border: 1.5px solid #e4cb98;
+}
+
+#view-school-system .stat-val {
+  color: #7f1d1d;
+}
