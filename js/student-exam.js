@@ -487,8 +487,15 @@ window.StudentExam = (function () {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'q-nav-btn';
-      if (activeExam.answers[i] !== null) btn.classList.add('answered');
-      if (activeExam.flagged[i]) btn.classList.add('flagged');
+      const isFlagged = Boolean(activeExam.flagged[i]);
+      const isAnswered = activeExam.answers[i] !== null && activeExam.answers[i] !== undefined;
+      if (isFlagged) {
+        btn.classList.add('flagged');
+      } else if (isAnswered) {
+        btn.classList.add('answered');
+      } else {
+        btn.classList.add('unanswered');
+      }
       if (i === activeExam.currentIndex) btn.classList.add('current');
       btn.textContent = String(i + 1);
       btn.addEventListener('click', () => {
