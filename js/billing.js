@@ -9,6 +9,8 @@
     paywallReasonBox: document.getElementById('paywall-reason-box'),
     paywallReasonText: document.getElementById('paywall-reason-text'),
     paywallPriceText: document.getElementById('paywall-price-text'),
+    paywallPriceSub: document.getElementById('paywall-price-sub'),
+    planSelectorList: document.getElementById('plan-selector-list'),
     tabBtnSubscribe: document.getElementById('tab-btn-subscribe'),
     tabBtnActivate: document.getElementById('tab-btn-activate'),
     tabPaneSubscribe: document.getElementById('tab-pane-subscribe'),
@@ -25,6 +27,7 @@
 
     invoiceBox: document.getElementById('invoice-payment-box'),
     invIdDisplay: document.getElementById('inv-id-display'),
+    invPlanDisplay: document.getElementById('inv-plan-display'),
     invAmountDisplay: document.getElementById('inv-amount-display'),
     invMethodDisplay: document.getElementById('inv-method-display'),
     invDestInfo: document.getElementById('inv-destination-info'),
@@ -52,6 +55,7 @@
 
   let currentInvoiceId = localStorage.getItem('sas_pending_invoice_id') || null;
   let billingInfo = null;
+  let selectedPlanId = '';
   let onUnlockedCallback = null;
 
   function formatRupiah(num) {
@@ -145,6 +149,77 @@
     }
   }
 
+  function getAvailablePlans() {
+    if (billingInfo && Array.isArray(billingInfo.subscriptionPlans) && billingInfo.subscriptionPlans.length) {
+      return billingInfo.subscriptionPlans;
+    }
+    return [
+      { id: '1_month', label: '1 Bulan', periodSuffix: '/bulan', durationDays: 30, priceIdr: Number((billingInfo && billingInfo.priceIdr) || 300000), badge: '' },
+      { id: '6_months', label: '6 Bulan', periodSuffix: '/6 bulan', durationDays: 180, priceIdr: 1350000, badge: 'Hemat 1,5 bulan / 25%' },
+      { id: '1_year', label: '1 Tahun', periodSuffix: '/tahun', durationDays: 365, priceIdr: 2500000, badge: 'Hemat >3,5 bulan / ~30%' }
+    ];
+  }
+
+  function getSelectedPlan() {
+    const plans = getAvailablePlans();
+    return plans.find(p => p.id === selectedPlanId) || plans[0];
+  }
+
+  function updateSelectedPlanUI() {
+    const plan = getSelectedPlan();
+    if (!plan) return;
+    selectedPlanId = plan.id;
+    const priceText = formatRupiah(plan.priceIdr);
+    const suffix = plan.periodSuffix || (plan.durationDays === 30 ? '/bulan' : ` (${plan.durationDays} hari)`);
+    if (el.paywallPriceText) el.paywallPriceText.textContent = `${priceText}${suffix.startsWith('/') ? ' ' + suffix : suffix}`;
+    if (el.paywallPriceSub) el.paywallPriceSub.textContent = `Masa aktif ${plan.durationDays} hari penuh • Tanpa batas jumlah guru & siswa`;
+    if (el.subMethodLabel) el.subMethodLabel.textContent = `Metode Pembayaran (${priceText} — ${plan.label})`;
+    if (el.btnCreateInvoiceSubmit) el.btnCreateInvoiceSubmit.textContent = `Buat Tagihan Pembayaran ${priceText} →`;
+    if (el.planSelectorList) {
+      el.planSelectorList.querySelectorAll('.plan-option-card').forEach(card => {
+        const isSel = card.dataset.planId === selectedPlanId;
+        card.classList.toggle('selected', isSel);
+        const radio = card.querySelector('input[type="radio"]');
+        if (radio) radio.checked = isSel;
+      });
+    }
+  }
+
+  function renderPlanSelector() {
+    if (!el.planSelectorList) return;
+    const plans = getAvailablePlans();
+    if (!plans.some(p => p.id === selectedPlanId)) {
+      selectedPlanId = plans[0] ? plans[0].id : '';
+    }
+    el.planSelectorList.innerHTML = plans.map(p => {
+      const priceText = formatRupiah(p.priceIdr);
+      const suffix = p.periodSuffix || '';
+      const badgeHtml = p.badge ? `<span class="plan-badge-pill">${escHtml(p.badge)}</span>` : '';
+      return `
+        <label class="plan-option-card${p.id === selectedPlanId ? ' selected' : ''}" data-plan-id="${escHtml(p.id)}">
+          <span class="plan-option-left">
+            <input type="radio" name="sub-plan" value="${escHtml(p.id)}" ${p.id === selectedPlanId ? 'checked' : ''} />
+            <span>
+              <span class="plan-option-title">${escHtml(p.label)}</span>
+              <span class="plan-option-days">Aktif ${escHtml(p.durationDays)} hari</span>
+            </span>
+          </span>
+          <span class="plan-option-right">
+            <span class="plan-option-price">${escHtml(priceText)}${escHtml(suffix)}</span>
+            ${badgeHtml}
+          </span>
+        </label>
+      `;
+    }).join('');
+    el.planSelectorList.querySelectorAll('input[name="sub-plan"]').forEach(radio => {
+      radio.addEventListener('change', () => {
+        selectedPlanId = radio.value;
+        updateSelectedPlanUI();
+      });
+    });
+    updateSelectedPlanUI();
+  }
+
   async function fetchBillingInfo() {
     try {
       const res = await fetch('/api/billing/info', { credentials: 'same-origin' });
@@ -153,19 +228,23 @@
       const priceNum = Number(billingInfo.priceIdr || 300000);
       const priceText = formatRupiah(priceNum);
       const shortRb = priceNum >= 1000 ? Math.round(priceNum / 1000) + 'rb' : priceText;
-      el.paywallPriceText.textContent = `${priceText} / bulan`;
-      if (el.tabBtnSubscribe) el.tabBtnSubscribe.textContent = `💳 Berlangganan (${shortRb}/Bln)`;
-      if (el.subMethodLabel) el.subMethodLabel.textContent = `Metode Pembayaran (${priceText}/bulan)`;
-      if (el.btnCreateInvoiceSubmit) el.btnCreateInvoiceSubmit.textContent = `Buat Tagihan Pembayaran ${priceText} →`;
-      if (el.actPriceNote) el.actPriceNote.textContent = `Masukkan kode lisensi bulanan yang diberikan oleh pemilik aplikasi setelah pembayaran ${priceText} terverifikasi.`;
+      if (el.tabBtnSubscribe) el.tabBtnSubscribe.textContent = `💳 Berlangganan (Mulai ${shortRb})`;
+      if (el.actPriceNote) el.actPriceNote.textContent = `Masukkan kode lisensi yang diberikan oleh pemilik aplikasi setelah pembayaran terverifikasi.`;
+      renderPlanSelector();
       populatePaymentMethodSelect(billingInfo.bankAccounts, Boolean(billingInfo.qrisImage), billingInfo.ewalletInfo);
-    } catch (e) {}
+    } catch (e) {
+      renderPlanSelector();
+    }
   }
 
   async function renderInvoiceDetails(invoiceData) {
     el.subForm.classList.add('hidden');
     el.invoiceBox.classList.remove('hidden');
     el.invIdDisplay.textContent = invoiceData.invoiceId;
+    if (el.invPlanDisplay) {
+      const d = invoiceData.durationDays || 30;
+      el.invPlanDisplay.textContent = invoiceData.planLabel ? `${invoiceData.planLabel} (${d} hari)` : `${d} hari`;
+    }
     el.invAmountDisplay.textContent = formatRupiah(invoiceData.amountIdr);
     el.invMethodDisplay.textContent = invoiceData.paymentMethod;
 
@@ -207,7 +286,7 @@
     const waNumber = (invoiceData.whatsappAdmin || info.whatsappAdmin || '6281200000000').replace(/[^0-9]/g, '');
     const amtText = formatRupiah(invoiceData.amountIdr || info.priceIdr || 300000);
     const waText = encodeURIComponent(
-      `Halo Admin, saya sudah melakukan pembayaran ${amtText}/bulan untuk Aplikasi Ujian Anti Cheating.\nNo. Tagihan: ${invoiceData.invoiceId}\nMohon verifikasi dan aktifkan lisensi saya.`
+      `Halo Admin, saya sudah melakukan pembayaran ${amtText}${invoiceData.planLabel ? ' (' + invoiceData.planLabel + ')' : ''} untuk Aplikasi Ujian Anti Cheating.\nNo. Tagihan: ${invoiceData.invoiceId}\nMohon verifikasi dan aktifkan lisensi saya.`
     );
     el.invWaLink.href = `https://wa.me/${waNumber}?text=${waText}`;
     updateInvoiceStatusBadge(invoiceData.invoiceStatus || 'waiting_payment', invoiceData.amountIdr || info.priceIdr || 300000);
@@ -327,7 +406,8 @@
       customerName: el.subName.value.trim(),
       email: el.subEmail.value.trim(),
       phone: el.subPhone.value.trim(),
-      paymentMethod: el.subMethod.value
+      paymentMethod: el.subMethod.value,
+      planId: selectedPlanId
     };
     try {
       const res = await fetch('/api/billing/create-invoice', {

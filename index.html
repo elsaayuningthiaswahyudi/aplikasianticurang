@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html lang="id">
+
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -11,9 +12,12 @@
   <title>Aplikasi Ujian Anti Cheating — Panel Guru &amp; Ujian Siswa</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
+    rel="stylesheet" />
   <link rel="stylesheet" href="css/styles.css?v=20261213-3" />
 </head>
+
 <body>
   <!-- Top Bar Global (disembunyikan saat mode ujian fullscreen agar fokus) -->
   <header id="global-header" class="topbar">
@@ -24,16 +28,20 @@
           <svg viewBox="0 0 64 64" width="28" height="28" fill="none" xmlns="http://www.w3.org/2000/svg">
             <defs>
               <linearGradient id="hdrShieldGold" x1="8" y1="6" x2="56" y2="58" gradientUnits="userSpaceOnUse">
-                <stop offset="0%" stop-color="#fef08a"/>
-                <stop offset="50%" stop-color="#f59e0b"/>
-                <stop offset="100%" stop-color="#b45309"/>
+                <stop offset="0%" stop-color="#fef08a" />
+                <stop offset="50%" stop-color="#f59e0b" />
+                <stop offset="100%" stop-color="#b45309" />
               </linearGradient>
             </defs>
             <!-- Mahkota Siger di atas perisai -->
-            <path d="M12 22 C16 22 18 14 20 11 C22 14 24 18 26 19 C28 13 30 7 32 5 C34 7 36 13 38 19 C40 18 42 14 44 11 C46 14 48 22 52 22 L50 26 C40 24 24 24 14 26 Z" fill="url(#hdrShieldGold)" stroke="#fffbeb" stroke-width="1.3" stroke-linejoin="round"/>
+            <path
+              d="M12 22 C16 22 18 14 20 11 C22 14 24 18 26 19 C28 13 30 7 32 5 C34 7 36 13 38 19 C40 18 42 14 44 11 C46 14 48 22 52 22 L50 26 C40 24 24 24 14 26 Z"
+              fill="url(#hdrShieldGold)" stroke="#fffbeb" stroke-width="1.3" stroke-linejoin="round" />
             <!-- Perisai Keamanan -->
-            <path d="M15 27 H49 V40 C49 50 40 56 32 60 C24 56 15 50 15 40 Z" fill="#0b2347" stroke="url(#hdrShieldGold)" stroke-width="2.4" stroke-linejoin="round"/>
-            <path d="M24 41 L30 47 L41 35" stroke="#fde047" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M15 27 H49 V40 C49 50 40 56 32 60 C24 56 15 50 15 40 Z" fill="#0b2347" stroke="url(#hdrShieldGold)"
+              stroke-width="2.4" stroke-linejoin="round" />
+            <path d="M24 41 L30 47 L41 35" stroke="#fde047" stroke-width="3.2" stroke-linecap="round"
+              stroke-linejoin="round" />
           </svg>
         </div>
         <div>
@@ -45,14 +53,20 @@
         <nav id="topbar-nav-links" class="topbar-nav-links" aria-label="Navigasi Utama">
           <button id="topbar-nav-home" type="button" class="topbar-nav-link">Beranda</button>
           <button id="topbar-nav-features" type="button" class="topbar-nav-link">Fitur Utama</button>
-          <button id="topbar-guide-btn" type="button" class="topbar-nav-link" title="Lihat Panduan Penggunaan Aplikasi">Panduan</button>
+          <button id="topbar-guide-btn" type="button" class="topbar-nav-link"
+            title="Lihat Panduan Penggunaan Aplikasi">Panduan</button>
         </nav>
-        <a id="topbar-contact-admin" href="https://wa.me/6285168069261?text=Halo%20Admin%2C%20saya%20ingin%20bertanya%20mengenai%20Aplikasi%20Ujian%20Anti%20Cheating." target="_blank" rel="noopener noreferrer" class="topbar-contact-link" title="Hubungi Admin via WhatsApp (085168069261)">
+        <a id="topbar-contact-admin"
+          href="https://wa.me/6285168069261?text=Halo%20Admin%2C%20saya%20ingin%20bertanya%20mengenai%20Aplikasi%20Ujian%20Anti%20Cheating."
+          target="_blank" rel="noopener noreferrer" class="topbar-contact-link"
+          title="Hubungi Admin via WhatsApp (085168069261)">
           Hubungi Admin via WhatsApp
         </a>
-        <div id="subscription-pill" class="student-pill hidden" style="background:rgba(16,185,129,0.2);border-color:rgba(52,211,153,0.45);">
+        <div id="subscription-pill" class="student-pill hidden"
+          style="background:rgba(16,185,129,0.2);border-color:rgba(52,211,153,0.45);">
           <span id="subscription-pill-text">💎 Lisensi Aktif</span>
-          <button id="btn-sub-logout" type="button" class="btn-ghost-sm" title="Keluar dari Lisensi">Keluar Lisensi</button>
+          <button id="btn-sub-logout" type="button" class="btn-ghost-sm" title="Keluar dari Lisensi">Keluar
+            Lisensi</button>
         </div>
         <div id="student-pill" class="student-pill hidden">
           <span id="student-pill-text"></span>
@@ -67,7 +81,8 @@
       <div class="paywall-grid">
         <div class="paywall-pitch card">
           <div id="lampung-hero-art" class="lampung-hero-art">
-            <img src="assets/lampung-hero.jpg" alt="Ilustrasi Pelajar SMP Lampung dengan Menara Siger dan Batik Tapis" class="lampung-hero-img" />
+            <img src="assets/lampung-hero.jpg" alt="Ilustrasi Pelajar SMP Lampung dengan Menara Siger dan Batik Tapis"
+              class="lampung-hero-img" />
             <div class="lampung-hero-particles" aria-hidden="true">
               <span class="lp-orb lp-orb-1"></span>
               <span class="lp-orb lp-orb-2"></span>
@@ -78,7 +93,9 @@
             <div class="lampung-hero-overlay">
               <div class="lampung-overlay-emblem" aria-hidden="true">
                 <svg viewBox="0 0 64 36" width="38" height="22" fill="none" xmlns="http://www.w3.org/2000/svg">
-                  <path d="M6 28 C10 28 12 16 14 11 C16 16 18 20 20 21 C22 13 24 8 26 6 C28 11 29 17 31 19 C31.5 9 32 3 32 3 C32 3 32.5 9 33 19 C35 17 36 11 38 6 C40 8 42 13 44 21 C46 20 48 16 50 11 C52 16 54 28 58 28 L55 33 C42 30 22 30 9 33 Z" fill="#fde047" stroke="#fffbeb" stroke-width="1.3" stroke-linejoin="round"/>
+                  <path
+                    d="M6 28 C10 28 12 16 14 11 C16 16 18 20 20 21 C22 13 24 8 26 6 C28 11 29 17 31 19 C31.5 9 32 3 32 3 C32 3 32.5 9 33 19 C35 17 36 11 38 6 C40 8 42 13 44 21 C46 20 48 16 50 11 C52 16 54 28 58 28 L55 33 C42 30 22 30 9 33 Z"
+                    fill="#fde047" stroke="#fffbeb" stroke-width="1.3" stroke-linejoin="round" />
                 </svg>
               </div>
               <div class="lampung-overlay-title">
@@ -94,15 +111,26 @@
           <h2>Aplikasi Ujian Anti Cheating — Pegangan Sekolah &amp; Guru</h2>
           <div class="price-tag-box">
             <strong id="paywall-price-text">Rp 300.000 / bulan</strong>
-            <span>Masa aktif 30 hari penuh • Tanpa batas jumlah guru &amp; siswa</span>
+            <span id="paywall-price-sub">Masa aktif 30 hari penuh • Tanpa batas jumlah guru &amp; siswa</span>
           </div>
           <p class="muted">
-            Setelah melakukan pembayaran dan aktivasi lisensi sekolah, Anda langsung masuk ke Panel Guru/Pengawas untuk mengatur jadwal ujian, memasukkan nama guru &amp; kelas, menyusun soal mandiri, membagikan link akses siswa anti-curang, dan memantau rekapitulasi hasil siswa.
+            Setelah melakukan pembayaran dan aktivasi lisensi sekolah, Anda langsung masuk ke Panel Guru/Pengawas untuk
+            mengatur jadwal ujian, memasukkan nama guru &amp; kelas, menyusun soal mandiri, membagikan link akses siswa
+            anti-curang, dan memantau rekapitulasi hasil siswa.
           </p>
           <ul class="feature-list">
-            <li><span>✍️</span><div><strong>Buat &amp; Ubah Soal Mandiri:</strong> Masukkan nama guru, mata pelajaran, kelas, jadwal tanggal ujian, serta kelola soal pilihan ganda kapan saja.</div></li>
-            <li><span>🔗</span><div><strong>Link Akses Siswa Anti-Curang:</strong> Terbitkan ujian untuk mendapatkan link khusus siswa dengan pengawasan kamera AI, fullscreen, alarm sirine, dan batas keluar auto-submit.</div></li>
-            <li><span>📊</span><div><strong>Rekapitulasi &amp; Lembar Jawaban Otomatis:</strong> Nilai, jawaban detail per soal, catatan pelanggaran, dan bukti kamera siswa langsung masuk ke panel guru.</div></li>
+            <li><span>✍️</span>
+              <div><strong>Buat &amp; Ubah Soal Mandiri:</strong> Masukkan nama guru, mata pelajaran, kelas, jadwal
+                tanggal ujian, serta kelola soal pilihan ganda kapan saja.</div>
+            </li>
+            <li><span>🔗</span>
+              <div><strong>Link Akses Siswa Anti-Curang:</strong> Terbitkan ujian untuk mendapatkan link khusus siswa
+                dengan pengawasan kamera AI, fullscreen, alarm sirine, dan batas keluar auto-submit.</div>
+            </li>
+            <li><span>📊</span>
+              <div><strong>Rekapitulasi &amp; Lembar Jawaban Otomatis:</strong> Nilai, jawaban detail per soal, catatan
+                pelanggaran, dan bukti kamera siswa langsung masuk ke panel guru.</div>
+            </li>
           </ul>
         </div>
 
@@ -120,8 +148,13 @@
           <div id="tab-pane-subscribe">
             <form id="subscription-order-form">
               <div class="form-group">
+                <label>Pilih Paket Langganan</label>
+                <div id="plan-selector-list" class="plan-selector-list"></div>
+              </div>
+              <div class="form-group">
                 <label for="sub-customer-name">Nama Lengkap / Nama Sekolah</label>
-                <input id="sub-customer-name" type="text" placeholder="Contoh: SMP Negeri 1 / Ibu Sari" required minlength="2" />
+                <input id="sub-customer-name" type="text" placeholder="Contoh: SMP Negeri 1 / Ibu Sari" required
+                  minlength="2" />
               </div>
               <div class="form-group">
                 <label for="sub-customer-email">Email Aktif</label>
@@ -132,38 +165,46 @@
                 <input id="sub-customer-phone" type="text" placeholder="081234567890" required />
               </div>
               <div class="form-group">
-                <label id="sub-payment-method-label" for="sub-payment-method">Metode Pembayaran (Rp 300.000/bulan)</label>
+                <label id="sub-payment-method-label" for="sub-payment-method">Metode Pembayaran (Rp
+                  300.000/bulan)</label>
                 <select id="sub-payment-method" class="select-full">
                   <option value="QRIS">QRIS</option>
                   <option value="Transfer Bank BCA/BRI/Mandiri">Transfer Bank (BCA / BRI / Mandiri)</option>
                 </select>
               </div>
-              <button id="btn-create-invoice-submit" type="submit" class="btn btn-primary btn-block">Buat Tagihan Pembayaran Rp 300.000 →</button>
+              <button id="btn-create-invoice-submit" type="submit" class="btn btn-primary btn-block">Buat Tagihan
+                Pembayaran Rp 300.000 →</button>
             </form>
 
             <!-- Kotak Instruksi Tagihan -->
             <div id="invoice-payment-box" class="hidden">
               <div class="invoice-summary-box">
                 <div class="detail-row"><span>Nomor Tagihan</span><strong id="inv-id-display">-</strong></div>
-                <div class="detail-row"><span>Nominal Tagihan</span><strong id="inv-amount-display" style="color:#2563eb;">Rp 300.000</strong></div>
+                <div class="detail-row"><span>Paket Langganan</span><strong id="inv-plan-display">-</strong></div>
+                <div class="detail-row"><span>Nominal Tagihan</span><strong id="inv-amount-display"
+                    style="color:#2563eb;">Rp 300.000</strong></div>
                 <div class="detail-row"><span>Metode</span><strong id="inv-method-display">-</strong></div>
-                <div class="detail-row"><span>Status</span><span id="inv-status-badge" class="inv-badge waiting">Menunggu Pembayaran</span></div>
+                <div class="detail-row"><span>Status</span><span id="inv-status-badge"
+                    class="inv-badge waiting">Menunggu Pembayaran</span></div>
               </div>
               <div id="inv-destination-info" class="inv-dest-box"></div>
 
               <form id="inv-proof-form" style="margin-top:12px;">
                 <div class="form-group">
                   <label for="inv-proof-note">Konfirmasi Pembayaran (Nama Pengirim / No. Referensi Transfer)</label>
-                  <input id="inv-proof-note" type="text" placeholder="Contoh: Transfer a.n. Budi 300.000 Ref 88291" required minlength="3" />
+                  <input id="inv-proof-note" type="text" placeholder="Contoh: Transfer a.n. Budi 300.000 Ref 88291"
+                    required minlength="3" />
                 </div>
                 <div class="preexam-cam-btns">
-                  <button type="submit" class="btn btn-success" style="flex:1;">✅ Saya Sudah Bayar (Kirim Konfirmasi)</button>
+                  <button type="submit" class="btn btn-success" style="flex:1;">✅ Saya Sudah Bayar (Kirim
+                    Konfirmasi)</button>
                   <a id="inv-wa-link" href="#" target="_blank" class="btn btn-outline">💬 Konfirmasi via WA</a>
                 </div>
               </form>
 
               <div class="preexam-cam-btns" style="margin-top:10px;">
-                <button id="btn-check-invoice-paid" type="button" class="btn btn-primary" style="flex:1;">🔄 Cek Status</button>
+                <button id="btn-check-invoice-paid" type="button" class="btn btn-primary" style="flex:1;">🔄 Cek
+                  Status</button>
                 <button id="btn-new-order" type="button" class="btn btn-secondary">Buat Tagihan Baru</button>
               </div>
               <div id="inv-license-box" class="inv-license-box hidden">
@@ -173,9 +214,11 @@
                   <button id="btn-copy-inv-license" type="button" class="btn btn-outline btn-xs">📋 Salin</button>
                 </div>
                 <p class="muted" style="margin:6px 0 8px;font-size:0.84rem;">
-                  Simpan kode lisensi di atas, lalu masuk secara manual melalui menu <strong>Sudah Punya Kode Lisensi</strong>.
+                  Simpan kode lisensi di atas, lalu masuk secara manual melalui menu <strong>Sudah Punya Kode
+                    Lisensi</strong>.
                 </p>
-                <button id="btn-goto-activate-tab" type="button" class="btn btn-primary btn-xs btn-block">🔑 Login di Menu "Sudah Punya Kode Lisensi" →</button>
+                <button id="btn-goto-activate-tab" type="button" class="btn btn-primary btn-xs btn-block">🔑 Login di
+                  Menu "Sudah Punya Kode Lisensi" →</button>
               </div>
               <p id="inv-feedback" class="cam-feedback"></p>
             </div>
@@ -184,10 +227,12 @@
           <!-- TAB 2: AKTIVASI KODE LISENSI -->
           <div id="tab-pane-activate" class="hidden">
             <form id="license-activate-form">
-              <p id="act-price-note" class="muted" style="margin-bottom:12px;">Masukkan kode lisensi bulanan yang diberikan oleh pemilik aplikasi setelah pembayaran Rp 300.000 terverifikasi.</p>
+              <p id="act-price-note" class="muted" style="margin-bottom:12px;">Masukkan kode lisensi bulanan yang
+                diberikan oleh pemilik aplikasi setelah pembayaran Rp 300.000 terverifikasi.</p>
               <div class="form-group">
                 <label for="act-license-key">Kode Lisensi</label>
-                <input id="act-license-key" type="text" placeholder="Contoh: SAS-ABCD-EFGH-JKLM" required style="text-transform:uppercase;" />
+                <input id="act-license-key" type="text" placeholder="Contoh: SAS-ABCD-EFGH-JKLM" required
+                  style="text-transform:uppercase;" />
               </div>
               <div class="form-group">
                 <label for="act-email">Email Terdaftar (Opsional)</label>
@@ -218,11 +263,14 @@
             <span class="pill-badge" id="op-school-code-badge">KODE SEKOLAH: -</span>
           </div>
           <p class="muted" style="margin-bottom:12px;">
-            Bagikan <strong>Link Portal Siswa</strong> ke siswa untuk mengerjakan ujian sesuai jadwal hari ini, dan bagikan <strong>Link Portal Guru</strong> ke guru agar dapat login menggunakan Nama &amp; NIP untuk mengisi soal.
+            Bagikan <strong>Link Portal Siswa</strong> ke siswa untuk mengerjakan ujian sesuai jadwal hari ini, dan
+            bagikan <strong>Link Portal Guru</strong> ke guru agar dapat login menggunakan Nama &amp; NIP untuk mengisi
+            soal.
           </p>
           <div class="adm-options-grid">
             <div>
-              <label style="font-size:0.84rem;font-weight:700;display:block;margin-bottom:4px;">🎓 Link Akses Portal Siswa</label>
+              <label style="font-size:0.84rem;font-weight:700;display:block;margin-bottom:4px;">🎓 Link Akses Portal
+                Siswa</label>
               <div class="link-copy-row">
                 <input id="op-student-portal-url" type="text" readonly />
                 <button id="btn-op-copy-student-link" type="button" class="btn btn-primary btn-xs">📋 Salin</button>
@@ -231,7 +279,8 @@
               </div>
             </div>
             <div>
-              <label style="font-size:0.84rem;font-weight:700;display:block;margin-bottom:4px;">👨‍🏫 Link Portal Guru (Login Nama &amp; NIP)</label>
+              <label style="font-size:0.84rem;font-weight:700;display:block;margin-bottom:4px;">👨‍🏫 Link Portal Guru
+                (Login Nama &amp; NIP)</label>
               <div class="link-copy-row">
                 <input id="op-guru-portal-url" type="text" readonly />
                 <button id="btn-op-copy-guru-link" type="button" class="btn btn-primary btn-xs">📋 Salin</button>
@@ -267,16 +316,21 @@
               <div class="form-group">
                 <label for="op-t-subject-select">Mata Pelajaran yang Diampu *</label>
                 <select id="op-t-subject-select" class="select-full"></select>
-                <input id="op-t-subject-custom" type="text" class="hidden" style="margin-top:8px;" placeholder="Ketik nama mata pelajaran..." />
+                <input id="op-t-subject-custom" type="text" class="hidden" style="margin-top:8px;"
+                  placeholder="Ketik nama mata pelajaran..." />
               </div>
               <div class="form-group">
                 <label>Kelas yang Diampu *</label>
                 <div class="op-classes-checks">
-                  <label class="checkbox-label"><input type="checkbox" name="op-t-class" value="Kelas 7" checked /> <span>Kelas 7</span></label>
-                  <label class="checkbox-label"><input type="checkbox" name="op-t-class" value="Kelas 8" /> <span>Kelas 8</span></label>
-                  <label class="checkbox-label"><input type="checkbox" name="op-t-class" value="Kelas 9" /> <span>Kelas 9</span></label>
+                  <label class="checkbox-label"><input type="checkbox" name="op-t-class" value="Kelas 7" checked />
+                    <span>Kelas 7</span></label>
+                  <label class="checkbox-label"><input type="checkbox" name="op-t-class" value="Kelas 8" /> <span>Kelas
+                      8</span></label>
+                  <label class="checkbox-label"><input type="checkbox" name="op-t-class" value="Kelas 9" /> <span>Kelas
+                      9</span></label>
                 </div>
-                <input id="op-t-class-extra" type="text" style="margin-top:6px;" placeholder="Kelas khusus lain (opsional, pisahkan koma mis. 7A, 7B)" />
+                <input id="op-t-class-extra" type="text" style="margin-top:6px;"
+                  placeholder="Kelas khusus lain (opsional, pisahkan koma mis. 7A, 7B)" />
               </div>
             </div>
             <div class="proctor-btns" style="margin-top:8px;">
@@ -307,7 +361,8 @@
             <div>
               <span class="pill-badge">PILIHAN KELAS PORTAL SISWA</span>
               <h3 style="margin-top:6px;">Kelola Pilihan Kelas untuk Login Ujian Siswa</h3>
-              <p class="muted">Daftar kelas yang Anda tambahkan di sini akan tampil pada menu <strong>Pilih Kelas</strong> saat siswa login di Portal Ujian Siswa.</p>
+              <p class="muted">Daftar kelas yang Anda tambahkan di sini akan tampil pada menu <strong>Pilih
+                  Kelas</strong> saat siswa login di Portal Ujian Siswa.</p>
             </div>
           </div>
 
@@ -315,11 +370,13 @@
             <div class="adm-form-footer" style="margin-top:0;align-items:flex-end;">
               <div class="form-group" style="flex:1;min-width:240px;margin-bottom:0;">
                 <label for="op-c-name">Tambah Pilihan Kelas Baru *</label>
-                <input id="op-c-name" type="text" placeholder="Contoh: Kelas 7A atau 7A, 7B, 7C (pisahkan koma jika banyak)" required />
+                <input id="op-c-name" type="text"
+                  placeholder="Contoh: Kelas 7A atau 7A, 7B, 7C (pisahkan koma jika banyak)" required />
               </div>
               <div class="proctor-btns">
                 <button id="btn-op-save-class" type="submit" class="btn btn-primary">➕ Tambah Kelas</button>
-                <button id="btn-op-import-teacher-classes" type="button" class="btn btn-outline">📥 Ambil dari Data Guru</button>
+                <button id="btn-op-import-teacher-classes" type="button" class="btn btn-outline">📥 Ambil dari Data
+                  Guru</button>
               </div>
             </div>
           </form>
@@ -334,7 +391,8 @@
             <div>
               <span class="pill-badge">JADWAL UJIAN SISWA</span>
               <h3 style="margin-top:6px;">Atur Jadwal Ujian (Hari/Tanggal, Pukul, Pelajaran &amp; Kelas)</h3>
-              <p class="muted">Pelajaran yang dijadwalkan pada tanggal dan jam tertentu otomatis tampil di Portal Siswa saat siswa login sesuai kelasnya.</p>
+              <p class="muted">Pelajaran yang dijadwalkan pada tanggal dan jam tertentu otomatis tampil di Portal Siswa
+                saat siswa login sesuai kelasnya.</p>
             </div>
           </div>
 
@@ -343,7 +401,8 @@
             <input type="hidden" id="op-s-edit-id" value="" />
             <div class="form-group">
               <label for="op-s-title">Judul Ujian</label>
-              <input id="op-s-title" type="text" placeholder="Contoh: Penilaian Akhir Semester (PAS) / Ujian Harian Bab 1" />
+              <input id="op-s-title" type="text"
+                placeholder="Contoh: Penilaian Akhir Semester (PAS) / Ujian Harian Bab 1" />
             </div>
             <div class="form-group">
               <label>Kelas Peserta Ujian * <small class="muted">(Berdasarkan Pilihan Kelas Portal Siswa)</small></label>
@@ -357,7 +416,8 @@
               <div class="form-group">
                 <label for="op-s-subject-select">Mata Pelajaran *</label>
                 <select id="op-s-subject-select" class="select-full"></select>
-                <input id="op-s-subject-custom" type="text" class="hidden" style="margin-top:8px;" placeholder="Ketik nama mata pelajaran..." />
+                <input id="op-s-subject-custom" type="text" class="hidden" style="margin-top:8px;"
+                  placeholder="Ketik nama mata pelajaran..." />
               </div>
               <div class="form-group">
                 <label for="op-s-date">Tanggal &amp; Hari Ujian *</label>
@@ -417,18 +477,22 @@
         <!-- Gate Login Nama + NIP Guru jika masuk lewat link ?guru=SUB-X -->
         <div id="guru-nip-gate" class="card hidden" style="max-width:480px;margin:24px auto;">
           <h3>👨‍🏫 Masuk Portal Guru</h3>
-          <p class="muted" style="margin-bottom:12px;">Masukkan <strong>Nama Guru</strong> dan <strong>NIP</strong> sesuai dengan data yang sudah didaftarkan oleh Operator Sekolah. Jika tidak sama, Anda tidak dapat masuk.</p>
+          <p class="muted" style="margin-bottom:12px;">Masukkan <strong>Nama Guru</strong> dan <strong>NIP</strong>
+            sesuai dengan data yang sudah didaftarkan oleh Operator Sekolah. Jika tidak sama, Anda tidak dapat masuk.
+          </p>
           <form id="guru-nip-form">
             <div class="form-group">
               <label for="guru-name-input">Nama Guru *</label>
-              <input id="guru-name-input" type="text" placeholder="Harus sama dengan data di Portal Operator" required />
+              <input id="guru-name-input" type="text" placeholder="Harus sama dengan data di Portal Operator"
+                required />
             </div>
             <div class="form-group">
               <label for="guru-nip-input">NIP Guru *</label>
               <input id="guru-nip-input" type="text" placeholder="Masukkan NIP Anda..." required />
             </div>
             <p id="guru-nip-error" class="error-text hidden"></p>
-            <button id="btn-guru-login-submit" type="submit" class="btn btn-primary btn-block">Masuk ke Portal Guru →</button>
+            <button id="btn-guru-login-submit" type="submit" class="btn btn-primary btn-block">Masuk ke Portal Guru
+              →</button>
           </form>
         </div>
 
@@ -448,19 +512,22 @@
               <div>
                 <span class="pill-badge">PORTAL GURU • BANK SOAL MANDIRI</span>
                 <h3 style="margin-top:6px;">Pilih Mata Pelajaran &amp; Kelas untuk Mengisi Soal</h3>
-                <p class="muted">Soal yang Anda simpan otomatis terhubung dengan jadwal ujian dari Operator Sekolah dan muncul di Portal Siswa.</p>
+                <p class="muted">Soal yang Anda simpan otomatis terhubung dengan jadwal ujian dari Operator Sekolah dan
+                  muncul di Portal Siswa.</p>
               </div>
             </div>
 
             <div id="pg-assigned-wrap" style="margin-bottom:12px;">
-              <label style="font-size:0.84rem;font-weight:700;display:block;margin-bottom:6px;">📌 Pilih Cepat dari Jadwal / Mapel Terdaftar:</label>
+              <label style="font-size:0.84rem;font-weight:700;display:block;margin-bottom:6px;">📌 Pilih Cepat dari
+                Jadwal / Mapel Terdaftar:</label>
               <div id="pg-assigned-pills" class="grade-quick-pills"></div>
             </div>
 
             <div class="adm-options-grid">
               <div class="form-group">
                 <label for="pg-grade-input">Kelas *</label>
-                <input id="pg-grade-input" type="text" list="op-grade-datalist" value="Kelas 7" placeholder="Contoh: Kelas 7" />
+                <input id="pg-grade-input" type="text" list="op-grade-datalist" value="Kelas 7"
+                  placeholder="Contoh: Kelas 7" />
                 <datalist id="op-grade-datalist">
                   <option value="Kelas 7"></option>
                   <option value="Kelas 8"></option>
@@ -473,7 +540,8 @@
               <div class="form-group">
                 <label for="pg-subject-select">Mata Pelajaran *</label>
                 <select id="pg-subject-select" class="select-full"></select>
-                <input id="pg-subject-custom" type="text" class="hidden" style="margin-top:8px;" placeholder="Ketik nama mata pelajaran..." />
+                <input id="pg-subject-custom" type="text" class="hidden" style="margin-top:8px;"
+                  placeholder="Ketik nama mata pelajaran..." />
               </div>
             </div>
 
@@ -482,15 +550,19 @@
             </div>
 
             <div id="pg-token-panel" class="adm-subpanel" style="margin-top:14px;margin-bottom:0;">
-              <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px;">
+              <div
+                style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px;">
                 <h4 style="margin:0;">🔑 Token Masuk Ujian Siswa</h4>
                 <span id="pg-token-status-badge" class="inv-badge waiting">🔓 Tanpa Token</span>
               </div>
               <p class="muted" style="margin-bottom:10px;">
-                Atur kode token agar siswa wajib memasukkan token ini sebelum mulai mengerjakan soal ujian. Kosongkan jika siswa boleh langsung masuk tanpa token.
+                Atur kode token agar siswa wajib memasukkan token ini sebelum mulai mengerjakan soal ujian. Kosongkan
+                jika siswa boleh langsung masuk tanpa token.
               </p>
               <div class="link-copy-row">
-                <input id="pg-token-input" type="text" maxlength="24" placeholder="Contoh: UJIAN7A (kosongkan jika tanpa token)" style="text-transform:uppercase;letter-spacing:0.08em;font-weight:700;" />
+                <input id="pg-token-input" type="text" maxlength="24"
+                  placeholder="Contoh: UJIAN7A (kosongkan jika tanpa token)"
+                  style="text-transform:uppercase;letter-spacing:0.08em;font-weight:700;" />
                 <button id="btn-pg-gen-token" type="button" class="btn btn-outline btn-xs">🎲 Acak Token</button>
                 <button id="btn-pg-save-token" type="button" class="btn btn-primary btn-xs">💾 Simpan Token</button>
                 <button id="btn-pg-copy-token" type="button" class="btn btn-outline btn-xs">📋 Salin</button>
@@ -506,7 +578,8 @@
               <div>
                 <span class="pill-badge">MASUKKAN &amp; KELOLA SOAL</span>
                 <h3 style="margin-top:6px;">Daftar Soal Ujian</h3>
-                <p class="muted">Tambahkan soal dari file Word/HTML/TXT/CSV/JSON, ketik manual, lampirkan gambar, atau ubah soal yang sudah tersimpan.</p>
+                <p class="muted">Tambahkan soal dari file Word/HTML/TXT/CSV/JSON, ketik manual, lampirkan gambar, atau
+                  ubah soal yang sudah tersimpan.</p>
               </div>
               <div class="proctor-btns">
                 <button id="btn-t-toggle-file" type="button" class="btn btn-primary">📄 Tambah Soal dari File</button>
@@ -519,11 +592,14 @@
             <div id="t-file-import-box" class="adm-subpanel hidden">
               <h4>📄 Tambah Soal dari File Dokumen (Word / Teks / HTML / CSV / JSON / PDF)</h4>
               <p class="muted" style="margin-bottom:10px;">
-                Unggah file dokumen berisi daftar soal bernomor (<code>1. ...</code>), pilihan <code>A. B. C. D.</code>, dan baris <code>Kunci: B</code> (atau daftar kunci di bagian bawah dokumen). <strong>Jika ada gambar di dalam file Word (.docx) atau HTML, gambar otomatis dimunculkan di soal dan ikut tersimpan.</strong>
+                Unggah file dokumen berisi daftar soal bernomor (<code>1. ...</code>), pilihan <code>A. B. C. D.</code>,
+                dan baris <code>Kunci: B</code> (atau daftar kunci di bagian bawah dokumen). <strong>Jika ada gambar di
+                  dalam file Word (.docx) atau HTML, gambar otomatis dimunculkan di soal dan ikut tersimpan.</strong>
               </p>
               <div class="file-upload-drop">
                 <input id="t-file-input" type="file" accept=".docx,.txt,.md,.csv,.json,.html,.htm,.pdf" />
-                <div class="muted" style="margin-top:6px;"><small>Format disarankan: Microsoft Word (<code>.docx</code>) atau Web Page (<code>.html</code>) untuk dukungan teks + gambar paling akurat.</small></div>
+                <div class="muted" style="margin-top:6px;"><small>Format disarankan: Microsoft Word (<code>.docx</code>)
+                    atau Web Page (<code>.html</code>) untuk dukungan teks + gambar paling akurat.</small></div>
               </div>
               <div class="adm-form-footer" style="margin-top:10px;">
                 <label class="checkbox-label">
@@ -531,7 +607,8 @@
                   <span>Ganti seluruh soal yang ada di daftar saat ini</span>
                 </label>
                 <div class="proctor-btns">
-                  <button id="btn-t-run-file-import" type="button" class="btn btn-success">✅ Proses File &amp; Masukkan Soal</button>
+                  <button id="btn-t-run-file-import" type="button" class="btn btn-success">✅ Proses File &amp; Masukkan
+                    Soal</button>
                   <button id="btn-t-cancel-file" type="button" class="btn btn-secondary">Tutup</button>
                 </div>
               </div>
@@ -622,7 +699,8 @@ Kunci: C"></textarea>
               <div>
                 <span class="pill-badge">SIMPAN SOAL &amp; LINK PORTAL SISWA</span>
                 <h3 style="margin-top:6px;">Simpan Soal ke Portal Sekolah &amp; Bagikan Link Portal Siswa</h3>
-                <p class="muted">Setelah soal disimpan, siswa dapat langsung login melalui Link Portal Siswa menggunakan Nama &amp; Kelas, lalu mengerjakan pelajaran sesuai jadwal hari ini.</p>
+                <p class="muted">Setelah soal disimpan, siswa dapat langsung login melalui Link Portal Siswa menggunakan
+                  Nama &amp; Kelas, lalu mengerjakan pelajaran sesuai jadwal hari ini.</p>
               </div>
               <button id="btn-pg-save-all" type="button" class="btn btn-success btn-lg">
                 💾 Simpan Soal ke Server Sekolah
@@ -636,8 +714,10 @@ Kunci: C"></textarea>
               </div>
               <div class="link-copy-row" style="margin-top:8px;">
                 <input id="pg-student-portal-url" type="text" readonly />
-                <button id="btn-pg-copy-student-link" type="button" class="btn btn-primary">📋 Salin Link Portal Siswa</button>
-                <a id="btn-pg-open-student-link" href="#" target="_blank" class="btn btn-outline">🔗 Buka Portal Siswa</a>
+                <button id="btn-pg-copy-student-link" type="button" class="btn btn-primary">📋 Salin Link Portal
+                  Siswa</button>
+                <a id="btn-pg-open-student-link" href="#" target="_blank" class="btn btn-outline">🔗 Buka Portal
+                  Siswa</a>
               </div>
             </div>
           </div>
@@ -658,13 +738,16 @@ Kunci: C"></textarea>
               <select id="recap-subject-filter">
                 <option value="all">Semua Pelajaran</option>
               </select>
-              <input id="recap-search" type="text" placeholder="Cari nama atau nomor ujian siswa..." style="padding:8px 12px;border:1px solid var(--border);border-radius:8px;min-width:210px;" />
+              <input id="recap-search" type="text" placeholder="Cari nama atau nomor ujian siswa..."
+                style="padding:8px 12px;border:1px solid var(--border);border-radius:8px;min-width:210px;" />
             </div>
             <div class="proctor-btns">
-              <span id="recap-live-sync-status" class="inv-badge paid" style="font-size:0.78rem;">🔄 Sinkronisasi otomatis aktif</span>
+              <span id="recap-live-sync-status" class="inv-badge paid" style="font-size:0.78rem;">🔄 Sinkronisasi
+                otomatis aktif</span>
               <button id="btn-recap-refresh" type="button" class="btn btn-outline">🔄 Muat Ulang</button>
               <button id="btn-export-csv" type="button" class="btn btn-primary">⬇️ Ekspor Rekap CSV</button>
-              <button id="btn-reset-all-data" type="button" class="btn btn-danger-outline">🗑️ Hapus Semua Hasil</button>
+              <button id="btn-reset-all-data" type="button" class="btn btn-danger-outline">🗑️ Hapus Semua
+                Hasil</button>
             </div>
           </div>
 
@@ -710,7 +793,8 @@ Kunci: C"></textarea>
 
         <div class="card">
           <h4>📷 Bukti Tangkapan Kamera Pelanggaran Terbaru</h4>
-          <p class="muted" style="margin-bottom:10px;">Foto otomatis ketika siswa terdeteksi menoleh, meninggalkan layar, atau pergerakan mencurigakan saat ujian.</p>
+          <p class="muted" style="margin-bottom:10px;">Foto otomatis ketika siswa terdeteksi menoleh, meninggalkan
+            layar, atau pergerakan mencurigakan saat ujian.</p>
           <div id="proctor-evidence-grid" class="evidence-grid"></div>
         </div>
       </div>
@@ -724,12 +808,22 @@ Kunci: C"></textarea>
           <span id="sp-school-badge" class="pill-badge">PORTAL UJIAN SISWA</span>
           <h2 id="sp-school-title">Portal Ujian — Aplikasi Ujian Anti Cheating</h2>
           <p class="muted">
-            Silakan login menggunakan <strong>Nama Lengkap</strong>, <strong>Nomor Ujian</strong>, dan <strong>Kelas</strong> Anda untuk melihat daftar pelajaran yang dijadwalkan hari ini.
+            Silakan login menggunakan <strong>Nama Lengkap</strong>, <strong>Nomor Ujian</strong>, dan
+            <strong>Kelas</strong> Anda untuk melihat daftar pelajaran yang dijadwalkan hari ini.
           </p>
           <ul class="feature-list">
-            <li><span>📅</span><div><strong>Jadwal Ujian Hari Ini:</strong> Mata pelajaran yang tampil otomatis mengikuti jadwal hari dan jam yang diatur Operator Sekolah.</div></li>
-            <li><span>📷</span><div><strong>Kamera Anti-Curang:</strong> Kamera memantau wajah dan pergerakan mencurigakan secara real-time selama ujian berlangsung.</div></li>
-            <li><span>🚨</span><div><strong>Alarm &amp; Batas Keluar:</strong> Berpindah tab, minimize, atau keluar fullscreen membunyikan alarm dan otomatis submit jika melebihi batas.</div></li>
+            <li><span>📅</span>
+              <div><strong>Jadwal Ujian Hari Ini:</strong> Mata pelajaran yang tampil otomatis mengikuti jadwal hari dan
+                jam yang diatur Operator Sekolah.</div>
+            </li>
+            <li><span>📷</span>
+              <div><strong>Kamera Anti-Curang:</strong> Kamera memantau wajah dan pergerakan mencurigakan secara
+                real-time selama ujian berlangsung.</div>
+            </li>
+            <li><span>🚨</span>
+              <div><strong>Alarm &amp; Batas Keluar:</strong> Berpindah tab, minimize, atau keluar fullscreen
+                membunyikan alarm dan otomatis submit jika melebihi batas.</div>
+            </li>
           </ul>
         </div>
 
@@ -763,7 +857,8 @@ Kunci: C"></textarea>
           <div>
             <span id="sp-dash-badge" class="pill-badge">PORTAL SISWA</span>
             <h2 id="sp-dash-welcome">Halo, Siswa!</h2>
-            <p id="sp-dash-date-info" class="muted">Daftar mata pelajaran yang dijadwalkan untuk dikerjakan hari ini.</p>
+            <p id="sp-dash-date-info" class="muted">Daftar mata pelajaran yang dijadwalkan untuk dikerjakan hari ini.
+            </p>
           </div>
           <div class="proctor-btns">
             <button id="btn-sp-refresh-dash" type="button" class="btn btn-outline">🔄 Muat Ulang Jadwal</button>
@@ -809,9 +904,19 @@ Kunci: C"></textarea>
           </div>
 
           <ul class="feature-list">
-            <li><span>📷</span><div><strong>Kamera Pengawas Aktif:</strong> Memantau posisi wajah, menoleh berlebihan, atau meninggalkan tempat duduk secara real-time.</div></li>
-            <li><span>🚨</span><div><strong>Alarm &amp; Suara Peringatan Pelanggaran (<span id="s-info-max-exits">3</span>x):</strong> Setiap berpindah tab, minimize, atau keluar fullscreen, alarm sirine langsung berbunyi beserta suara peringatan pelanggaran ke berapa kali terjadi. Melebihi batas keluar, jawaban otomatis tersubmit!</div></li>
-            <li><span>📊</span><div><strong>Terkirim ke Rekap Guru:</strong> Jawaban dan catatan pengawasan langsung masuk ke panel rekapitulasi guru pengampu.</div></li>
+            <li><span>📷</span>
+              <div><strong>Kamera Pengawas Aktif:</strong> Memantau posisi wajah, menoleh berlebihan, atau meninggalkan
+                tempat duduk secara real-time.</div>
+            </li>
+            <li><span>🚨</span>
+              <div><strong>Alarm &amp; Suara Peringatan Pelanggaran (<span id="s-info-max-exits">3</span>x):</strong>
+                Setiap berpindah tab, minimize, atau keluar fullscreen, alarm sirine langsung berbunyi beserta suara
+                peringatan pelanggaran ke berapa kali terjadi. Melebihi batas keluar, jawaban otomatis tersubmit!</div>
+            </li>
+            <li><span>📊</span>
+              <div><strong>Terkirim ke Rekap Guru:</strong> Jawaban dan catatan pengawasan langsung masuk ke panel
+                rekapitulasi guru pengampu.</div>
+            </li>
           </ul>
         </div>
 
@@ -833,7 +938,8 @@ Kunci: C"></textarea>
               <input id="s-input-nisn" type="text" placeholder="Contoh: 01-001-001" required minlength="1" />
             </div>
             <p id="s-login-error" class="error-text hidden"></p>
-            <button id="btn-s-start-prep" type="submit" class="btn btn-primary btn-block">Lanjut ke Verifikasi Kamera &amp; Mulai Ujian →</button>
+            <button id="btn-s-start-prep" type="submit" class="btn btn-primary btn-block">Lanjut ke Verifikasi Kamera
+              &amp; Mulai Ujian →</button>
           </form>
         </div>
       </div>
@@ -951,14 +1057,16 @@ Kunci: C"></textarea>
         <div class="result-logs-section">
           <div id="res-server-sync-box" class="alert-banner info" style="margin-bottom:14px;">
             <span id="res-server-sync-text">✅ Jawaban tersimpan aman di rekapitulasi Guru/Pengawas.</span>
-            <button id="btn-retry-sync-result" type="button" class="btn btn-outline hidden">🔄 Kirim Ulang ke Server</button>
+            <button id="btn-retry-sync-result" type="button" class="btn btn-outline hidden">🔄 Kirim Ulang ke
+              Server</button>
           </div>
           <h4>Catatan Pelanggaran &amp; Pengawasan</h4>
           <div id="result-logs-list" class="result-logs-list"></div>
         </div>
 
         <div id="res-back-portal-wrap" class="result-actions hidden">
-          <button id="btn-sp-back-dashboard" type="button" class="btn btn-primary">← Kembali ke Daftar Pelajaran Hari Ini</button>
+          <button id="btn-sp-back-dashboard" type="button" class="btn btn-primary">← Kembali ke Daftar Pelajaran Hari
+            Ini</button>
           <button id="btn-sp-result-logout" type="button" class="btn btn-outline">🔄 Ganti Siswa / Keluar Akun</button>
         </div>
       </div>
@@ -997,8 +1105,10 @@ Kunci: C"></textarea>
             <button id="btn-enable-cam" class="btn btn-primary">📷 Aktifkan Kamera Pengawas</button>
             <button id="btn-test-alarm" class="btn btn-outline">🔊 Tes Bunyi Alarm</button>
           </div>
-          <p id="preexam-cam-msg" class="cam-feedback muted">Klik tombol di atas untuk mengizinkan akses kamera sebelum memulai ujian.</p>
-          <button id="btn-use-sim-cam" class="btn-link hidden">Perangkat tidak memiliki webcam? Gunakan Mode Simulasi Kamera (khusus uji coba)</button>
+          <p id="preexam-cam-msg" class="cam-feedback muted">Klik tombol di atas untuk mengizinkan akses kamera sebelum
+            memulai ujian.</p>
+          <button id="btn-use-sim-cam" class="btn-link hidden">Perangkat tidak memiliki webcam? Gunakan Mode Simulasi
+            Kamera (khusus uji coba)</button>
         </div>
 
         <div class="preexam-rules-col">
@@ -1010,9 +1120,15 @@ Kunci: C"></textarea>
           <div class="rules-box">
             <h5>Aturan Ketat Anti-Curang:</h5>
             <ol>
-              <li><strong>Kamera Aktif Penuh:</strong> Kamera mendeteksi pergerakan mencurigakan, menoleh berlebih, wajah menghilang, atau orang lain di layar.</li>
-              <li><strong>Alarm &amp; Suara Peringatan Setiap Keluar Web:</strong> Jika keluar tab, pindah aplikasi, minimize, atau keluar layar penuh, <strong>alarm sirine dan suara peringatan pelanggaran ke-X langsung berbunyi keras</strong>.</li>
-              <li><strong>Batas Maksimal <span id="pre-max-exits">3</span>x Keluar:</strong> Anda hanya diberi batas <strong id="pre-max-exits-2">3</strong> kali peringatan keluar. Melebihi batas keluar, seluruh jawaban <strong>langsung tersubmit otomatis!</strong></li>
+              <li><strong>Kamera Aktif Penuh:</strong> Kamera mendeteksi pergerakan mencurigakan, menoleh berlebih,
+                wajah menghilang, atau orang lain di layar.</li>
+              <li><strong>Alarm &amp; Suara Peringatan Setiap Keluar Web:</strong> Jika keluar tab, pindah aplikasi,
+                minimize, atau keluar layar penuh, <strong>alarm sirine dan suara peringatan pelanggaran ke-X langsung
+                  berbunyi keras</strong>.</li>
+              <li><strong>Batas Maksimal <span id="pre-max-exits">3</span>x Keluar:</strong> Anda hanya diberi batas
+                <strong id="pre-max-exits-2">3</strong> kali peringatan keluar. Melebihi batas keluar, seluruh jawaban
+                <strong>langsung tersubmit otomatis!</strong>
+              </li>
             </ol>
           </div>
           <button id="btn-start-exam-confirmed" class="btn btn-success btn-block" disabled>
@@ -1033,7 +1149,8 @@ Kunci: C"></textarea>
         <span>Pelanggaran Keluar Ke:</span>
         <strong id="alarm-exit-badge">1 / 3</strong>
       </div>
-      <div id="alarm-voice-badge" style="display:inline-block;margin:4px 0 10px;padding:6px 14px;border-radius:999px;background:rgba(255,255,255,0.18);color:#fff;font-weight:700;font-size:0.9rem;">
+      <div id="alarm-voice-badge"
+        style="display:inline-block;margin:4px 0 10px;padding:6px 14px;border-radius:999px;background:rgba(255,255,255,0.18);color:#fff;font-weight:700;font-size:0.9rem;">
         🔊 Suara Peringatan Aktif: Pelanggaran ke-1 dari 3
       </div>
       <p id="alarm-warning-note" class="alarm-note">
@@ -1058,11 +1175,13 @@ Kunci: C"></textarea>
           Yakin ingin mengakhiri &amp; mengirim jawaban ujian sekarang?
         </p>
         <p class="muted" style="margin:0 0 18px;font-size:0.9rem;">
-          Setelah disubmit, nilai pengerjaan Anda langsung ditampilkan di layar dan hasil tersimpan ke rekapitulasi Guru/Pengawas.
+          Setelah disubmit, nilai pengerjaan Anda langsung ditampilkan di layar dan hasil tersimpan ke rekapitulasi
+          Guru/Pengawas.
         </p>
         <div style="display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap;">
           <button id="btn-finish-confirm-cancel" type="button" class="btn btn-secondary">← Kembali Mengerjakan</button>
-          <button id="btn-finish-confirm-ok" type="button" class="btn btn-danger-solid">✅ Ya, Selesai &amp; Lihat Nilai</button>
+          <button id="btn-finish-confirm-ok" type="button" class="btn btn-danger-solid">✅ Ya, Selesai &amp; Lihat
+            Nilai</button>
         </div>
       </div>
     </div>
@@ -1079,12 +1198,15 @@ Kunci: C"></textarea>
       <div class="modal-body">
         <div class="preexam-subject-box" style="margin-bottom:12px;">
           <strong id="sp-token-subj-label">Mata Pelajaran • Kelas</strong>
-          <p class="muted" style="margin:4px 0 0;font-size:0.86rem;">Masukkan token ujian dari Guru/Pengawas Anda untuk mulai mengerjakan soal.</p>
+          <p class="muted" style="margin:4px 0 0;font-size:0.86rem;">Masukkan token ujian dari Guru/Pengawas Anda untuk
+            mulai mengerjakan soal.</p>
         </div>
         <form id="sp-token-form">
           <div class="form-group">
             <label for="sp-token-input">Token Ujian *</label>
-            <input id="sp-token-input" type="text" maxlength="24" placeholder="Contoh: K7X9M2" required autocomplete="off" style="text-transform:uppercase;letter-spacing:0.14em;font-weight:800;text-align:center;font-size:1.15rem;" />
+            <input id="sp-token-input" type="text" maxlength="24" placeholder="Contoh: K7X9M2" required
+              autocomplete="off"
+              style="text-transform:uppercase;letter-spacing:0.14em;font-weight:800;text-align:center;font-size:1.15rem;" />
           </div>
           <p id="sp-token-error" class="error-text hidden"></p>
           <div style="display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap;margin-top:12px;">
@@ -1118,7 +1240,8 @@ Kunci: C"></textarea>
       </div>
       <div class="modal-body">
         <p class="muted" style="margin-bottom:14px;">
-          Ikuti langkah-langkah berikut mulai dari pembelian lisensi sekolah, login, pengelolaan operator &amp; guru, hingga pelaksanaan ujian siswa dengan pengawasan anti-curang.
+          Ikuti langkah-langkah berikut mulai dari pembelian lisensi sekolah, login, pengelolaan operator &amp; guru,
+          hingga pelaksanaan ujian siswa dengan pengawasan anti-curang.
         </p>
         <div class="guide-steps-list">
           <div class="guide-step-card">
@@ -1127,10 +1250,15 @@ Kunci: C"></textarea>
               <h4>Cara Membeli &amp; Berlangganan Sekolah (Rp 300.000 / bulan)</h4>
               <ol>
                 <li>Pada halaman depan, pastikan tab <strong>💳 Berlangganan (300rb/Bln)</strong> aktif.</li>
-                <li>Isi <strong>Nama Lengkap / Nama Sekolah</strong>, <strong>Email Aktif</strong>, <strong>No. WhatsApp</strong>, dan pilih <strong>Metode Pembayaran</strong> (QRIS atau Transfer Bank).</li>
-                <li>Klik <strong>Buat Tagihan Pembayaran Rp 300.000 →</strong>, lalu lakukan pembayaran sesuai nominal dan rekening/tujuan yang tertera.</li>
-                <li>Isi catatan/nomor referensi pada kolom <strong>Konfirmasi Pembayaran</strong> lalu klik <strong>✅ Saya Sudah Bayar (Kirim Konfirmasi)</strong>, atau klik <strong>💬 Konfirmasi via WA</strong>.</li>
-                <li>Setelah diverifikasi admin, klik <strong>🔄 Cek Status</strong> untuk melihat <strong>Kode Lisensi</strong> (<code>SAS-...</code>), lalu login secara manual melalui menu <strong>🔑 Sudah Punya Kode Lisensi</strong>.</li>
+                <li>Isi <strong>Nama Lengkap / Nama Sekolah</strong>, <strong>Email Aktif</strong>, <strong>No.
+                    WhatsApp</strong>, dan pilih <strong>Metode Pembayaran</strong> (QRIS atau Transfer Bank).</li>
+                <li>Klik <strong>Buat Tagihan Pembayaran Rp 300.000 →</strong>, lalu lakukan pembayaran sesuai nominal
+                  dan rekening/tujuan yang tertera.</li>
+                <li>Isi catatan/nomor referensi pada kolom <strong>Konfirmasi Pembayaran</strong> lalu klik <strong>✅
+                    Saya Sudah Bayar (Kirim Konfirmasi)</strong>, atau klik <strong>💬 Konfirmasi via WA</strong>.</li>
+                <li>Setelah diverifikasi admin, klik <strong>🔄 Cek Status</strong> untuk melihat <strong>Kode
+                    Lisensi</strong> (<code>SAS-...</code>), lalu login secara manual melalui menu <strong>🔑 Sudah
+                    Punya Kode Lisensi</strong>.</li>
               </ol>
             </div>
           </div>
@@ -1140,9 +1268,12 @@ Kunci: C"></textarea>
             <div class="guide-step-content">
               <h4>Cara Login Menggunakan Kode Lisensi</h4>
               <ol>
-                <li>Jika sekolah sudah memiliki kode lisensi aktif, klik tab <strong>🔑 Sudah Punya Kode Lisensi</strong> di halaman depan.</li>
-                <li>Masukkan <strong>Kode Lisensi</strong> (dan email bila diminta), lalu klik tombol aktivasi/masuk.</li>
-                <li>Anda akan langsung diarahkan ke <strong>Portal Operator Sekolah</strong> (masa aktif 30 hari penuh tanpa batas jumlah guru &amp; siswa).</li>
+                <li>Jika sekolah sudah memiliki kode lisensi aktif, klik tab <strong>🔑 Sudah Punya Kode
+                    Lisensi</strong> di halaman depan.</li>
+                <li>Masukkan <strong>Kode Lisensi</strong> (dan email bila diminta), lalu klik tombol aktivasi/masuk.
+                </li>
+                <li>Anda akan langsung diarahkan ke <strong>Portal Operator Sekolah</strong> (masa aktif 30 hari penuh
+                  tanpa batas jumlah guru &amp; siswa).</li>
               </ol>
             </div>
           </div>
@@ -1152,10 +1283,20 @@ Kunci: C"></textarea>
             <div class="guide-step-content">
               <h4>Mengelola Portal Operator Sekolah</h4>
               <ol>
-                <li><strong>Pilihan Kelas Portal Siswa:</strong> Tambahkan kelas yang tersedia (mis. <code>7A</code>, <code>8A</code>, <code>9D</code>) agar muncul di daftar pilihan kelas saat siswa login.</li>
-                <li><strong>Data Guru Sekolah:</strong> Daftarkan <strong>Nama Guru</strong>, <strong>NIP</strong>, <strong>Mata Pelajaran</strong>, dan <strong>Kelas yang Diampu</strong> agar guru tersebut bisa login ke Portal Guru.</li>
-                <li><strong>Jadwal Ujian Siswa:</strong> Pilih guru pengampu, isi <strong>Judul Ujian</strong> (mis. <em>SAS</em> / <em>UH 1</em>), pilih <strong>Mata Pelajaran</strong>, tentukan <strong>Kelas Peserta Ujian</strong> (spesifik per kelas, <em>Seluruh Kelas 7/8/9</em>, atau <em>Semua Kelas</em>), tanggal, pukul mulai–selesai, durasi, dan batas keluar tab.</li>
-                <li><strong>Bagikan Link Portal:</strong> Salin atau kirim langsung via WhatsApp <strong>Link Portal Guru</strong> ke guru pengampu dan <strong>Link Portal Siswa</strong> ke peserta ujian.</li>
+                <li><strong>Pilihan Kelas Portal Siswa:</strong> Tambahkan kelas yang tersedia (mis. <code>7A</code>,
+                  <code>8A</code>, <code>9D</code>) agar muncul di daftar pilihan kelas saat siswa login.
+                </li>
+                <li><strong>Data Guru Sekolah:</strong> Daftarkan <strong>Nama Guru</strong>, <strong>NIP</strong>,
+                  <strong>Mata Pelajaran</strong>, dan <strong>Kelas yang Diampu</strong> agar guru tersebut bisa login
+                  ke Portal Guru.
+                </li>
+                <li><strong>Jadwal Ujian Siswa:</strong> Pilih guru pengampu, isi <strong>Judul Ujian</strong> (mis.
+                  <em>SAS</em> / <em>UH 1</em>), pilih <strong>Mata Pelajaran</strong>, tentukan <strong>Kelas Peserta
+                    Ujian</strong> (spesifik per kelas, <em>Seluruh Kelas 7/8/9</em>, atau <em>Semua Kelas</em>),
+                  tanggal, pukul mulai–selesai, durasi, dan batas keluar tab.
+                </li>
+                <li><strong>Bagikan Link Portal:</strong> Salin atau kirim langsung via WhatsApp <strong>Link Portal
+                    Guru</strong> ke guru pengampu dan <strong>Link Portal Siswa</strong> ke peserta ujian.</li>
               </ol>
             </div>
           </div>
@@ -1165,11 +1306,20 @@ Kunci: C"></textarea>
             <div class="guide-step-content">
               <h4>Portal Guru: Mengisi Soal, Token Ujian &amp; Melihat Rekapitulasi</h4>
               <ol>
-                <li>Guru membuka <strong>Link Portal Guru</strong>, lalu login dengan <strong>Nama Guru</strong> dan <strong>NIP</strong> persis seperti yang didaftarkan oleh Operator Sekolah.</li>
-                <li>Pilih jadwal ujian yang tersedia pada bagian <strong>Pilih Cepat dari Jadwal / Mapel Terdaftar</strong>.</li>
-                <li>Opsional: atur <strong>Token Masuk Ujian Siswa</strong> (acak otomatis atau ketik manual) lalu klik <strong>Simpan Token</strong>.</li>
-                <li>Tambahkan soal secara manual, tempel teks, atau impor dari file dokumen (<strong>Word .docx / HTML / TXT</strong> beserta gambarnya), lalu klik <strong>Simpan Soal ke Server Sekolah</strong>. Status <strong>Soal Tersimpan</strong> pada Portal Operator otomatis terbarui.</li>
-                <li>Buka tab <strong>📊 Rekapitulasi Hasil Siswa</strong> untuk melihat nilai otomatis, lembar jawaban detail per soal, ekspor CSV, serta <strong>Log Pengawasan &amp; tangkapan kamera siswa</strong>.</li>
+                <li>Guru membuka <strong>Link Portal Guru</strong>, lalu login dengan <strong>Nama Guru</strong> dan
+                  <strong>NIP</strong> persis seperti yang didaftarkan oleh Operator Sekolah.
+                </li>
+                <li>Pilih jadwal ujian yang tersedia pada bagian <strong>Pilih Cepat dari Jadwal / Mapel
+                    Terdaftar</strong>.</li>
+                <li>Opsional: atur <strong>Token Masuk Ujian Siswa</strong> (acak otomatis atau ketik manual) lalu klik
+                  <strong>Simpan Token</strong>.
+                </li>
+                <li>Tambahkan soal secara manual, tempel teks, atau impor dari file dokumen (<strong>Word .docx / HTML /
+                    TXT</strong> beserta gambarnya), lalu klik <strong>Simpan Soal ke Server Sekolah</strong>. Status
+                  <strong>Soal Tersimpan</strong> pada Portal Operator otomatis terbarui.
+                </li>
+                <li>Buka tab <strong>📊 Rekapitulasi Hasil Siswa</strong> untuk melihat nilai otomatis, lembar jawaban
+                  detail per soal, ekspor CSV, serta <strong>Log Pengawasan &amp; tangkapan kamera siswa</strong>.</li>
               </ol>
             </div>
           </div>
@@ -1179,17 +1329,24 @@ Kunci: C"></textarea>
             <div class="guide-step-content">
               <h4>Portal Ujian Siswa (Mode Anti-Curang)</h4>
               <ol>
-                <li>Siswa membuka <strong>Link Portal Siswa</strong>, mengisi <strong>Nama Lengkap Siswa</strong>, <strong>Nomor Ujian</strong>, dan memilih <strong>Kelas</strong>, lalu masuk ke daftar ujian hari ini.</li>
-                <li>Klik ujian yang dijadwalkan, masukkan <strong>Token Ujian</strong> dari guru/pengawas bila diminta, izinkan kamera pengawas, lalu klik mulai.</li>
-                <li>Nomor soal berwarna <strong>hijau</strong> berarti sudah dijawab, <strong>merah</strong> belum dijawab, dan <strong>kuning</strong> ditandai ragu.</li>
-                <li>Selama ujian, keluar tab/aplikasi memicu alarm suara peringatan dan otomatis mensubmit ujian jika melewati batas. Setelah selesai, siswa dapat langsung melihat nilainya dan keluar akun jika perangkat dipakai bergantian oleh siswa lain dengan Nama &amp; Nomor Ujian berbeda.</li>
+                <li>Siswa membuka <strong>Link Portal Siswa</strong>, mengisi <strong>Nama Lengkap Siswa</strong>,
+                  <strong>Nomor Ujian</strong>, dan memilih <strong>Kelas</strong>, lalu masuk ke daftar ujian hari ini.
+                </li>
+                <li>Klik ujian yang dijadwalkan, masukkan <strong>Token Ujian</strong> dari guru/pengawas bila diminta,
+                  izinkan kamera pengawas, lalu klik mulai.</li>
+                <li>Nomor soal berwarna <strong>hijau</strong> berarti sudah dijawab, <strong>merah</strong> belum
+                  dijawab, dan <strong>kuning</strong> ditandai ragu.</li>
+                <li>Selama ujian, keluar tab/aplikasi memicu alarm suara peringatan dan otomatis mensubmit ujian jika
+                  melewati batas. Setelah selesai, siswa dapat langsung melihat nilainya dan keluar akun jika perangkat
+                  dipakai bergantian oleh siswa lain dengan Nama &amp; Nomor Ujian berbeda.</li>
               </ol>
             </div>
           </div>
         </div>
 
         <div class="guide-modal-footer">
-          <a href="https://wa.me/6285168069261?text=Halo%20Admin%2C%20saya%20membutuhkan%20bantuan%20penggunaan%20Aplikasi%20Ujian%20Anti%20Cheating." target="_blank" rel="noopener noreferrer" class="btn btn-success">
+          <a href="https://wa.me/6285168069261?text=Halo%20Admin%2C%20saya%20membutuhkan%20bantuan%20penggunaan%20Aplikasi%20Ujian%20Anti%20Cheating."
+            target="_blank" rel="noopener noreferrer" class="btn btn-success">
             💬 Butuh Bantuan? Chat Admin WA (085168069261)
           </a>
           <button id="btn-ok-usage-guide" type="button" class="btn btn-primary">Mengerti &amp; Tutup</button>
@@ -1214,4 +1371,5 @@ Kunci: C"></textarea>
   <script src="js/student-exam.js?v=20261213-3"></script>
   <script src="js/main.js?v=20261213-3"></script>
 </body>
+
 </html>

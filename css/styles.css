@@ -3478,3 +3478,84 @@ button {
     color: #0f172a !important;
   }
 }
+
+.plan-selector-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.plan-option-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1.5px solid #cbd5e1;
+  border-radius: 12px;
+  background: #ffffff;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.plan-option-card:hover {
+  border-color: #d4a017;
+  background: #fffdf6;
+}
+
+.plan-option-card.selected {
+  border-color: #991b1b;
+  background: #fef8e8;
+  box-shadow: 0 4px 12px rgba(127, 29, 29, 0.12);
+}
+
+.plan-option-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.plan-option-left input[type="radio"] {
+  width: 17px;
+  height: 17px;
+  accent-color: #991b1b;
+  margin: 0;
+  flex-shrink: 0;
+}
+
+.plan-option-title {
+  display: block;
+  font-weight: 700;
+  font-size: 0.94rem;
+  color: #0f172a;
+}
+
+.plan-option-days {
+  display: block;
+  font-size: 0.77rem;
+  color: #64748b;
+}
+
+.plan-option-right {
+  text-align: right;
+  flex-shrink: 0;
+}
+
+.plan-option-price {
+  display: block;
+  font-weight: 800;
+  font-size: 0.95rem;
+  color: #7f1d1d;
+}
+
+.plan-badge-pill {
+  display: inline-block;
+  margin-top: 2px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #fef3c7;
+  border: 1px solid #f59e0b;
+  color: #92400e;
+  font-size: 0.71rem;
+  font-weight: 700;
+}
