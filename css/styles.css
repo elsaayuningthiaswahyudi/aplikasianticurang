@@ -3285,7 +3285,18 @@ body.exam-lock-mode:has(#view-exam.active) {
   box-shadow: 0 2px 6px rgba(127, 29, 29, 0.08);
 }
 
-.op-class-chip-del {
+.op-sched-class-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 6px 3px 10px;
+  border-radius: 999px;
+  background: #fdf6e7;
+  border: 1px solid #dec596;
+}
+
+.op-class-chip-del,
+.op-sched-class-del {
   width: 22px;
   height: 22px;
   border-radius: 999px;
@@ -3300,7 +3311,8 @@ body.exam-lock-mode:has(#view-exam.active) {
   place-items: center;
 }
 
-.op-class-chip-del:hover {
+.op-class-chip-del:hover,
+.op-sched-class-del:hover {
   background: #991b1b;
   color: #fffbeb;
 }

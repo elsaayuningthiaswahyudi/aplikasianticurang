@@ -427,10 +427,13 @@ window.SchoolPortal = (function () {
     options.forEach(clsName => {
       const isChecked = !allChecked && selSet.has(normKey(clsName));
       html += `
-        <label class="checkbox-label">
-          <input type="checkbox" name="op-s-class" value="${escapeHtml(clsName)}" ${isChecked ? 'checked' : ''} />
-          <span>${escapeHtml(clsName)}</span>
-        </label>
+        <span class="op-sched-class-item">
+          <label class="checkbox-label">
+            <input type="checkbox" name="op-s-class" value="${escapeHtml(clsName)}" ${isChecked ? 'checked' : ''} />
+            <span>${escapeHtml(clsName)}</span>
+          </label>
+          <button type="button" class="op-sched-class-del" data-op-s-del-class="${escapeHtml(clsName)}" title="Hapus kelas ${escapeHtml(clsName)}" aria-label="Hapus kelas ${escapeHtml(clsName)}">&times;</button>
+        </span>
       `;
     });
     el.opSClassesChecks.innerHTML = html;
@@ -1708,6 +1711,43 @@ window.SchoolPortal = (function () {
         allCb.checked = false;
       }
       updateSelectedClassesSummary();
+    });
+
+    el.opSClassesChecks.addEventListener('click', async e => {
+      const btn = e.target.closest('button[data-op-s-del-class]');
+      if (!btn) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const clsName = btn.dataset.opSDelClass || '';
+      const targetNorm = normKey(clsName);
+      if (!targetNorm) return;
+
+      const prevSelected = getSelectedScheduleClasses(false).filter(c => normKey(c) !== targetNorm);
+      const savedObj = classesList.find(c => normKey(c.gradeName) === targetNorm);
+      if (savedObj && !isGuruOnlyMode) {
+        btn.disabled = true;
+        try {
+          const res = await apiJson('/api/portal/class-delete', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: savedObj.id })
+          });
+          classesList = res.classesList || classesList.filter(c => c.id !== savedObj.id);
+          renderClassesList();
+          refreshGradeDatalist();
+        } catch (err) {
+          btn.disabled = false;
+          alert(err.message);
+          return;
+        }
+      }
+
+      customScheduleClasses = customScheduleClasses.filter(c => normKey(c) !== targetNorm);
+      if (editingScheduleGrade) {
+        const remainingEdit = parseGradeTokens(editingScheduleGrade).filter(c => normKey(c) !== targetNorm);
+        editingScheduleGrade = remainingEdit.join(', ');
+      }
+      renderScheduleClassPicker(prevSelected);
     });
   }
 
