@@ -31,7 +31,7 @@ html {
 }
 
 body {
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+  font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
   color-scheme: light only;
   -webkit-color-scheme: light only;
   forced-color-adjust: none;
@@ -2265,6 +2265,17 @@ body:has(#view-paywall.active) {
   margin-bottom: 18px;
   background: linear-gradient(135deg, #071935 0%, #0d2b57 100%);
   position: relative;
+  --spot-x: 50%;
+  --spot-y: 50%;
+  --spot-opacity: 0;
+  --px: 0px;
+  --py: 0px;
+  transition: box-shadow 0.3s ease, border-color 0.3s ease;
+}
+
+.lampung-hero-art:hover {
+  border-color: #fde047;
+  box-shadow: 0 16px 38px rgba(11, 35, 71, 0.30), 0 0 24px rgba(250, 204, 21, 0.28);
 }
 
 .lampung-hero-img {
@@ -2273,67 +2284,116 @@ body:has(#view-paywall.active) {
   display: block;
   object-fit: cover;
   object-position: center;
-  animation: lampungHeroBreathe 9s ease-in-out infinite;
+  animation: lampungHeroBreathe 13s ease-in-out infinite;
   will-change: transform;
+}
+
+.lampung-hero-particles {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+  overflow: hidden;
+}
+
+.lp-orb {
+  position: absolute;
+  border-radius: 999px;
+  background: radial-gradient(circle, rgba(254, 240, 138, 0.95) 0%, rgba(250, 204, 21, 0.45) 45%, transparent 75%);
+  filter: blur(0.4px);
+  animation: lampungOrbFloat 7s ease-in-out infinite;
+}
+
+.lp-orb-1 { width: 9px; height: 9px; left: 10%; top: 76%; animation-duration: 6.4s; animation-delay: 0s; }
+.lp-orb-2 { width: 6px; height: 6px; left: 26%; top: 82%; animation-duration: 8.2s; animation-delay: -2.1s; }
+.lp-orb-3 { width: 11px; height: 11px; left: 39%; top: 24%; animation-duration: 7.5s; animation-delay: -3.7s; }
+.lp-orb-4 { width: 7px; height: 7px; left: 19%; top: 22%; animation-duration: 9.1s; animation-delay: -1.4s; }
+.lp-orb-5 { width: 8px; height: 8px; left: 46%; top: 68%; animation-duration: 6.9s; animation-delay: -4.2s; }
+
+.lampung-hero-cursor-spot {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+  opacity: var(--spot-opacity);
+  background: radial-gradient(
+    240px circle at var(--spot-x) var(--spot-y),
+    rgba(254, 240, 138, 0.30) 0%,
+    rgba(245, 158, 11, 0.14) 38%,
+    transparent 72%
+  );
+  mix-blend-mode: screen;
+  transition: opacity 0.25s ease;
 }
 
 .lampung-hero-overlay {
   position: absolute;
   inset: 0 auto 0 0;
-  width: 45%;
+  width: 47%;
   padding: 18px 16px 18px 22px;
   display: flex;
   flex-direction: column;
   justify-content: center;
   align-items: flex-start;
-  gap: 8px;
-  z-index: 2;
+  gap: 9px;
+  z-index: 3;
   pointer-events: none;
-  background: linear-gradient(90deg, rgba(6, 20, 44, 0.72) 0%, rgba(6, 20, 44, 0.35) 75%, transparent 100%);
+  background: linear-gradient(90deg, rgba(6, 20, 44, 0.78) 0%, rgba(6, 20, 44, 0.38) 76%, transparent 100%);
+  transform: translate3d(var(--px), var(--py), 0);
+  transition: transform 0.2s ease-out;
 }
 
 .lampung-overlay-emblem {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 4px 10px;
+  padding: 4px 11px;
   border-radius: 999px;
-  background: rgba(127, 29, 29, 0.55);
-  border: 1px solid rgba(253, 224, 71, 0.65);
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25);
+  background: rgba(127, 29, 29, 0.65);
+  border: 1px solid rgba(253, 224, 71, 0.72);
+  box-shadow: 0 2px 12px rgba(250, 204, 21, 0.25);
+  animation: lampungEmblemFloat 4.2s ease-in-out infinite;
 }
 
 .lampung-overlay-title {
+  font-family: "Outfit", "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  line-height: 1.15;
+  gap: 3px;
+  line-height: 1.08;
   font-weight: 800;
-  letter-spacing: -0.01em;
+  letter-spacing: 0.03em;
   text-transform: uppercase;
-  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.55);
+  text-shadow: 0 3px 14px rgba(0, 0, 0, 0.6);
 }
 
 .lampung-title-gold {
-  font-size: clamp(0.95rem, 1.85vw, 1.42rem);
-  background: linear-gradient(180deg, #fef08a 0%, #facc15 55%, #d97706 100%);
+  font-size: clamp(1rem, 2vw, 1.52rem);
+  font-weight: 900;
+  background: linear-gradient(105deg, #fef08a 0%, #facc15 32%, #fffbeb 50%, #f59e0b 70%, #fef08a 100%);
+  background-size: 220% auto;
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
-  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.45));
+  filter: drop-shadow(0 2px 8px rgba(0, 0, 0, 0.52));
+  animation: lampungGoldTextShimmer 4.8s linear infinite;
 }
 
 .lampung-title-white {
-  font-size: clamp(0.95rem, 1.85vw, 1.42rem);
+  font-size: clamp(1rem, 2vw, 1.52rem);
+  font-weight: 800;
   color: #ffffff;
+  letter-spacing: 0.045em;
+  text-shadow: 0 2px 14px rgba(250, 204, 21, 0.28), 0 2px 10px rgba(0, 0, 0, 0.65);
 }
 
 .lampung-overlay-bar {
-  width: 58px;
+  width: 64px;
   height: 4px;
   border-radius: 999px;
   background: linear-gradient(90deg, #fde047 0%, #f59e0b 60%, #991b1b 100%);
-  box-shadow: 0 0 10px rgba(250, 204, 21, 0.5);
+  box-shadow: 0 0 12px rgba(250, 204, 21, 0.65);
+  animation: lampungBarPulse 3.2s ease-in-out infinite;
 }
 
 .lampung-hero-shine {
@@ -2453,10 +2513,31 @@ body:has(#view-paywall.active) {
   box-shadow: 0 8px 22px rgba(127, 29, 29, 0.34);
 }
 
-/* Animasi Gambar Ilustrasi Lampung */
+/* Animasi Gambar Ilustrasi Lampung & Cahaya Kursor */
 @keyframes lampungHeroBreathe {
-  0%, 100% { transform: scale(1); }
-  50% { transform: scale(1.035); }
+  0%, 100% { transform: scale(1.02) translate3d(0%, 0%, 0); }
+  33% { transform: scale(1.065) translate3d(-1.1%, 0.7%, 0); }
+  66% { transform: scale(1.075) translate3d(1.0%, -0.8%, 0); }
+}
+
+@keyframes lampungOrbFloat {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(0.85); opacity: 0.25; }
+  50% { transform: translate3d(10px, -22px, 0) scale(1.25); opacity: 0.95; }
+}
+
+@keyframes lampungEmblemFloat {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-4px); }
+}
+
+@keyframes lampungGoldTextShimmer {
+  0% { background-position: 0% 50%; }
+  100% { background-position: 220% 50%; }
+}
+
+@keyframes lampungBarPulse {
+  0%, 100% { width: 58px; opacity: 0.9; }
+  50% { width: 84px; opacity: 1; }
 }
 
 @keyframes lampungHeroSheen {
@@ -2464,6 +2545,82 @@ body:has(#view-paywall.active) {
   20% { opacity: 1; }
   55% { transform: translateX(120%); opacity: 0; }
   100% { transform: translateX(120%); opacity: 0; }
+}
+
+.cursor-light-glow {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  z-index: 9999;
+  opacity: 0;
+  transition: opacity 0.28s ease;
+  will-change: transform, opacity;
+}
+
+.cursor-light-glow.active {
+  opacity: 1;
+}
+
+.cursor-light-glow.moving .cursor-light-aura {
+  transform: translate(-50%, -50%) scale(1.18);
+  opacity: 0.95;
+}
+
+.cursor-light-glow.moving .cursor-light-core {
+  transform: translate(-50%, -50%) scale(1.25);
+  opacity: 1;
+}
+
+.cursor-light-aura {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 240px;
+  height: 240px;
+  border-radius: 999px;
+  transform: translate(-50%, -50%) scale(0.9);
+  background: radial-gradient(
+    circle,
+    rgba(254, 240, 138, 0.34) 0%,
+    rgba(245, 158, 11, 0.16) 35%,
+    rgba(180, 83, 9, 0.06) 62%,
+    transparent 74%
+  );
+  opacity: 0.45;
+  transition: transform 0.22s ease-out, opacity 0.35s ease;
+}
+
+.cursor-light-core {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  transform: translate(-50%, -50%) scale(0.85);
+  background: radial-gradient(
+    circle,
+    rgba(255, 255, 255, 0.72) 0%,
+    rgba(253, 224, 71, 0.48) 42%,
+    transparent 75%
+  );
+  box-shadow: 0 0 18px rgba(250, 204, 21, 0.45);
+  opacity: 0.55;
+  transition: transform 0.16s ease-out, opacity 0.3s ease;
+}
+
+body.exam-lock-mode .cursor-light-glow {
+  display: none !important;
+}
+
+@media (hover: none), (pointer: coarse) {
+  .cursor-light-glow,
+  .lampung-hero-cursor-spot {
+    display: none !important;
+  }
 }
 
 @media (max-width: 720px) {
@@ -2500,8 +2657,16 @@ body:has(#view-paywall.active) {
 
 @media (prefers-reduced-motion: reduce) {
   .lampung-hero-img,
-  .lampung-hero-shine {
+  .lampung-hero-shine,
+  .lp-orb,
+  .lampung-overlay-emblem,
+  .lampung-title-gold,
+  .lampung-overlay-bar {
     animation: none !important;
+  }
+
+  .cursor-light-glow {
+    display: none !important;
   }
 }
 

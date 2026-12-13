@@ -59,4 +59,79 @@
       }
     });
   }
+  // Efek cahaya kursor mengikuti gerakan penunjuk & spotlight interaktif di banner hero
+  const cursorGlow = document.getElementById('cursor-light-glow');
+  const heroArt = document.getElementById('lampung-hero-art');
+  const canHoverFine = typeof window.matchMedia === 'function'
+    ? window.matchMedia('(hover: hover) and (pointer: fine)').matches
+    : true;
+  const reduceMotion = typeof window.matchMedia === 'function'
+    ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    : false;
+
+  if (cursorGlow && canHoverFine && !reduceMotion) {
+    let targetX = -300;
+    let targetY = -300;
+    let curX = -300;
+    let curY = -300;
+    let rafId = null;
+    let idleTimer = null;
+
+    function tickCursorGlow() {
+      curX += (targetX - curX) * 0.24;
+      curY += (targetY - curY) * 0.24;
+      cursorGlow.style.transform = `translate3d(${curX.toFixed(1)}px, ${curY.toFixed(1)}px, 0)`;
+      if (Math.abs(targetX - curX) > 0.35 || Math.abs(targetY - curY) > 0.35) {
+        rafId = requestAnimationFrame(tickCursorGlow);
+      } else {
+        rafId = null;
+      }
+    }
+
+    document.addEventListener('pointermove', e => {
+      if (e.pointerType && e.pointerType !== 'mouse' && e.pointerType !== 'pen') return;
+      if (document.body.classList.contains('exam-lock-mode')) {
+        cursorGlow.classList.remove('active', 'moving');
+        return;
+      }
+      if (curX < -100) {
+        curX = e.clientX;
+        curY = e.clientY;
+      }
+      targetX = e.clientX;
+      targetY = e.clientY;
+      cursorGlow.classList.add('active', 'moving');
+      if (idleTimer) clearTimeout(idleTimer);
+      idleTimer = setTimeout(() => {
+        cursorGlow.classList.remove('moving');
+      }, 260);
+      if (!rafId) {
+        rafId = requestAnimationFrame(tickCursorGlow);
+      }
+    }, { passive: true });
+
+    document.addEventListener('mouseleave', () => {
+      cursorGlow.classList.remove('active', 'moving');
+    });
+  }
+
+  if (heroArt && canHoverFine && !reduceMotion) {
+    heroArt.addEventListener('pointermove', e => {
+      const rect = heroArt.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      const rx = (e.clientX - rect.left) / rect.width;
+      const ry = (e.clientY - rect.top) / rect.height;
+      heroArt.style.setProperty('--spot-x', `${(rx * 100).toFixed(1)}%`);
+      heroArt.style.setProperty('--spot-y', `${(ry * 100).toFixed(1)}%`);
+      heroArt.style.setProperty('--spot-opacity', '1');
+      heroArt.style.setProperty('--px', `${((rx - 0.5) * 10).toFixed(1)}px`);
+      heroArt.style.setProperty('--py', `${((ry - 0.5) * 8).toFixed(1)}px`);
+    }, { passive: true });
+
+    heroArt.addEventListener('pointerleave', () => {
+      heroArt.style.setProperty('--spot-opacity', '0');
+      heroArt.style.setProperty('--px', '0px');
+      heroArt.style.setProperty('--py', '0px');
+    });
+  }
 })();

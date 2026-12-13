@@ -7,6 +7,9 @@
   <meta name="supported-color-schemes" content="light" />
   <meta name="theme-color" content="#5c111b" />
   <title>Aplikasi Ujian Anti Cheating — Panel Guru &amp; Ujian Siswa</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="css/styles.css" />
 </head>
 <body>
@@ -61,8 +64,15 @@
     <section id="view-paywall" class="view-section lampung-front-theme">
       <div class="paywall-grid">
         <div class="paywall-pitch card">
-          <div class="lampung-hero-art">
+          <div id="lampung-hero-art" class="lampung-hero-art">
             <img src="assets/lampung-hero.jpg" alt="Ilustrasi Pelajar SMP Lampung dengan Menara Siger dan Batik Tapis" class="lampung-hero-img" />
+            <div class="lampung-hero-particles" aria-hidden="true">
+              <span class="lp-orb lp-orb-1"></span>
+              <span class="lp-orb lp-orb-2"></span>
+              <span class="lp-orb lp-orb-3"></span>
+              <span class="lp-orb lp-orb-4"></span>
+              <span class="lp-orb lp-orb-5"></span>
+            </div>
             <div class="lampung-hero-overlay">
               <div class="lampung-overlay-emblem" aria-hidden="true">
                 <svg viewBox="0 0 64 36" width="38" height="22" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -75,6 +85,7 @@
               </div>
               <div class="lampung-overlay-bar" aria-hidden="true"></div>
             </div>
+            <div class="lampung-hero-cursor-spot" aria-hidden="true"></div>
             <div class="lampung-hero-shine" aria-hidden="true"></div>
           </div>
           <span class="pill-badge">AKSES PREMIUM BERLANGGANAN SEKOLAH</span>
@@ -1183,6 +1194,11 @@ Kunci: C"></textarea>
         </div>
       </div>
     </div>
+  </div>
+
+  <div id="cursor-light-glow" class="cursor-light-glow" aria-hidden="true">
+    <span class="cursor-light-aura"></span>
+    <span class="cursor-light-core"></span>
   </div>
 
   <script src="js/subjects.js"></script>
