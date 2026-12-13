@@ -24,6 +24,7 @@ window.CameraProctor = (function () {
   let prevGray = null;
   let baselineLuma = null;
   let calibrationFrames = 0;
+  let monitoringStartedAt = 0;
   let absenceStreak = 0;
   let motionStreak = 0;
   let lastAlertAt = 0;
@@ -107,6 +108,7 @@ window.CameraProctor = (function () {
     prevGray = null;
     baselineLuma = null;
     calibrationFrames = 0;
+    monitoringStartedAt = Date.now();
     absenceStreak = 0;
     motionStreak = 0;
     latestFaceBoxes = [];
@@ -158,6 +160,7 @@ window.CameraProctor = (function () {
 
   function triggerSuspicious(type, message, severity) {
     const now = Date.now();
+    if (now - monitoringStartedAt < 4000) return;
     // Cooldown 3.5 detik agar log tidak menumpuk berlebihan untuk satu gerakan
     if (now - lastAlertAt < 3500) return;
     lastAlertAt = now;
@@ -302,8 +305,8 @@ window.CameraProctor = (function () {
     const centerVariance = (centerLumaSqSum / Math.max(1, centerCount)) - (centerMean * centerMean);
     const skinRatio = skinCenterCount / Math.max(1, centerCount);
 
-    // Kalibrasi 5 frame awal
-    if (calibrationFrames < 5) {
+    // Kalibrasi 14 frame awal (~3.4 detik) agar kamera stabil dari auto-exposure saat mulai
+    if (calibrationFrames < 14) {
       baselineLuma = baselineLuma === null ? avgLuma : (baselineLuma + avgLuma) / 2;
       calibrationFrames++;
       prevGray = gray;
@@ -403,9 +406,9 @@ window.CameraProctor = (function () {
         }
       }
 
-      if (overallMotionRatio > 0.14 || edgeMotionRatio > 0.22 || hotCells.length >= 8) {
+      if (overallMotionRatio > 0.22 || edgeMotionRatio > 0.28 || hotCells.length >= 10) {
         motionStreak++;
-        if (motionStreak >= 2) {
+        if (motionStreak >= 3) {
           drawOverlay('alert', hotCells, 'Gerakan Mencurigakan!');
           onStatusCallback({ state: 'alert', text: 'Pergerakan Berlebihan Terdeteksi!' });
           triggerSuspicious(
@@ -416,9 +419,9 @@ window.CameraProctor = (function () {
           prevGray = gray;
           return;
         }
-      } else if (faceOffCenter || (overallMotionRatio > 0.065 && asymmetryRatio > 0.58 && hotCells.length >= 3)) {
+      } else if (faceOffCenter || (overallMotionRatio > 0.09 && asymmetryRatio > 0.62 && hotCells.length >= 4)) {
         motionStreak++;
-        if (motionStreak >= 2) {
+        if (motionStreak >= 3) {
           drawOverlay('alert', hotCells, 'Menoleh / Melirik!');
           onStatusCallback({ state: 'alert', text: 'Terdeteksi Menoleh ke Samping!' });
           triggerSuspicious(

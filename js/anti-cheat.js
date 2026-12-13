@@ -16,11 +16,31 @@ window.AntiCheatGuard = (function () {
   let exitCount = 0;
   let lastExitTimestamp = 0;
   let ignoreBlurUntil = 0;
+  let startupGraceUntil = 0;
+  let hasEnteredFullscreen = false;
+  let pendingVisibilityTimer = null;
+  let pendingBlurTimer = null;
+  let pendingFsTimer = null;
   let callbacks = {
     onExitViolation: function () {},
     onAutoSubmit: function () {},
     onBlockedAction: function () {}
   };
+
+  function clearPendingChecks() {
+    if (pendingVisibilityTimer) {
+      clearTimeout(pendingVisibilityTimer);
+      pendingVisibilityTimer = null;
+    }
+    if (pendingBlurTimer) {
+      clearTimeout(pendingBlurTimer);
+      pendingBlurTimer = null;
+    }
+    if (pendingFsTimer) {
+      clearTimeout(pendingFsTimer);
+      pendingFsTimer = null;
+    }
+  }
 
   function isFullscreen() {
     return Boolean(
@@ -33,13 +53,14 @@ window.AntiCheatGuard = (function () {
 
   async function enterFullscreen() {
     const el = document.documentElement;
-    ignoreBlurUntil = Date.now() + 1000;
+    ignoreBlurUntil = Date.now() + 2500;
     try {
       if (el.requestFullscreen) {
         await el.requestFullscreen();
       } else if (el.webkitRequestFullscreen) {
         await el.webkitRequestFullscreen();
       }
+      if (isFullscreen()) hasEnteredFullscreen = true;
       return true;
     } catch (e) {
       return false;
@@ -91,21 +112,45 @@ window.AntiCheatGuard = (function () {
   function handleVisibilityChange() {
     if (!active || paused) return;
     if (document.hidden || document.visibilityState === 'hidden') {
-      recordExitViolation('Berpindah tab atau meminimalkan jendela browser ujian');
-    } else if (window.AlarmSystem && window.AlarmSystem.isPlaying()) {
-      window.AlarmSystem.replayAlertVoiceIfActive();
+      if (pendingVisibilityTimer) return;
+      // Beri jeda konfirmasi 450ms (atau sisa masa transisi masuk ujian) agar kedipan animasi fullscreen/izin kamera tidak dianggap curang
+      const delayMs = Math.max(450, startupGraceUntil - Date.now(), ignoreBlurUntil - Date.now());
+      pendingVisibilityTimer = setTimeout(() => {
+        pendingVisibilityTimer = null;
+        if (!active || paused) return;
+        if (document.hidden || document.visibilityState === 'hidden') {
+          recordExitViolation('Berpindah tab atau meminimalkan jendela browser ujian');
+        }
+      }, delayMs);
+    } else {
+      clearPendingChecks();
+      if (window.AlarmSystem && window.AlarmSystem.isPlaying()) {
+        window.AlarmSystem.replayAlertVoiceIfActive();
+      }
     }
   }
 
   function handleWindowBlur() {
     if (!active || paused) return;
-    if (Date.now() < ignoreBlurUntil) return;
-    // Jika fokus keluar ke aplikasi lain atau jendela lain
-    recordExitViolation('Keluar dari jendela web ujian (berpindah jendela/aplikasi)');
+    const now = Date.now();
+    if (now < ignoreBlurUntil || now < startupGraceUntil) return;
+    if (pendingBlurTimer) return;
+    // Tunggu sebentar agar transisi fokus UI internal / pop-up sistem singkat tidak memicu pelanggaran palsu
+    pendingBlurTimer = setTimeout(() => {
+      pendingBlurTimer = null;
+      if (!active || paused) return;
+      const t = Date.now();
+      if (t < ignoreBlurUntil || t < startupGraceUntil) return;
+      const stillFocused = typeof document.hasFocus === 'function' ? document.hasFocus() : true;
+      if (!document.hidden && !stillFocused) {
+        recordExitViolation('Keluar dari jendela web ujian (berpindah jendela/aplikasi)');
+      }
+    }, 500);
   }
 
   function handleWindowFocus() {
     if (!active || paused) return;
+    clearPendingChecks();
     if (window.AlarmSystem && window.AlarmSystem.isPlaying()) {
       window.AlarmSystem.replayAlertVoiceIfActive();
     }
@@ -113,9 +158,25 @@ window.AntiCheatGuard = (function () {
 
   function handleFullscreenChange() {
     if (!active || paused) return;
-    if (!isFullscreen()) {
-      recordExitViolation('Keluar dari mode layar penuh (Fullscreen) ujian');
+    if (isFullscreen()) {
+      hasEnteredFullscreen = true;
+      if (pendingFsTimer) {
+        clearTimeout(pendingFsTimer);
+        pendingFsTimer = null;
+      }
+      return;
     }
+    if (!hasEnteredFullscreen) return;
+    const now = Date.now();
+    if (now < ignoreBlurUntil || now < startupGraceUntil) return;
+    if (pendingFsTimer) return;
+    pendingFsTimer = setTimeout(() => {
+      pendingFsTimer = null;
+      if (!active || paused) return;
+      if (hasEnteredFullscreen && !isFullscreen() && Date.now() >= ignoreBlurUntil && Date.now() >= startupGraceUntil) {
+        recordExitViolation('Keluar dari mode layar penuh (Fullscreen) ujian');
+      }
+    }, 350);
   }
 
   function handleContextMenu(e) {
@@ -162,7 +223,10 @@ window.AntiCheatGuard = (function () {
       ? opts.maxAllowedExits
       : 3;
     lastExitTimestamp = 0;
-    ignoreBlurUntil = Date.now() + 1500;
+    ignoreBlurUntil = Date.now() + 3000;
+    startupGraceUntil = Date.now() + 3500;
+    hasEnteredFullscreen = isFullscreen();
+    clearPendingChecks();
     paused = false;
     active = true;
 
@@ -181,6 +245,7 @@ window.AntiCheatGuard = (function () {
   function stop(opts) {
     active = false;
     paused = false;
+    clearPendingChecks();
     document.removeEventListener('visibilitychange', handleVisibilityChange);
     window.removeEventListener('blur', handleWindowBlur);
     window.removeEventListener('focus', handleWindowFocus);
@@ -196,14 +261,16 @@ window.AntiCheatGuard = (function () {
     }
   }
 
-  function setIgnoreBlurWindow(ms = 1000) {
+  function setIgnoreBlurWindow(ms = 1500) {
     ignoreBlurUntil = Date.now() + ms;
+    clearPendingChecks();
   }
 
   function setPaused(val) {
     paused = Boolean(val);
+    clearPendingChecks();
     if (!paused) {
-      ignoreBlurUntil = Date.now() + 800;
+      ignoreBlurUntil = Date.now() + 1000;
     }
   }
 
