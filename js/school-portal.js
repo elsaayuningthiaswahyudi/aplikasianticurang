@@ -25,6 +25,7 @@ window.SchoolPortal = (function () {
   let recapCache = [];
   let hasUnsavedChanges = false;
   let editingScheduleGrade = '';
+  let customScheduleClasses = [];
 
   const el = {
     viewSchoolSystem: document.getElementById('view-school-system'),
@@ -74,6 +75,9 @@ window.SchoolPortal = (function () {
     opSEditId: document.getElementById('op-s-edit-id'),
     opSTitle: document.getElementById('op-s-title'),
     opSClassesChecks: document.getElementById('op-s-classes-checks'),
+    opSCustomClassInput: document.getElementById('op-s-custom-class-input'),
+    btnOpSAddClass: document.getElementById('btn-op-s-add-class'),
+    opSClassesSummary: document.getElementById('op-s-classes-summary'),
     opSTeacherSelect: document.getElementById('op-s-teacher-select'),
     opSSubjectSelect: document.getElementById('op-s-subject-select'),
     opSSubjectCustom: document.getElementById('op-s-subject-custom'),
@@ -317,35 +321,67 @@ window.SchoolPortal = (function () {
   function extractGradeLevel(name) {
     const s = normKey(name);
     if (!s) return '';
-    if (/\bviii\b|^viii[a-z]?/.test(s)) return '8';
-    if (/\bvii\b|^vii[a-z]?/.test(s)) return '7';
-    if (/\bix\b|^ix[a-z]?/.test(s)) return '9';
-    const m = s.match(/(?:^|\b)(7|8|9)(?=$|[a-z\s\-])/);
+    if (/(?:^|\b)xii(?=$|[a-z\s\-])/.test(s)) return '12';
+    if (/(?:^|\b)xi(?=$|[a-z\s\-])/.test(s)) return '11';
+    if (/(?:^|\b)viii(?=$|[a-z\s\-])/.test(s)) return '8';
+    if (/(?:^|\b)vii(?=$|[a-z\s\-])/.test(s)) return '7';
+    if (/(?:^|\b)ix(?=$|[a-z\s\-])/.test(s)) return '9';
+    if (/(?:^|\b)x(?=$|[a-z\s\-])/.test(s)) return '10';
+    const m = s.match(/(?:^|\b)(1[0-2]|[1-9])(?=$|[a-z\s\-])/);
     return m ? m[1] : '';
   }
 
-  function getAvailableScheduleClasses() {
-    if (classesList.length > 0) {
-      return classesList.map(c => c.gradeName);
-    }
-    if (studentClasses.length > 0) {
-      return studentClasses.slice();
-    }
-    return ['Kelas 7', 'Kelas 8', 'Kelas 9'];
+  function parseGradeTokens(gradeStr) {
+    return String(gradeStr || '')
+      .split(',')
+      .map(x => x.trim())
+      .filter(Boolean);
   }
 
-  function getSelectedScheduleClasses() {
-    if (!el.opSClassesChecks) return [editingScheduleGrade || 'Semua Kelas'];
+  function scheduleMatchesGrade(schedGrade, targetGrade) {
+    const tokens = parseGradeTokens(schedGrade);
+    if (tokens.length === 0) return true;
+    const targetNorm = normKey(targetGrade);
+    const targetLvl = extractGradeLevel(targetGrade);
+    return tokens.some(tok => {
+      const nk = normKey(tok);
+      if (!nk || nk === 'semua kelas' || nk === 'all') return true;
+      const mLvl = nk.match(/^seluruh\s+kelas\s+(\d+)$/);
+      if (mLvl) return targetLvl === mLvl[1];
+      return nk === targetNorm;
+    });
+  }
+
+  function getAvailableScheduleClasses() {
+    const base = classesList.length > 0
+      ? classesList.map(c => c.gradeName)
+      : (studentClasses.length > 0 ? studentClasses.slice() : ['Kelas 7', 'Kelas 8', 'Kelas 9']);
+    const seen = new Set();
+    const merged = [];
+    base.concat(customScheduleClasses).forEach(cls => {
+      const clean = String(cls || '').trim();
+      const nk = normKey(clean);
+      if (!clean || !nk || seen.has(nk)) return;
+      seen.add(nk);
+      merged.push(clean);
+    });
+    return merged;
+  }
+
+  function getSelectedScheduleClasses(fallbackToAll = true) {
+    if (!el.opSClassesChecks) {
+      return editingScheduleGrade ? parseGradeTokens(editingScheduleGrade) : (fallbackToAll ? ['Semua Kelas'] : []);
+    }
     const allCb = el.opSClassesChecks.querySelector('input[value="__ALL__"]');
     if (allCb && allCb.checked) return ['Semua Kelas'];
 
     const result = [];
     const coveredLevels = new Set();
-    ['7', '8', '9'].forEach(lvl => {
-      const lvlCb = el.opSClassesChecks.querySelector(`input[value="__ALL_${lvl}__"]`);
-      if (lvlCb && lvlCb.checked) {
-        result.push(`Seluruh Kelas ${lvl}`);
-        coveredLevels.add(lvl);
+    el.opSClassesChecks.querySelectorAll('input[name="op-s-class"][value^="__ALL_"]:checked').forEach(lvlCb => {
+      const m = lvlCb.value.match(/^__ALL_(\d+)__$/);
+      if (m) {
+        result.push(`Seluruh Kelas ${m[1]}`);
+        coveredLevels.add(m[1]);
       }
     });
     el.opSClassesChecks.querySelectorAll('input[name="op-s-class"]:checked').forEach(cb => {
@@ -355,45 +391,68 @@ window.SchoolPortal = (function () {
       if (lvl && coveredLevels.has(lvl)) return;
       result.push(val);
     });
-    return result.length > 0 ? result : ['Semua Kelas'];
+    if (result.length > 0) return result;
+    return fallbackToAll ? ['Semua Kelas'] : [];
+  }
+
+  function updateSelectedClassesSummary() {
+    if (!el.opSClassesSummary) return;
+    const sel = getSelectedScheduleClasses(false);
+    if (sel.length === 0) {
+      el.opSClassesSummary.style.color = '#b91c1c';
+      el.opSClassesSummary.textContent = '⚠️ Belum ada kelas dipilih — centang kelas di atas atau ketik kelas baru di bawah.';
+      return;
+    }
+    el.opSClassesSummary.style.color = '#7c2d12';
+    if (sel.length === 1 && normKey(sel[0]) === 'semua kelas') {
+      el.opSClassesSummary.textContent = '✅ Dipilih: Semua Kelas';
+      return;
+    }
+    el.opSClassesSummary.textContent = `✅ Dipilih (${sel.length} pilihan): ${sel.join(', ')}`;
   }
 
   function renderScheduleClassPicker(explicitSelected = null) {
     if (!el.opSClassesChecks) return;
-    const prevSelected = explicitSelected || getSelectedScheduleClasses();
+    const hasRenderedBefore = el.opSClassesChecks.innerHTML.trim() !== '';
+    const prevSelected = explicitSelected !== null
+      ? explicitSelected
+      : (hasRenderedBefore ? getSelectedScheduleClasses(false) : ['Semua Kelas']);
     const selSet = new Set(prevSelected.map(x => normKey(x)));
-    const allChecked = selSet.size === 0 || selSet.has('semua kelas') || selSet.has('all') || selSet.has('__all__');
-    const lvlChecked = {
-      '7': !allChecked && (selSet.has('seluruh kelas 7') || selSet.has('__all_7__')),
-      '8': !allChecked && (selSet.has('seluruh kelas 8') || selSet.has('__all_8__')),
-      '9': !allChecked && (selSet.has('seluruh kelas 9') || selSet.has('__all_9__'))
-    };
+    const allChecked = selSet.has('semua kelas') || selSet.has('all') || selSet.has('__all__');
 
     const options = getAvailableScheduleClasses();
-    if (editingScheduleGrade && !['semua kelas', 'seluruh kelas 7', 'seluruh kelas 8', 'seluruh kelas 9'].includes(normKey(editingScheduleGrade))) {
-      if (!options.some(o => normKey(o) === normKey(editingScheduleGrade))) {
-        options.push(editingScheduleGrade);
-      }
-    }
+    const editTokens = editingScheduleGrade ? parseGradeTokens(editingScheduleGrade) : [];
+    prevSelected.concat(editTokens).forEach(tok => {
+      const nk = normKey(tok);
+      if (!tok || nk === 'semua kelas' || nk === 'all' || nk === '__all__' || /^seluruh\s+kelas\s+\d+$/.test(nk) || /^__all_\d+__$/.test(nk)) return;
+      if (!options.some(o => normKey(o) === nk)) options.push(tok);
+    });
+
+    const levelSet = new Set(['7', '8', '9']);
+    options.forEach(o => {
+      const lvl = extractGradeLevel(o);
+      if (lvl) levelSet.add(lvl);
+    });
+    const levels = Array.from(levelSet).sort((a, b) => Number(a) - Number(b));
+    const lvlChecked = {};
+    levels.forEach(lvl => {
+      lvlChecked[lvl] = !allChecked && (selSet.has(`seluruh kelas ${lvl}`) || selSet.has(`__all_${lvl}__`));
+    });
 
     let html = `
       <label class="checkbox-label">
         <input type="checkbox" name="op-s-class" value="__ALL__" ${allChecked ? 'checked' : ''} />
         <span>Semua Kelas</span>
       </label>
-      <label class="checkbox-label">
-        <input type="checkbox" name="op-s-class" value="__ALL_7__" ${lvlChecked['7'] ? 'checked' : ''} />
-        <span>Seluruh Kelas 7</span>
-      </label>
-      <label class="checkbox-label">
-        <input type="checkbox" name="op-s-class" value="__ALL_8__" ${lvlChecked['8'] ? 'checked' : ''} />
-        <span>Seluruh Kelas 8</span>
-      </label>
-      <label class="checkbox-label">
-        <input type="checkbox" name="op-s-class" value="__ALL_9__" ${lvlChecked['9'] ? 'checked' : ''} />
-        <span>Seluruh Kelas 9</span>
-      </label>
     `;
+    levels.forEach(lvl => {
+      html += `
+        <label class="checkbox-label">
+          <input type="checkbox" name="op-s-class" value="__ALL_${lvl}__" ${lvlChecked[lvl] ? 'checked' : ''} />
+          <span>Seluruh Kelas ${lvl}</span>
+        </label>
+      `;
+    });
     options.forEach(clsName => {
       const lvl = extractGradeLevel(clsName);
       const isChecked = !allChecked && ((lvl && lvlChecked[lvl]) || selSet.has(normKey(clsName)));
@@ -405,6 +464,7 @@ window.SchoolPortal = (function () {
       `;
     });
     el.opSClassesChecks.innerHTML = html;
+    updateSelectedClassesSummary();
   }
 
   function renderClassesList() {
@@ -435,7 +495,9 @@ window.SchoolPortal = (function () {
     classesList.forEach(c => { if (c.gradeName && c.gradeName.trim()) set.add(c.gradeName.trim()); });
     teachersList.forEach(t => (t.classes || []).forEach(c => { if (String(c).trim()) set.add(String(c).trim()); }));
     schedulesList.forEach(s => {
-      if (s.grade && s.grade.trim() && normKey(s.grade) !== 'semua kelas') set.add(s.grade.trim());
+      parseGradeTokens(s.grade).forEach(tok => {
+        if (tok && normKey(tok) !== 'semua kelas') set.add(tok);
+      });
     });
     dl.innerHTML = Array.from(set).map(g => `<option value="${escapeHtml(g)}"></option>`).join('');
   }
@@ -732,15 +794,9 @@ window.SchoolPortal = (function () {
         return;
       }
     }
-    const guruLvl = extractGradeLevel(grade);
     const matching = schedulesList.filter(s => {
       if (normKey(s.subjectName) !== normKey(subjectName)) return false;
-      const sg = normKey(s.grade);
-      if (!sg || sg === 'semua kelas' || sg === 'all') return true;
-      if (sg === 'seluruh kelas 7' || sg === 'seluruh kelas 8' || sg === 'seluruh kelas 9') {
-        return guruLvl === sg.slice(-1);
-      }
-      return sg === normKey(grade);
+      return scheduleMatchesGrade(s.grade, grade);
     });
     if (matching.length > 0) {
       const desc = matching.map(s => `${s.examTitle ? '[' + s.examTitle + '] ' : ''}${formatDateIndo(s.examDate)} pukul ${s.startTime}–${s.endTime} (${s.teacherName})`).join(' | ');
@@ -1601,25 +1657,89 @@ window.SchoolPortal = (function () {
     });
   }
 
+  async function addCustomClassesFromInput() {
+    if (!el.opSCustomClassInput) return false;
+    const raw = el.opSCustomClassInput.value.trim();
+    if (!raw) return false;
+    const parsed = parseGradeTokens(raw).filter(c => normKey(c) !== 'semua kelas' && normKey(c) !== 'all');
+    if (parsed.length === 0) {
+      el.opSCustomClassInput.value = '';
+      return false;
+    }
+
+    const currentSel = getSelectedScheduleClasses(false).filter(c => normKey(c) !== 'semua kelas');
+    const missingFromSaved = parsed.filter(c => !classesList.some(x => normKey(x.gradeName) === normKey(c)));
+    if (missingFromSaved.length > 0 && !isGuruOnlyMode) {
+      if (el.btnOpSAddClass) el.btnOpSAddClass.disabled = true;
+      try {
+        const res = await apiJson('/api/portal/class-save', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ grades: missingFromSaved })
+        });
+        if (Array.isArray(res.classesList)) {
+          classesList = res.classesList;
+          renderClassesList();
+          refreshGradeDatalist();
+        }
+      } catch (err) {
+        // tetap masukkan ke daftar pilihan lokal jadwal bila belum bisa menyimpan permanen
+      } finally {
+        if (el.btnOpSAddClass) el.btnOpSAddClass.disabled = false;
+      }
+    }
+
+    parsed.forEach(c => {
+      if (!customScheduleClasses.some(x => normKey(x) === normKey(c))) {
+        customScheduleClasses.push(c);
+      }
+    });
+    const nextSelected = [];
+    const seenSel = new Set();
+    currentSel.concat(parsed).forEach(c => {
+      const nk = normKey(c);
+      if (nk && !seenSel.has(nk)) {
+        seenSel.add(nk);
+        nextSelected.push(c);
+      }
+    });
+    el.opSCustomClassInput.value = '';
+    renderScheduleClassPicker(nextSelected);
+    return true;
+  }
+
+  if (el.btnOpSAddClass) {
+    el.btnOpSAddClass.addEventListener('click', () => {
+      addCustomClassesFromInput();
+    });
+  }
+
+  if (el.opSCustomClassInput) {
+    el.opSCustomClassInput.addEventListener('keydown', e => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        addCustomClassesFromInput();
+      }
+    });
+  }
+
   if (el.opSClassesChecks) {
     el.opSClassesChecks.addEventListener('change', e => {
       const cb = e.target;
       if (!cb || cb.name !== 'op-s-class') return;
       const allCb = el.opSClassesChecks.querySelector('input[value="__ALL__"]');
-      const lvlCbs = {
-        '7': el.opSClassesChecks.querySelector('input[value="__ALL_7__"]'),
-        '8': el.opSClassesChecks.querySelector('input[value="__ALL_8__"]'),
-        '9': el.opSClassesChecks.querySelector('input[value="__ALL_9__"]')
-      };
+      const lvlCbs = {};
+      el.opSClassesChecks.querySelectorAll('input[name="op-s-class"][value^="__ALL_"]').forEach(x => {
+        const m = x.value.match(/^__ALL_(\d+)__$/);
+        if (m) lvlCbs[m[1]] = x;
+      });
       const items = Array.from(el.opSClassesChecks.querySelectorAll('input[name="op-s-class"]:not([value^="__ALL"])'));
-      const lvlMatch = cb.value.match(/^__ALL_([789])__$/);
+      const lvlMatch = cb.value.match(/^__ALL_(\d+)__$/);
 
       if (cb.value === '__ALL__') {
         if (cb.checked) {
           Object.values(lvlCbs).forEach(x => { if (x) x.checked = false; });
           items.forEach(o => { o.checked = false; });
-        } else if (!items.some(o => o.checked) && !Object.values(lvlCbs).some(x => x && x.checked)) {
-          cb.checked = true;
         }
       } else if (lvlMatch) {
         const lvl = lvlMatch[1];
@@ -1627,8 +1747,6 @@ window.SchoolPortal = (function () {
         items.forEach(o => {
           if (extractGradeLevel(o.value) === lvl) o.checked = cb.checked;
         });
-        const anyChecked = items.some(o => o.checked) || Object.values(lvlCbs).some(x => x && x.checked);
-        if (!anyChecked && allCb) allCb.checked = true;
       } else {
         if (cb.checked && allCb) allCb.checked = false;
         const lvl = extractGradeLevel(cb.value);
@@ -1636,9 +1754,8 @@ window.SchoolPortal = (function () {
           const sameLvl = items.filter(o => extractGradeLevel(o.value) === lvl);
           lvlCbs[lvl].checked = sameLvl.length > 0 && sameLvl.every(o => o.checked);
         }
-        const anyChecked = items.some(o => o.checked) || Object.values(lvlCbs).some(x => x && x.checked);
-        if (!anyChecked && allCb) allCb.checked = true;
       }
+      updateSelectedClassesSummary();
     });
   }
 
@@ -1651,8 +1768,15 @@ window.SchoolPortal = (function () {
       alert('Tambahkan dan pilih Guru Pengampu terlebih dahulu.');
       return;
     }
+    if (el.opSCustomClassInput && el.opSCustomClassInput.value.trim()) {
+      await addCustomClassesFromInput();
+    }
     const { subjectId, subjectName } = getSubjectFromControls(el.opSSubjectSelect, el.opSSubjectCustom);
-    const chosenClasses = getSelectedScheduleClasses();
+    const chosenClasses = getSelectedScheduleClasses(false);
+    if (chosenClasses.length === 0) {
+      alert('Pilih minimal 1 kelas peserta ujian atau centang "Semua Kelas" terlebih dahulu.');
+      return;
+    }
     try {
       await apiJson('/api/portal/schedule-save', {
         method: 'POST',
@@ -1676,6 +1800,8 @@ window.SchoolPortal = (function () {
       });
       el.opSEditId.value = '';
       editingScheduleGrade = '';
+      customScheduleClasses = [];
+      if (el.opSCustomClassInput) el.opSCustomClassInput.value = '';
       if (el.opSTitle) el.opSTitle.value = '';
       el.opSFormTitle.textContent = '📅 Tambah Jadwal Ujian Siswa';
       el.btnOpCancelSchedule.classList.add('hidden');
@@ -1689,6 +1815,8 @@ window.SchoolPortal = (function () {
   el.btnOpCancelSchedule.addEventListener('click', () => {
     el.opSEditId.value = '';
     editingScheduleGrade = '';
+    customScheduleClasses = [];
+    if (el.opSCustomClassInput) el.opSCustomClassInput.value = '';
     if (el.opSTitle) el.opSTitle.value = '';
     el.opSFormTitle.textContent = '📅 Tambah Jadwal Ujian Siswa';
     el.btnOpCancelSchedule.classList.add('hidden');
@@ -1708,12 +1836,15 @@ window.SchoolPortal = (function () {
     } else if (action === 'edit' && s) {
       el.opSEditId.value = String(s.id);
       editingScheduleGrade = s.grade || 'Semua Kelas';
+      customScheduleClasses = [];
+      if (el.opSCustomClassInput) el.opSCustomClassInput.value = '';
       el.opSFormTitle.textContent = `✏️ Edit Jadwal: ${s.examTitle || s.subjectName}`;
       el.btnOpCancelSchedule.classList.remove('hidden');
       if (el.opSTitle) el.opSTitle.value = s.examTitle || '';
       if (s.teacherId) el.opSTeacherSelect.value = String(s.teacherId);
       setSubjectControls(el.opSSubjectSelect, el.opSSubjectCustom, s.subjectName);
-      renderScheduleClassPicker([editingScheduleGrade]);
+      const editTokens = parseGradeTokens(editingScheduleGrade);
+      renderScheduleClassPicker(editTokens.length ? editTokens : ['Semua Kelas']);
       el.opSDate.value = s.examDate;
       el.opSStartTime.value = s.startTime;
       el.opSEndTime.value = s.endTime;

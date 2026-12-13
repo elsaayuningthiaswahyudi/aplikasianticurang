@@ -2259,6 +2259,26 @@ body.exam-lock-mode #global-footer {
   background: #fff;
 }
 
+.op-s-custom-class-bar {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 8px;
+  flex-wrap: wrap;
+}
+
+.op-s-custom-class-bar input[type="text"] {
+  flex: 1;
+  min-width: 220px;
+}
+
+.op-s-classes-summary {
+  margin-top: 6px;
+  font-size: 0.84rem;
+  color: #7c2d12;
+  font-weight: 600;
+}
+
 /* ==================== TEMA BATIK TAPIS & SIGER LAMPUNG (HALAMAN DEPAN) ==================== */
 body:has(#view-paywall.active) {
   background-color: #fbf6eb;

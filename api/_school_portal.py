@@ -343,8 +343,10 @@ def _get_student_selectable_classes(conn, mode: str, school_id: int) -> list:
         (school_id,),
     ).fetchall()
     for r in s_rows:
-        if r["grade"] and r["grade"].strip() and not _is_broad_grade(r["grade"]):
-            class_set.add(r["grade"].strip())
+        for part in str(r["grade"] or "").split(","):
+            part_clean = part.strip()
+            if part_clean and not _is_broad_grade(part_clean):
+                class_set.add(part_clean)
     t_rows = conn.execute(
         _sql(mode, "SELECT classes_json FROM portal_teachers WHERE school_id = ?"),
         (school_id,),
@@ -470,13 +472,19 @@ def _extract_grade_level(grade_val: str) -> str:
     s = _norm_key(grade_val)
     if not s:
         return ""
-    if re.search(r"(?:^|\b)viii(?:[a-z\s\-]|$)", s):
+    if re.search(r"(?:^|\b)xii(?=[a-z\s\-]|$)", s):
+        return "12"
+    if re.search(r"(?:^|\b)xi(?=[a-z\s\-]|$)", s):
+        return "11"
+    if re.search(r"(?:^|\b)viii(?=[a-z\s\-]|$)", s):
         return "8"
-    if re.search(r"(?:^|\b)vii(?:[a-z\s\-]|$)", s):
+    if re.search(r"(?:^|\b)vii(?=[a-z\s\-]|$)", s):
         return "7"
-    if re.search(r"(?:^|\b)ix(?:[a-z\s\-]|$)", s):
+    if re.search(r"(?:^|\b)ix(?=[a-z\s\-]|$)", s):
         return "9"
-    m = re.search(r"(?:^|\b)(7|8|9)(?=$|[a-z\s\-])", s)
+    if re.search(r"(?:^|\b)x(?=[a-z\s\-]|$)", s):
+        return "10"
+    m = re.search(r"(?:^|\b)(1[0-2]|[1-9])(?=$|[a-z\s\-])", s)
     return m.group(1) if m else ""
 
 
@@ -486,16 +494,26 @@ def _is_all_grades(grade_val: str) -> bool:
 
 def _is_broad_grade(grade_val: str) -> bool:
     nk = _norm_key(grade_val)
-    return _is_all_grades(nk) or nk in ("seluruh kelas 7", "seluruh kelas 8", "seluruh kelas 9")
+    return _is_all_grades(nk) or bool(re.match(r"^seluruh\s+kelas\s+\d+$", nk))
 
 
 def _schedule_matches_student_grade(sched_grade: str, student_grade: str) -> bool:
-    if _is_all_grades(sched_grade):
+    tokens = [t.strip() for t in str(sched_grade or "").split(",") if t.strip()]
+    if not tokens:
         return True
-    sg = _norm_key(sched_grade)
-    if sg in ("seluruh kelas 7", "seluruh kelas 8", "seluruh kelas 9"):
-        return _extract_grade_level(student_grade) == sg[-1]
-    return sg == _norm_key(student_grade)
+    sg_student = _norm_key(student_grade)
+    lvl_student = _extract_grade_level(student_grade)
+    for tok in tokens:
+        if _is_all_grades(tok):
+            return True
+        nk = _norm_key(tok)
+        m_lvl = re.match(r"^seluruh\s+kelas\s+(\d+)$", nk)
+        if m_lvl:
+            if lvl_student == m_lvl.group(1):
+                return True
+        elif nk == sg_student:
+            return True
+    return False
 
 
 def _resolve_questions_rows(conn, mode: str, school_id: int, sched_grade: str, subject_name: str, student_grade: str = "", include_answers: bool = False, schedule_id: int = 0):
@@ -1743,8 +1761,8 @@ def handle_portal_post(route: str, headers, body: dict, deps: dict):
             if not grade_list:
                 grade_list = ["Semua Kelas"]
 
+            combined_grade = ", ".join(grade_list)
             created_rows = []
-            extra_grades = grade_list
             if sched_id > 0:
                 conn.execute(
                     _sql(
@@ -1759,29 +1777,27 @@ def handle_portal_post(route: str, headers, body: dict, deps: dict):
                     ),
                     (
                         tid, teacher_name, teacher_nip, subject_name, subject_id,
-                        exam_title, grade_list[0], exam_date, start_time, end_time, duration_minutes,
+                        exam_title, combined_grade, exam_date, start_time, end_time, duration_minutes,
                         max_exits, is_active, now_str, sched_id, sid,
                     ),
                 )
                 row = conn.execute(_sql(mode, "SELECT * FROM portal_schedules WHERE id = ?"), (sched_id,)).fetchone()
                 if row:
                     created_rows.append(_format_schedule(row, q_counts, tokens_map, include_token=True))
-                extra_grades = grade_list[1:]
-
-            insert_sql = _sql(
-                mode,
-                """
-                INSERT INTO portal_schedules (
-                    school_id, teacher_id, teacher_name, teacher_nip, subject_name, subject_id,
-                    exam_title, grade, exam_date, start_time, end_time, duration_minutes, max_exits, is_active,
-                    created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-            )
-            for grade_item in extra_grades:
+            else:
+                insert_sql = _sql(
+                    mode,
+                    """
+                    INSERT INTO portal_schedules (
+                        school_id, teacher_id, teacher_name, teacher_nip, subject_name, subject_id,
+                        exam_title, grade, exam_date, start_time, end_time, duration_minutes, max_exits, is_active,
+                        created_at, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                )
                 params = (
                     sid, tid, teacher_name, teacher_nip, subject_name, subject_id,
-                    exam_title, grade_item, exam_date, start_time, end_time, duration_minutes, max_exits, is_active,
+                    exam_title, combined_grade, exam_date, start_time, end_time, duration_minutes, max_exits, is_active,
                     now_str, now_str,
                 )
                 if mode == "postgres":
@@ -1791,7 +1807,8 @@ def handle_portal_post(route: str, headers, body: dict, deps: dict):
                     cur.execute(insert_sql, params)
                     new_id = cur.lastrowid
                 row = conn.execute(_sql(mode, "SELECT * FROM portal_schedules WHERE id = ?"), (new_id,)).fetchone()
-                created_rows.append(_format_schedule(row, q_counts, tokens_map, include_token=True))
+                if row:
+                    created_rows.append(_format_schedule(row, q_counts, tokens_map, include_token=True))
             conn.commit()
             return 200, {
                 "ok": True,
