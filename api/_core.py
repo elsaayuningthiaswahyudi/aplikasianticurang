@@ -62,8 +62,8 @@ DEFAULT_SUBSCRIPTION_PLANS = [
     },
     {
         "id": "1_year",
-        "label": "1 Tahun",
-        "periodSuffix": "/tahun",
+        "label": "1 Tahun (12 bulan)",
+        "periodSuffix": "/12 bulan",
         "durationDays": 365,
         "priceIdr": 2500000,
         "badge": "Hemat >3,5 bulan / ~30%",
@@ -102,6 +102,8 @@ def parse_subscription_plans(raw_val):
         pid = str(item.get("id") or f"plan_{idx + 1}").strip()[:40]
         label = str(item.get("label") or f"Paket {idx + 1}").strip()[:60]
         suffix = str(item.get("periodSuffix") or "").strip()[:30]
+        if pid == "1_year" and suffix.lower() in ("", "/tahun"):
+            suffix = "/12 bulan"
         try:
             days = max(1, int(item.get("durationDays") or 30))
         except (TypeError, ValueError):

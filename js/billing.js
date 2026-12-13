@@ -150,14 +150,19 @@
   }
 
   function getAvailablePlans() {
-    if (billingInfo && Array.isArray(billingInfo.subscriptionPlans) && billingInfo.subscriptionPlans.length) {
-      return billingInfo.subscriptionPlans;
-    }
-    return [
-      { id: '1_month', label: '1 Bulan', periodSuffix: '/bulan', durationDays: 30, priceIdr: Number((billingInfo && billingInfo.priceIdr) || 300000), badge: '' },
-      { id: '6_months', label: '6 Bulan', periodSuffix: '/6 bulan', durationDays: 180, priceIdr: 1350000, badge: 'Hemat 1,5 bulan / 25%' },
-      { id: '1_year', label: '1 Tahun', periodSuffix: '/tahun', durationDays: 365, priceIdr: 2500000, badge: 'Hemat >3,5 bulan / ~30%' }
-    ];
+    const rawPlans = (billingInfo && Array.isArray(billingInfo.subscriptionPlans) && billingInfo.subscriptionPlans.length)
+      ? billingInfo.subscriptionPlans
+      : [
+          { id: '1_month', label: '1 Bulan', periodSuffix: '/bulan', durationDays: 30, priceIdr: Number((billingInfo && billingInfo.priceIdr) || 300000), badge: '' },
+          { id: '6_months', label: '6 Bulan', periodSuffix: '/6 bulan', durationDays: 180, priceIdr: 1350000, badge: 'Hemat 1,5 bulan / 25%' },
+          { id: '1_year', label: '1 Tahun (12 bulan)', periodSuffix: '/12 bulan', durationDays: 365, priceIdr: 2500000, badge: 'Hemat >3,5 bulan / ~30%' }
+        ];
+    return rawPlans.map(p => {
+      if (p && p.id === '1_year' && (!p.periodSuffix || /^\/tahun$/i.test(String(p.periodSuffix).trim()))) {
+        return { ...p, periodSuffix: '/12 bulan' };
+      }
+      return p;
+    });
   }
 
   function getSelectedPlan() {
