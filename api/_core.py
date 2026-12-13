@@ -9,6 +9,8 @@ import json
 import os
 import secrets
 import sqlite3
+import threading
+import time
 import urllib.parse
 
 from api._school import (
@@ -155,6 +157,49 @@ def parse_bank_accounts(raw_val):
     return cleaned
 
 _PG_INITIALIZED = False
+_SQLITE_INITIALIZED_PATH = None
+_PG_TLS = threading.local()
+
+
+class _ReusablePGConn:
+    """Wrapper koneksi psycopg agar socket TLS tetap hangat per-thread tanpa bocor transaksi."""
+
+    def __init__(self, raw):
+        self._raw = raw
+
+    def __getattr__(self, name):
+        return getattr(self._raw, name)
+
+    def execute(self, *args, **kwargs):
+        try:
+            _PG_TLS.last_used = time.monotonic()
+            return self._raw.execute(*args, **kwargs)
+        except Exception:
+            if getattr(self._raw, "closed", False):
+                _PG_TLS.conn = None
+            raise
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc_val, exc_tb):
+        try:
+            if exc_type is not None or getattr(self._raw.info, "transaction_status", 0) != 0:
+                self._raw.rollback()
+        except Exception:
+            try:
+                self._raw.close()
+            except Exception:
+                pass
+            _PG_TLS.conn = None
+        return False
+
+    def close(self):
+        try:
+            if not self._raw.closed and getattr(self._raw.info, "transaction_status", 0) != 0:
+                self._raw.rollback()
+        except Exception:
+            _PG_TLS.conn = None
 
 
 def utc_now():
@@ -229,10 +274,36 @@ def get_pg_conn():
     import psycopg
     from psycopg.rows import dict_row
 
-    return psycopg.connect(get_postgres_dsn(), row_factory=dict_row, connect_timeout=5)
+    dsn = get_postgres_dsn()
+    raw = getattr(_PG_TLS, "conn", None)
+    cached_dsn = getattr(_PG_TLS, "dsn", None)
+    if raw is not None and cached_dsn == dsn and not getattr(raw, "closed", True):
+        try:
+            if getattr(raw.info, "transaction_status", 0) != 0:
+                raw.rollback()
+            if time.monotonic() - getattr(_PG_TLS, "last_used", 0.0) > 25.0:
+                raw.execute("SELECT 1").fetchone()
+                raw.rollback()
+            _PG_TLS.last_used = time.monotonic()
+            return _ReusablePGConn(raw)
+        except Exception:
+            try:
+                raw.close()
+            except Exception:
+                pass
+            _PG_TLS.conn = None
+
+    raw = psycopg.connect(dsn, row_factory=dict_row, connect_timeout=5)
+    _PG_TLS.conn = raw
+    _PG_TLS.dsn = dsn
+    _PG_TLS.last_used = time.monotonic()
+    return _ReusablePGConn(raw)
 
 
 def init_sqlite_db():
+    global _SQLITE_INITIALIZED_PATH
+    if _SQLITE_INITIALIZED_PATH == DB_PATH:
+        return
     conn = get_sqlite_db()
     cur = conn.cursor()
     cur.executescript(
@@ -297,6 +368,7 @@ def init_sqlite_db():
         cur.execute("INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)", (k, v))
     conn.commit()
     conn.close()
+    _SQLITE_INITIALIZED_PATH = DB_PATH
 
 
 def init_pg_db():
@@ -304,6 +376,20 @@ def init_pg_db():
     if _PG_INITIALIZED:
         return
     with get_pg_conn() as conn:
+        try:
+            chk = conn.execute(
+                "SELECT to_regclass('public.portal_exam_tokens') IS NOT NULL AS ready, "
+                "EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'portal_schedules' AND column_name = 'exam_title') AS has_title"
+            ).fetchone()
+            if chk and chk.get("ready") and chk.get("has_title"):
+                conn.commit()
+                _PG_INITIALIZED = True
+                return
+        except Exception:
+            try:
+                conn.rollback()
+            except Exception:
+                pass
         with conn.cursor() as cur:
             cur.execute(
                 """
@@ -463,17 +549,16 @@ def resolve_route(raw_path: str):
     return None, qs
 
 
-def _get_active_subscription(headers):
+def _get_active_subscription(headers, conn=None, mode=None):
     token = get_cookie_from_headers(headers, SESSION_COOKIE_NAME) or headers.get("X-SAS-Session")
     if not token:
         return None, "Belum ada sesi langganan aktif."
-    mode = get_storage_mode()
+    mode = mode or get_storage_mode()
     if mode == "ephemeral":
         return None, "Database cloud (Postgres) belum dihubungkan di Vercel."
 
     if mode == "postgres":
-        init_pg_db()
-        with get_pg_conn() as conn:
+        if conn is not None:
             row = conn.execute(
                 """
                 SELECT s.* FROM sessions sess
@@ -485,22 +570,49 @@ def _get_active_subscription(headers):
             if not row:
                 return None, "Sesi tidak ditemukan atau sudah keluar."
             sub = _refresh_expiration_pg(conn, row)
+        else:
+            init_pg_db()
+            with get_pg_conn() as pg_conn:
+                row = pg_conn.execute(
+                    """
+                    SELECT s.* FROM sessions sess
+                    JOIN subscriptions s ON s.id = sess.subscription_id
+                    WHERE sess.token = %s
+                    """,
+                    (token,),
+                ).fetchone()
+                if not row:
+                    return None, "Sesi tidak ditemukan atau sudah keluar."
+                sub = _refresh_expiration_pg(pg_conn, row)
     else:
-        init_sqlite_db()
-        conn = get_sqlite_db()
-        row = conn.execute(
-            """
-            SELECT s.* FROM sessions sess
-            JOIN subscriptions s ON s.id = sess.subscription_id
-            WHERE sess.token = ?
-            """,
-            (token,),
-        ).fetchone()
-        if not row:
-            conn.close()
-            return None, "Sesi tidak ditemukan atau sudah keluar."
-        sub = _refresh_expiration_sqlite(conn, row)
-        conn.close()
+        if conn is not None:
+            row = conn.execute(
+                """
+                SELECT s.* FROM sessions sess
+                JOIN subscriptions s ON s.id = sess.subscription_id
+                WHERE sess.token = ?
+                """,
+                (token,),
+            ).fetchone()
+            if not row:
+                return None, "Sesi tidak ditemukan atau sudah keluar."
+            sub = _refresh_expiration_sqlite(conn, row)
+        else:
+            init_sqlite_db()
+            sq_conn = get_sqlite_db()
+            row = sq_conn.execute(
+                """
+                SELECT s.* FROM sessions sess
+                JOIN subscriptions s ON s.id = sess.subscription_id
+                WHERE sess.token = ?
+                """,
+                (token,),
+            ).fetchone()
+            if not row:
+                sq_conn.close()
+                return None, "Sesi tidak ditemukan atau sudah keluar."
+            sub = _refresh_expiration_sqlite(sq_conn, row)
+            sq_conn.close()
 
     if sub["status"] == "expired":
         return sub, "Masa langganan 1 bulan (30 hari) telah habis. Silakan perpanjang Rp 300.000/bulan."

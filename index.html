@@ -15,7 +15,8 @@
   <link
     href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
     rel="stylesheet" />
-  <link rel="stylesheet" href="css/styles.css?v=20261213-10" />
+  <link rel="preload" href="css/styles.css?v=20261213-11" as="style" />
+  <link rel="stylesheet" href="css/styles.css?v=20261213-11" />
 </head>
 
 <body>
@@ -44,7 +45,7 @@
               stroke-linejoin="round" />
           </svg>
           <img id="header-school-logo" class="header-school-logo hidden"
-            src="assets/logo-smpn45-bandarlampung.jpg?v=20261213-10"
+            src="assets/logo-smpn45-bandarlampung.jpg?v=20261213-11"
             alt="Logo SMP Negeri 45 Bandar Lampung" />
         </div>
         <div>
@@ -85,7 +86,7 @@
         <div class="paywall-pitch card">
           <div id="lampung-hero-art" class="lampung-hero-art">
             <img src="assets/lampung-hero.jpg" alt="Ilustrasi Pelajar SMP Lampung dengan Menara Siger dan Batik Tapis"
-              class="lampung-hero-img" />
+              class="lampung-hero-img" fetchpriority="high" decoding="async" />
             <div class="lampung-hero-particles" aria-hidden="true">
               <span class="lp-orb lp-orb-1"></span>
               <span class="lp-orb lp-orb-2"></span>
@@ -1369,16 +1370,16 @@ Kunci: C"></textarea>
     <span class="cursor-light-core"></span>
   </div>
 
-  <script src="js/subjects.js?v=20261213-10"></script>
-  <script src="js/alarm.js?v=20261213-10"></script>
-  <script src="js/camera-proctor.js?v=20261213-10"></script>
-  <script src="js/anti-cheat.js?v=20261213-10"></script>
-  <script src="js/billing.js?v=20261213-10"></script>
-  <script src="js/doc-client-parser.js?v=20261213-10"></script>
-  <script src="js/school-portal.js?v=20261213-10"></script>
-  <script src="js/student-portal.js?v=20261213-10"></script>
-  <script src="js/student-exam.js?v=20261213-10"></script>
-  <script src="js/main.js?v=20261213-10"></script>
+  <script defer src="js/subjects.js?v=20261213-11"></script>
+  <script defer src="js/alarm.js?v=20261213-11"></script>
+  <script defer src="js/camera-proctor.js?v=20261213-11"></script>
+  <script defer src="js/anti-cheat.js?v=20261213-11"></script>
+  <script defer src="js/billing.js?v=20261213-11"></script>
+  <script defer src="js/doc-client-parser.js?v=20261213-11"></script>
+  <script defer src="js/school-portal.js?v=20261213-11"></script>
+  <script defer src="js/student-portal.js?v=20261213-11"></script>
+  <script defer src="js/student-exam.js?v=20261213-11"></script>
+  <script defer src="js/main.js?v=20261213-11"></script>
 </body>
 
 </html>

@@ -246,18 +246,35 @@
     updateSelectedPlanUI();
   }
 
+  function applyBillingInfoData(info) {
+    if (!info || typeof info !== 'object') return;
+    billingInfo = info;
+    const priceNum = Number(billingInfo.priceIdr || 300000);
+    const priceText = formatRupiah(priceNum);
+    const shortRb = priceNum >= 1000 ? Math.round(priceNum / 1000) + 'rb' : priceText;
+    if (el.tabBtnSubscribe) el.tabBtnSubscribe.textContent = `💳 Berlangganan (Mulai ${shortRb})`;
+    if (el.actPriceNote) el.actPriceNote.textContent = `Masukkan kode lisensi yang diberikan oleh pemilik aplikasi setelah pembayaran terverifikasi.`;
+    renderPlanSelector();
+    populatePaymentMethodSelect(billingInfo.bankAccounts, Boolean(billingInfo.qrisImage), billingInfo.ewalletInfo);
+  }
+
   async function fetchBillingInfo() {
+    try {
+      const cachedRaw = typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('sas_billing_info_cache_v1') : null;
+      if (cachedRaw && !billingInfo) {
+        applyBillingInfoData(JSON.parse(cachedRaw));
+      }
+    } catch (e) {}
     try {
       const res = await fetch('/api/billing/info', { credentials: 'same-origin' });
       if (!res.ok) return;
-      billingInfo = await res.json();
-      const priceNum = Number(billingInfo.priceIdr || 300000);
-      const priceText = formatRupiah(priceNum);
-      const shortRb = priceNum >= 1000 ? Math.round(priceNum / 1000) + 'rb' : priceText;
-      if (el.tabBtnSubscribe) el.tabBtnSubscribe.textContent = `💳 Berlangganan (Mulai ${shortRb})`;
-      if (el.actPriceNote) el.actPriceNote.textContent = `Masukkan kode lisensi yang diberikan oleh pemilik aplikasi setelah pembayaran terverifikasi.`;
-      renderPlanSelector();
-      populatePaymentMethodSelect(billingInfo.bankAccounts, Boolean(billingInfo.qrisImage), billingInfo.ewalletInfo);
+      const fresh = await res.json();
+      try {
+        if (typeof sessionStorage !== 'undefined') {
+          sessionStorage.setItem('sas_billing_info_cache_v1', JSON.stringify(fresh));
+        }
+      } catch (e) {}
+      applyBillingInfoData(fresh);
     } catch (e) {
       renderPlanSelector();
     }
@@ -382,21 +399,29 @@
   }
 
   async function checkSubscriptionAndBoot() {
-    await fetchBillingInfo();
+    const billingInfoPromise = fetchBillingInfo();
+    const statusPromise = fetch('/api/subscription/status', { credentials: 'same-origin' });
+    const invPromise = currentInvoiceId
+      ? fetch('/api/billing/invoice-status?invoiceId=' + encodeURIComponent(currentInvoiceId), { credentials: 'same-origin' }).catch(() => null)
+      : Promise.resolve(null);
+
     try {
-      const res = await fetch('/api/subscription/status', { credentials: 'same-origin' });
+      const res = await statusPromise;
       const data = await res.json();
       if (!res.ok) {
+        await billingInfoPromise;
         showPaywall(data.error || data.reason || 'Server pembayaran belum siap.');
         return;
       }
       if (data.subscribed && data.subscription) {
+        billingInfoPromise.catch(() => {});
         await unlockAppWithSubscription(data.subscription);
       } else {
+        await billingInfoPromise;
         showPaywall(data.reason);
         if (currentInvoiceId) {
-          const invRes = await fetch('/api/billing/invoice-status?invoiceId=' + encodeURIComponent(currentInvoiceId), { credentials: 'same-origin' });
-          if (invRes.ok) {
+          const invRes = await invPromise;
+          if (invRes && invRes.ok) {
             const invData = await invRes.json();
             renderInvoiceDetails(invData);
           } else {
@@ -406,6 +431,7 @@
         }
       }
     } catch (err) {
+      await billingInfoPromise;
       showPaywall('Aplikasi harus dijalankan melalui server Python (python3 server.py 8080) atau Vercel Functions untuk verifikasi langganan.');
     }
   }

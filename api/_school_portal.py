@@ -38,8 +38,16 @@ def _sql(mode: str, query: str) -> str:
 
 def _open_conn(mode: str, get_pg_conn, get_sqlite_db):
     if mode == "postgres":
-        return get_pg_conn(), False
+        return get_pg_conn(), True
     return get_sqlite_db(), True
+
+
+def _call_get_active_sub(deps: dict, headers, conn=None, mode=None):
+    fn = deps["get_active_subscription"]
+    try:
+        return fn(headers, conn=conn, mode=mode)
+    except TypeError:
+        return fn(headers)
 
 
 def _norm_key(val: str) -> str:
@@ -1091,13 +1099,12 @@ def handle_portal_get(route: str, qs: dict, headers, deps: dict):
             )
 
         # ---- ENDPOINT KHUSUS PORTAL OPERATOR (Wajib sesi sekolah aktif) ----
-        sub, err = deps["get_active_subscription"](headers)
+        sub, err = _call_get_active_sub(deps, headers, conn, mode)
         if err:
             return 402, {"error": "Berlangganan sekolah diperlukan untuk membuka Portal Operator.", "reason": err}, None
         sid = sub["id"]
 
         if route == "portal/operator-data":
-            q_counts = _get_question_counts_map(conn, mode, sid)
             t_rows = conn.execute(
                 _sql(mode, "SELECT * FROM portal_teachers WHERE school_id = ? ORDER BY teacher_name ASC, id ASC"),
                 (sid,),
@@ -1109,6 +1116,7 @@ def handle_portal_get(route: str, qs: dict, headers, deps: dict):
             q_by_sched = _get_question_counts_by_schedule(conn, mode, sid)
             tokens_by_sched = _get_tokens_by_schedule(conn, mode, sid)
             classes_list = _get_school_classes(conn, mode, sid)
+            student_classes = [c["gradeName"] for c in classes_list] if classes_list else _get_student_selectable_classes(conn, mode, sid)
             return (
                 200,
                 {
@@ -1117,7 +1125,7 @@ def handle_portal_get(route: str, qs: dict, headers, deps: dict):
                     "teachers": [_format_teacher(t) for t in t_rows],
                     "schedules": [_format_schedule(s, include_token=True, q_by_sched=q_by_sched, tokens_by_sched=tokens_by_sched) for s in s_rows],
                     "classesList": classes_list,
-                    "studentClasses": _get_student_selectable_classes(conn, mode, sid),
+                    "studentClasses": student_classes,
                     "questionCounts": {},
                     "examTokens": {},
                     "scheduleQuestionCounts": {str(k): v for k, v in q_by_sched.items()},
@@ -1446,7 +1454,7 @@ def handle_portal_post(route: str, headers, body: dict, deps: dict):
                 if err_msg:
                     return 401, {"error": err_msg}, None
             else:
-                sub_op, err_op = deps["get_active_subscription"](headers)
+                sub_op, err_op = _call_get_active_sub(deps, headers, conn, mode)
                 if err_op:
                     return 401, {"error": "Silakan login Portal Guru dengan Nama & NIP Anda."}, None
                 sid = sub_op["id"]
@@ -1522,7 +1530,7 @@ def handle_portal_post(route: str, headers, body: dict, deps: dict):
                 if err_msg:
                     return 401, {"error": err_msg}, None
             else:
-                sub_op, err_op = deps["get_active_subscription"](headers)
+                sub_op, err_op = _call_get_active_sub(deps, headers, conn, mode)
                 if err_op:
                     return 401, {"error": "Silakan login Portal Guru dengan Nama & NIP Anda."}, None
                 sid = sub_op["id"]
@@ -1643,7 +1651,7 @@ def handle_portal_post(route: str, headers, body: dict, deps: dict):
             return 200, {"ok": True}, None
 
         # ---- ENDPOINT OPERATOR (Wajib sesi langganan sekolah aktif) ----
-        sub, err = deps["get_active_subscription"](headers)
+        sub, err = _call_get_active_sub(deps, headers, conn, mode)
         if err:
             return 402, {"error": "Berlangganan sekolah diperlukan untuk mengubah data Operator.", "reason": err}, None
         sid = sub["id"]

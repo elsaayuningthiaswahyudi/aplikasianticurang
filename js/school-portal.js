@@ -1454,6 +1454,22 @@ window.SchoolPortal = (function () {
     el.guruWorkspace.classList.add('hidden');
     el.guruLoggedBanner.classList.add('hidden');
 
+    let savedGuru = null;
+    try {
+      savedGuru = JSON.parse(sessionStorage.getItem(guruSessionStorageKey()) || 'null');
+    } catch (e) {
+      try { sessionStorage.removeItem(guruSessionStorageKey()); } catch (err) {}
+    }
+
+    if (savedGuru && savedGuru.guruName && savedGuru.guruNip) {
+      try {
+        await completeGuruLogin(savedGuru.guruName, savedGuru.guruNip);
+        return;
+      } catch (e) {
+        try { sessionStorage.removeItem(guruSessionStorageKey()); } catch (err) {}
+      }
+    }
+
     fetch(`/api/portal/student-info?schoolCode=${encodeURIComponent(schoolCode)}`)
       .then(r => (r.ok ? r.json() : null))
       .then(info => {
@@ -1462,15 +1478,6 @@ window.SchoolPortal = (function () {
         }
       })
       .catch(() => {});
-
-    try {
-      const saved = JSON.parse(sessionStorage.getItem(guruSessionStorageKey()) || 'null');
-      if (saved && saved.guruName && saved.guruNip) {
-        await completeGuruLogin(saved.guruName, saved.guruNip);
-      }
-    } catch (e) {
-      try { sessionStorage.removeItem(guruSessionStorageKey()); } catch (err) {}
-    }
   }
 
   // ==================== EVENT LISTENERS ====================

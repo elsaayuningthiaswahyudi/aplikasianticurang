@@ -307,8 +307,19 @@ window.StudentPortal = (function () {
     el.spLoginWrap.classList.remove('hidden');
     el.spDashboard.classList.add('hidden');
 
+    let saved = null;
     try {
-      const res = await fetch(`/api/portal/student-info?schoolCode=${encodeURIComponent(schoolCode)}`);
+      saved = JSON.parse(localStorage.getItem(studentStorageKey()) || 'null');
+    } catch (e) {}
+    const hasSavedStudent = Boolean(saved && saved.name && saved.nisn && saved.grade);
+    if (hasSavedStudent) {
+      currentStudent = saved;
+    }
+
+    try {
+      const infoPromise = fetch(`/api/portal/student-info?schoolCode=${encodeURIComponent(schoolCode)}`);
+      const dashPromise = hasSavedStudent ? loadAndRenderDashboard().catch(() => {}) : Promise.resolve();
+      const res = await infoPromise;
       const data = await res.json();
       if (!res.ok) {
         el.spSchoolTitle.textContent = 'Portal Siswa Tidak Ditemukan';
@@ -329,14 +340,7 @@ window.StudentPortal = (function () {
 
       const classes = data.classes || ['Kelas 7', 'Kelas 8', 'Kelas 9'];
       el.spSelectGrade.innerHTML = classes.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
-
-      try {
-        const saved = JSON.parse(localStorage.getItem(studentStorageKey()) || 'null');
-        if (saved && saved.name && saved.nisn && saved.grade) {
-          currentStudent = saved;
-          await loadAndRenderDashboard();
-        }
-      } catch (e) {}
+      await dashPromise;
     } catch (err) {
       el.spPortalErrorBox.classList.remove('hidden');
       el.spPortalErrorText.textContent = 'Tidak dapat terhubung ke server sekolah.';
