@@ -196,7 +196,7 @@
     const waNumber = (invoiceData.whatsappAdmin || info.whatsappAdmin || '6281200000000').replace(/[^0-9]/g, '');
     const amtText = formatRupiah(invoiceData.amountIdr || info.priceIdr || 300000);
     const waText = encodeURIComponent(
-      `Halo Admin, saya sudah melakukan pembayaran ${amtText}/bulan untuk Aplikasi Ujian Anti-Curang.\nNo. Tagihan: ${invoiceData.invoiceId}\nMohon verifikasi dan aktifkan lisensi saya.`
+      `Halo Admin, saya sudah melakukan pembayaran ${amtText}/bulan untuk Aplikasi Ujian Anti Cheating.\nNo. Tagihan: ${invoiceData.invoiceId}\nMohon verifikasi dan aktifkan lisensi saya.`
     );
     el.invWaLink.href = `https://wa.me/${waNumber}?text=${waText}`;
     updateInvoiceStatusBadge(invoiceData.invoiceStatus || 'waiting_payment', invoiceData.amountIdr || info.priceIdr || 300000);

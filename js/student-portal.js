@@ -320,7 +320,7 @@ window.StudentPortal = (function () {
       schoolCode = data.schoolCode;
       schoolName = data.schoolName;
       el.headerAppTitle.textContent = `Portal Ujian Siswa — ${schoolName}`;
-      el.headerAppSubtitle.textContent = 'Ujian Sekolah Anti-Curang • Login Sesuai Nama & Kelas';
+      el.headerAppSubtitle.textContent = 'Aplikasi Ujian Anti Cheating • Login Sesuai Nama & Kelas';
       el.spSchoolBadge.textContent = `🏫 ${schoolName.toUpperCase()}`;
       el.spSchoolTitle.textContent = `Portal Ujian Siswa — ${schoolName}`;
 

@@ -190,7 +190,7 @@ window.StudentExam = (function () {
   async function init(examCode) {
     currentExamCode = String(examCode || '').trim().toUpperCase();
     switchView('landing');
-    el.sExamCodeBadge.textContent = `UJIAN ANTI-CURANG • KODE: ${currentExamCode}`;
+    el.sExamCodeBadge.textContent = `UJIAN ANTI CHEATING • KODE: ${currentExamCode}`;
 
     try {
       const res = await fetch(`/api/exam/public?code=${encodeURIComponent(currentExamCode)}&clientDate=${encodeURIComponent(getTodayLocalStr())}`);
@@ -206,7 +206,7 @@ window.StudentExam = (function () {
 
       const ex = data.exam;
       publicExamInfo = ex;
-      el.headerAppTitle.textContent = `Ujian Anti-Curang — ${ex.subjectName}`;
+      el.headerAppTitle.textContent = `Aplikasi Ujian Anti Cheating — ${ex.subjectName}`;
       el.headerAppSubtitle.textContent = `${ex.schoolName ? ex.schoolName + ' • ' : ''}${ex.grade} • Pengawas: ${ex.teacherName}`;
 
       el.sExamTitle.textContent = `${ex.subjectName} (${ex.grade})`;
