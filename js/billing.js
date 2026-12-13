@@ -121,10 +121,26 @@
     }
   }
 
+  function isSmpn45BandarLampung(schoolName) {
+    const norm = String(schoolName || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    return (
+      norm.includes('smp negeri 45 bandar lampung') ||
+      norm.includes('smpn 45 bandar lampung') ||
+      norm.includes('smp n 45 bandar lampung')
+    );
+  }
+
+  window.applySchoolHeaderBranding = function (schoolName) {
+    const logoEl = document.getElementById('header-school-logo');
+    if (!logoEl) return;
+    logoEl.classList.toggle('hidden', !isSmpn45BandarLampung(schoolName));
+  };
+
   function showPaywall(reasonMsg) {
     document.querySelectorAll('.view-section').forEach(v => v.classList.remove('active'));
     el.viewPaywall.classList.add('active');
     el.subPill.classList.add('hidden');
+    window.applySchoolHeaderBranding('');
     if (reasonMsg && reasonMsg !== 'Belum ada sesi langganan aktif.') {
       el.paywallReasonText.textContent = reasonMsg;
       el.paywallReasonBox.classList.remove('hidden');
@@ -138,6 +154,7 @@
       el.viewPaywall.classList.remove('active');
       el.subPill.classList.remove('hidden');
       el.subPillText.textContent = `💎 Akun Sekolah: ${sub.customerName} (${sub.daysLeft} hari tersisa)`;
+      window.applySchoolHeaderBranding(sub && sub.customerName);
       localStorage.removeItem('sas_pending_invoice_id');
       if (typeof onUnlockedCallback === 'function') {
         await onUnlockedCallback(sub);

@@ -206,6 +206,9 @@ window.StudentExam = (function () {
 
       const ex = data.exam;
       publicExamInfo = ex;
+      if (typeof window.applySchoolHeaderBranding === 'function') {
+        window.applySchoolHeaderBranding(ex.schoolName || '');
+      }
       el.headerAppTitle.textContent = `Aplikasi Ujian Anti Cheating — ${ex.subjectName}`;
       el.headerAppSubtitle.textContent = `${ex.schoolName ? ex.schoolName + ' • ' : ''}${ex.grade} • Pengawas: ${ex.teacherName}`;
 

@@ -319,6 +319,9 @@ window.StudentPortal = (function () {
       }
       schoolCode = data.schoolCode;
       schoolName = data.schoolName;
+      if (typeof window.applySchoolHeaderBranding === 'function') {
+        window.applySchoolHeaderBranding(schoolName);
+      }
       el.headerAppTitle.textContent = `Portal Ujian Siswa — ${schoolName}`;
       el.headerAppSubtitle.textContent = 'Aplikasi Ujian Anti Cheating • Login Sesuai Nama & Kelas';
       el.spSchoolBadge.textContent = `🏫 ${schoolName.toUpperCase()}`;

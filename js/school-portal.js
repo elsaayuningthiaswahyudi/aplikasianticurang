@@ -298,6 +298,9 @@ window.SchoolPortal = (function () {
     const data = await apiJson('/api/portal/operator-data');
     schoolCode = data.schoolCode;
     schoolName = data.schoolName;
+    if (typeof window.applySchoolHeaderBranding === 'function') {
+      window.applySchoolHeaderBranding(schoolName);
+    }
     teachersList = data.teachers || [];
     schedulesList = data.schedules || [];
     classesList = data.classesList || [];
@@ -565,6 +568,9 @@ window.SchoolPortal = (function () {
     const data = await apiJson(`/api/portal/guru-bootstrap?schoolCode=${encodeURIComponent(schoolCode)}&guruName=${encodeURIComponent(guruName)}&nip=${encodeURIComponent(guruNip)}`);
     schoolCode = data.schoolCode;
     schoolName = data.schoolName;
+    if (typeof window.applySchoolHeaderBranding === 'function') {
+      window.applySchoolHeaderBranding(schoolName);
+    }
     teachersList = data.teachers || [];
     schedulesList = data.schedules || [];
     classesList = data.classesList || [];
@@ -1341,6 +1347,9 @@ window.SchoolPortal = (function () {
     isGuruOnlyMode = false;
     schoolCode = 'SUB-' + sub.id;
     schoolName = sub.customerName || '';
+    if (typeof window.applySchoolHeaderBranding === 'function') {
+      window.applySchoolHeaderBranding(schoolName);
+    }
     guruName = '';
     guruNip = '';
     activeScheduleId = 0;
@@ -1444,6 +1453,15 @@ window.SchoolPortal = (function () {
     el.guruNipGate.classList.remove('hidden');
     el.guruWorkspace.classList.add('hidden');
     el.guruLoggedBanner.classList.add('hidden');
+
+    fetch(`/api/portal/student-info?schoolCode=${encodeURIComponent(schoolCode)}`)
+      .then(r => (r.ok ? r.json() : null))
+      .then(info => {
+        if (info && info.schoolName && typeof window.applySchoolHeaderBranding === 'function') {
+          window.applySchoolHeaderBranding(info.schoolName);
+        }
+      })
+      .catch(() => {});
 
     try {
       const saved = JSON.parse(sessionStorage.getItem(guruSessionStorageKey()) || 'null');

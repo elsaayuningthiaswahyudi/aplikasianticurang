@@ -123,6 +123,18 @@ body.exam-lock-mode #global-footer {
   font-size: 1.4rem;
 }
 
+.header-school-logo {
+  width: 46px;
+  height: 46px;
+  object-fit: contain;
+  border-radius: 11px;
+  background: #ffffff;
+  padding: 2px;
+  border: 1.5px solid rgba(254, 240, 138, 0.85);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.25);
+  flex-shrink: 0;
+}
+
 .topbar-brand h1 {
   font-size: 1.15rem;
   font-weight: 700;
