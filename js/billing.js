@@ -131,9 +131,13 @@
   }
 
   window.applySchoolHeaderBranding = function (schoolName) {
+    const isSmpn45 = isSmpn45BandarLampung(schoolName);
+    const badgeEl = document.getElementById('header-brand-badge');
+    const svgEl = document.getElementById('header-brand-svg');
     const logoEl = document.getElementById('header-school-logo');
-    if (!logoEl) return;
-    logoEl.classList.toggle('hidden', !isSmpn45BandarLampung(schoolName));
+    if (badgeEl) badgeEl.classList.toggle('has-school-logo', isSmpn45);
+    if (svgEl) svgEl.classList.toggle('hidden', isSmpn45);
+    if (logoEl) logoEl.classList.toggle('hidden', !isSmpn45);
   };
 
   function showPaywall(reasonMsg) {
