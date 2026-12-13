@@ -2101,10 +2101,16 @@ window.SchoolPortal = (function () {
           throw new Error('Ukuran file melebihi 2,5 MB untuk pemrosesan server. Gunakan format .docx atau .html.');
         }
         const dataUrl = await readFileAsDataUrl(file);
-        res = await apiJson('/api/teacher/parse-file', {
+        res = await apiJson('/api/portal/guru-parse-file', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ fileName: file.name, fileBase64: dataUrl })
+          body: JSON.stringify({
+            schoolCode,
+            guruName,
+            nip: guruNip,
+            fileName: file.name,
+            fileBase64: dataUrl
+          })
         });
       }
       const parsed = res.questions || [];
@@ -2166,7 +2172,7 @@ window.SchoolPortal = (function () {
     const numGrade = gradeNumMatch ? gradeNumMatch[0] : '7';
     const { subjectId } = getSubjectFromControls(el.pgSubjectSelect, el.pgSubjectCustom);
     try {
-      const data = await apiJson(`/api/teacher/sample-questions?grade=${encodeURIComponent(numGrade)}&subjectId=${encodeURIComponent(subjectId || 'matematika')}`);
+      const data = await apiJson(`/api/portal/guru-sample-questions?schoolCode=${encodeURIComponent(schoolCode)}&guruName=${encodeURIComponent(guruName)}&nip=${encodeURIComponent(guruNip)}&grade=${encodeURIComponent(numGrade)}&subjectId=${encodeURIComponent(subjectId || 'matematika')}`);
       const samples = (data.questions || []).map(q => Object.assign({}, q, { images: [] }));
       if (samples.length === 0) {
         alert('Contoh soal untuk mata pelajaran ini belum tersedia.');

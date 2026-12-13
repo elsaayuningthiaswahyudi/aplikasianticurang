@@ -7,9 +7,11 @@ Mendukung SQLite (server lokal) dan Postgres (Vercel), terisolasi per school_id 
 """
 import datetime
 import json
+import os
 import re
 
-from api._teacher import _validate_questions_list
+from api._doc_parser import parse_document_file
+from api._teacher import DEFAULT_QUESTIONS_JSON, _validate_questions_list
 
 
 def _utc_now():
@@ -48,6 +50,18 @@ def _call_get_active_sub(deps: dict, headers, conn=None, mode=None):
         return fn(headers, conn=conn, mode=mode)
     except TypeError:
         return fn(headers)
+
+
+def _resolve_guru_or_operator_school(conn, mode: str, headers, deps: dict, school_code: str, guru_name: str, nip: str):
+    if guru_name or nip:
+        sid, _, _, err_msg = _resolve_school_for_guru(conn, mode, school_code, guru_name, nip)
+        if err_msg:
+            return 0, (401, {"error": err_msg}, None)
+        return sid, None
+    sub_op, err_op = _call_get_active_sub(deps, headers, conn, mode)
+    if err_op:
+        return 0, (401, {"error": "Silakan login Portal Guru dengan Nama & NIP Anda."}, None)
+    return sub_op["id"], None
 
 
 def _norm_key(val: str) -> str:
@@ -1098,6 +1112,24 @@ def handle_portal_get(route: str, qs: dict, headers, deps: dict):
                 None,
             )
 
+        if route == "portal/guru-sample-questions":
+            school_code = (qs.get("schoolCode") or [""])[0].strip()
+            guru_name = (qs.get("guruName") or [""])[0].strip()
+            nip = (qs.get("nip") or [""])[0].strip()
+            _, err_resp = _resolve_guru_or_operator_school(conn, mode, headers, deps, school_code, guru_name, nip)
+            if err_resp:
+                return err_resp
+            grade = (qs.get("grade") or ["7"])[0].strip()
+            subject_id = (qs.get("subjectId") or ["matematika"])[0].strip()
+            if grade not in ("7", "8", "9"):
+                grade = "7"
+            if not os.path.isfile(DEFAULT_QUESTIONS_JSON):
+                return 200, {"questions": []}, None
+            with open(DEFAULT_QUESTIONS_JSON, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            q_list = (data.get(grade) or {}).get(subject_id) or []
+            return 200, {"questions": q_list}, None
+
         # ---- ENDPOINT KHUSUS PORTAL OPERATOR (Wajib sesi sekolah aktif) ----
         sub, err = _call_get_active_sub(deps, headers, conn, mode)
         if err:
@@ -1442,22 +1474,32 @@ def handle_portal_post(route: str, headers, body: dict, deps: dict):
             total_q = int(cnt_row["cnt"] if isinstance(cnt_row, dict) else cnt_row[0])
             return 200, {"ok": True, "totalQuestions": total_q, "scheduleId": sched_id}, None
 
+        # ---- BACA & EKSTRAK FILE SOAL DARI PORTAL GURU ----
+        if route == "portal/guru-parse-file":
+            school_code = str(body.get("schoolCode") or "").strip()
+            guru_name = str(body.get("guruName") or "").strip()
+            nip = str(body.get("nip") or "").strip()
+            _, err_resp = _resolve_guru_or_operator_school(conn, mode, headers, deps, school_code, guru_name, nip)
+            if err_resp:
+                return err_resp
+            file_name = str(body.get("fileName") or "").strip()
+            file_b64 = str(body.get("fileBase64") or "").strip()
+            try:
+                parsed = parse_document_file(file_name, file_b64)
+                return 200, {"ok": True, "questions": parsed["questions"], "warnings": parsed["warnings"]}, None
+            except ValueError as exc:
+                return 400, {"error": str(exc)}, None
+            except Exception as exc:
+                return 400, {"error": f"Gagal membaca isi file dokumen: {exc}"}, None
+
         # ---- SIMPAN / HAPUS TOKEN UJIAN PORTAL GURU ----
         if route == "portal/guru-token-save":
             school_code = str(body.get("schoolCode") or "").strip()
             guru_name = str(body.get("guruName") or "").strip()
             nip = str(body.get("nip") or "").strip()
-            if guru_name or nip:
-                sid, _, _, err_msg = _resolve_school_for_guru(
-                    conn, mode, school_code, guru_name, nip
-                )
-                if err_msg:
-                    return 401, {"error": err_msg}, None
-            else:
-                sub_op, err_op = _call_get_active_sub(deps, headers, conn, mode)
-                if err_op:
-                    return 401, {"error": "Silakan login Portal Guru dengan Nama & NIP Anda."}, None
-                sid = sub_op["id"]
+            sid, err_resp = _resolve_guru_or_operator_school(conn, mode, headers, deps, school_code, guru_name, nip)
+            if err_resp:
+                return err_resp
 
             grade = str(body.get("grade") or "").strip()
             subject_name = str(body.get("subjectName") or "").strip()
@@ -1523,17 +1565,9 @@ def handle_portal_post(route: str, headers, body: dict, deps: dict):
             school_code = str(body.get("schoolCode") or "").strip()
             guru_name = str(body.get("guruName") or "").strip()
             nip = str(body.get("nip") or "").strip()
-            if guru_name or nip:
-                sid, _, _, err_msg = _resolve_school_for_guru(
-                    conn, mode, school_code, guru_name, nip
-                )
-                if err_msg:
-                    return 401, {"error": err_msg}, None
-            else:
-                sub_op, err_op = _call_get_active_sub(deps, headers, conn, mode)
-                if err_op:
-                    return 401, {"error": "Silakan login Portal Guru dengan Nama & NIP Anda."}, None
-                sid = sub_op["id"]
+            sid, err_resp = _resolve_guru_or_operator_school(conn, mode, headers, deps, school_code, guru_name, nip)
+            if err_resp:
+                return err_resp
 
             grade = str(body.get("grade") or "").strip()
             subject_name = str(body.get("subjectName") or "").strip()
