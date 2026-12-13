@@ -178,20 +178,30 @@
     const qrisImage = invoiceData.qrisImage || info.qrisImage || '';
     const isBankMethod = /bank|transfer/i.test(invoiceData.paymentMethod || '') && !/qris/i.test(invoiceData.paymentMethod || '');
 
+    const qrisBoxHtml = headingText => `
+      <div class="qris-pay-box">
+        ${headingText}
+        <img class="qris-pay-img" src="${escHtml(qrisImage)}" alt="QRIS Pembayaran" />
+        <button type="button" class="btn btn-outline btn-xs qris-download-btn" data-qris-download="1">⬇️ Unduh QR</button>
+      </div>
+    `;
+
     const blocks = [];
     if (isBankMethod) {
       blocks.push(`<div><strong>Rekening Bank Tujuan:</strong>${formatBankAccountsHtml(bankAccounts, bankFallback)}</div>`);
       if (qrisImage) {
-        blocks.push(`<div class="qris-pay-box"><small class="muted">Alternatif Scan QRIS:</small><img class="qris-pay-img" src="${escHtml(qrisImage)}" alt="QRIS Pembayaran" /></div>`);
+        blocks.push(qrisBoxHtml('<small class="muted">Alternatif Scan QRIS:</small>'));
       }
     } else {
       blocks.push(`<div><strong>Pembayaran Digital / QRIS:</strong> ${escHtml(ewalletText)}</div>`);
       if (qrisImage) {
-        blocks.push(`<div class="qris-pay-box"><strong>Scan QR QRIS di bawah ini:</strong><img class="qris-pay-img" src="${escHtml(qrisImage)}" alt="QRIS Pembayaran" /></div>`);
+        blocks.push(qrisBoxHtml('<strong>Scan QR QRIS di bawah ini:</strong>'));
       }
       blocks.push(`<div style="margin-top:6px;"><strong>Alternatif Rekening Bank:</strong>${formatBankAccountsHtml(bankAccounts, bankFallback)}</div>`);
     }
     el.invDestInfo.innerHTML = blocks.join('');
+    el.invDestInfo.dataset.qrisSrc = qrisImage || '';
+    el.invDestInfo.dataset.qrisInvoice = invoiceData.invoiceId || 'QRIS';
 
     const waNumber = (invoiceData.whatsappAdmin || info.whatsappAdmin || '6281200000000').replace(/[^0-9]/g, '');
     const amtText = formatRupiah(invoiceData.amountIdr || info.priceIdr || 300000);
@@ -430,6 +440,74 @@
       el.actFeedback.style.color = '#dc2626';
     }
   });
+
+  async function downloadQrisImage(src, invoiceId, btnEl) {
+    if (!src) return;
+    const safeInv = String(invoiceId || 'QRIS').replace(/[^a-zA-Z0-9_-]+/g, '-');
+    let ext = 'png';
+    const dataMime = src.match(/^data:image\/([a-zA-Z0-9+.-]+);/i);
+    if (dataMime) {
+      ext = dataMime[1].toLowerCase().replace('jpeg', 'jpg').replace('svg+xml', 'svg');
+    } else {
+      const urlExt = src.split('?')[0].match(/\.([a-zA-Z0-9]{2,5})$/);
+      if (urlExt) ext = urlExt[1].toLowerCase();
+    }
+    const fileName = `QRIS-Pembayaran-${safeInv}.${ext}`;
+
+    const triggerLink = (href, revokeAfter = false) => {
+      const a = document.createElement('a');
+      a.href = href;
+      a.download = fileName;
+      a.rel = 'noopener noreferrer';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      if (revokeAfter) {
+        setTimeout(() => URL.revokeObjectURL(href), 2000);
+      }
+    };
+
+    const origText = btnEl ? btnEl.textContent : '';
+    if (btnEl) {
+      btnEl.disabled = true;
+      btnEl.textContent = '⏳ Mengunduh QR...';
+    }
+    try {
+      if (src.startsWith('data:')) {
+        const res = await fetch(src);
+        const blob = await res.blob();
+        const objUrl = URL.createObjectURL(blob);
+        triggerLink(objUrl, true);
+      } else {
+        try {
+          const res = await fetch(src, { mode: 'cors' });
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          const blob = await res.blob();
+          const objUrl = URL.createObjectURL(blob);
+          triggerLink(objUrl, true);
+        } catch (err) {
+          triggerLink(src, false);
+        }
+      }
+      if (btnEl) {
+        btnEl.textContent = '✅ QR Terunduh';
+        setTimeout(() => { btnEl.textContent = origText; }, 1800);
+      }
+    } catch (e) {
+      window.open(src, '_blank', 'noopener,noreferrer');
+      if (btnEl) btnEl.textContent = origText;
+    } finally {
+      if (btnEl) btnEl.disabled = false;
+    }
+  }
+
+  if (el.invDestInfo) {
+    el.invDestInfo.addEventListener('click', e => {
+      const btn = e.target.closest('button[data-qris-download]');
+      if (!btn) return;
+      downloadQrisImage(el.invDestInfo.dataset.qrisSrc || '', el.invDestInfo.dataset.qrisInvoice || '', btn);
+    });
+  }
 
   el.btnSubLogout.addEventListener('click', async () => {
     if (!confirm('Keluar dari sesi lisensi berbayar di browser ini?')) return;

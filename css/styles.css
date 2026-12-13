@@ -1689,6 +1689,11 @@ body.exam-lock-mode #global-footer {
   background: #fff;
 }
 
+.qris-download-btn {
+  margin-top: 2px;
+  font-weight: 700;
+}
+
 .inv-badge {
   padding: 3px 10px;
   border-radius: 999px;
