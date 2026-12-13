@@ -355,7 +355,7 @@ window.SchoolPortal = (function () {
   function getAvailableScheduleClasses() {
     const base = classesList.length > 0
       ? classesList.map(c => c.gradeName)
-      : (studentClasses.length > 0 ? studentClasses.slice() : ['Kelas 7', 'Kelas 8', 'Kelas 9']);
+      : [];
     const seen = new Set();
     const merged = [];
     base.concat(customScheduleClasses).forEach(cls => {
@@ -376,19 +376,9 @@ window.SchoolPortal = (function () {
     if (allCb && allCb.checked) return ['Semua Kelas'];
 
     const result = [];
-    const coveredLevels = new Set();
-    el.opSClassesChecks.querySelectorAll('input[name="op-s-class"][value^="__ALL_"]:checked').forEach(lvlCb => {
-      const m = lvlCb.value.match(/^__ALL_(\d+)__$/);
-      if (m) {
-        result.push(`Seluruh Kelas ${m[1]}`);
-        coveredLevels.add(m[1]);
-      }
-    });
     el.opSClassesChecks.querySelectorAll('input[name="op-s-class"]:checked').forEach(cb => {
       const val = cb.value;
       if (!val || val.startsWith('__ALL')) return;
-      const lvl = extractGradeLevel(val);
-      if (lvl && coveredLevels.has(lvl)) return;
       result.push(val);
     });
     if (result.length > 0) return result;
@@ -424,19 +414,8 @@ window.SchoolPortal = (function () {
     const editTokens = editingScheduleGrade ? parseGradeTokens(editingScheduleGrade) : [];
     prevSelected.concat(editTokens).forEach(tok => {
       const nk = normKey(tok);
-      if (!tok || nk === 'semua kelas' || nk === 'all' || nk === '__all__' || /^seluruh\s+kelas\s+\d+$/.test(nk) || /^__all_\d+__$/.test(nk)) return;
+      if (!tok || nk === 'semua kelas' || nk === 'all' || nk === '__all__' || /^__all_\d+__$/.test(nk)) return;
       if (!options.some(o => normKey(o) === nk)) options.push(tok);
-    });
-
-    const levelSet = new Set(['7', '8', '9']);
-    options.forEach(o => {
-      const lvl = extractGradeLevel(o);
-      if (lvl) levelSet.add(lvl);
-    });
-    const levels = Array.from(levelSet).sort((a, b) => Number(a) - Number(b));
-    const lvlChecked = {};
-    levels.forEach(lvl => {
-      lvlChecked[lvl] = !allChecked && (selSet.has(`seluruh kelas ${lvl}`) || selSet.has(`__all_${lvl}__`));
     });
 
     let html = `
@@ -445,17 +424,8 @@ window.SchoolPortal = (function () {
         <span>Semua Kelas</span>
       </label>
     `;
-    levels.forEach(lvl => {
-      html += `
-        <label class="checkbox-label">
-          <input type="checkbox" name="op-s-class" value="__ALL_${lvl}__" ${lvlChecked[lvl] ? 'checked' : ''} />
-          <span>Seluruh Kelas ${lvl}</span>
-        </label>
-      `;
-    });
     options.forEach(clsName => {
-      const lvl = extractGradeLevel(clsName);
-      const isChecked = !allChecked && ((lvl && lvlChecked[lvl]) || selSet.has(normKey(clsName)));
+      const isChecked = !allChecked && selSet.has(normKey(clsName));
       html += `
         <label class="checkbox-label">
           <input type="checkbox" name="op-s-class" value="${escapeHtml(clsName)}" ${isChecked ? 'checked' : ''} />
@@ -1728,32 +1698,14 @@ window.SchoolPortal = (function () {
       const cb = e.target;
       if (!cb || cb.name !== 'op-s-class') return;
       const allCb = el.opSClassesChecks.querySelector('input[value="__ALL__"]');
-      const lvlCbs = {};
-      el.opSClassesChecks.querySelectorAll('input[name="op-s-class"][value^="__ALL_"]').forEach(x => {
-        const m = x.value.match(/^__ALL_(\d+)__$/);
-        if (m) lvlCbs[m[1]] = x;
-      });
       const items = Array.from(el.opSClassesChecks.querySelectorAll('input[name="op-s-class"]:not([value^="__ALL"])'));
-      const lvlMatch = cb.value.match(/^__ALL_(\d+)__$/);
 
       if (cb.value === '__ALL__') {
         if (cb.checked) {
-          Object.values(lvlCbs).forEach(x => { if (x) x.checked = false; });
           items.forEach(o => { o.checked = false; });
         }
-      } else if (lvlMatch) {
-        const lvl = lvlMatch[1];
-        if (cb.checked && allCb) allCb.checked = false;
-        items.forEach(o => {
-          if (extractGradeLevel(o.value) === lvl) o.checked = cb.checked;
-        });
-      } else {
-        if (cb.checked && allCb) allCb.checked = false;
-        const lvl = extractGradeLevel(cb.value);
-        if (lvl && lvlCbs[lvl]) {
-          const sameLvl = items.filter(o => extractGradeLevel(o.value) === lvl);
-          lvlCbs[lvl].checked = sameLvl.length > 0 && sameLvl.every(o => o.checked);
-        }
+      } else if (cb.checked && allCb) {
+        allCb.checked = false;
       }
       updateSelectedClassesSummary();
     });
