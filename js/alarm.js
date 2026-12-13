@@ -92,7 +92,7 @@ window.AlarmSystem = (function () {
     const maxN = Math.max(1, Math.min(10, Number(maxAllowed || 3)));
     const keys = ['test'];
     for (let i = 1; i <= maxN; i++) keys.push(`warn-${i}`);
-    keys.push(`auto-${Math.min(11, maxN + 1)}`);
+    for (let i = 1; i <= Math.min(11, maxN + 1); i++) keys.push(`auto-${i}`);
     keys.forEach(k => {
       fetchClipBytes(k)
         .then(() => {
@@ -197,7 +197,7 @@ window.AlarmSystem = (function () {
   function duckSiren(ducked) {
     if (!ctx || !activeGain) return;
     try {
-      const target = ducked ? 0.025 : 0.36;
+      const target = ducked ? 0.14 : 0.36;
       activeGain.gain.setTargetAtTime(target, ctx.currentTime, 0.03);
     } catch (e) {}
   }
@@ -504,11 +504,6 @@ window.AlarmSystem = (function () {
     ensureClipDecoded(clipKey)
       .then(decoded => {
         if (mySeq !== speechSeq) return;
-        if (document.hidden && currentAlertState) {
-          isSpeechInFlight = false;
-          duckSiren(false);
-          return;
-        }
         playAudioBufferClip(decoded, mySeq);
       })
       .catch(() => {
@@ -622,24 +617,17 @@ window.AlarmSystem = (function () {
       maxAllowed: Number(maxAllowed || 3),
       isAutoSubmit: false,
       hasSpoken: false,
-      needsRestartOnVisible: Boolean(document.hidden)
+      needsRestartOnVisible: true
     };
-    // Selalu nyalakan sirine WebAudio (yang juga rutin memanggil ctx.resume() tiap 220ms)
+    // Nyalakan sirine & suara peringatan pelanggaran secara bersamaan saat siswa keluar ujian
     startSiren();
-
-    if (!document.hidden) {
-      voiceStartTimeout = setTimeout(() => {
-        if (!currentAlertState) return;
-        speakViolationWarning(currentAlertState.exitCount, currentAlertState.maxAllowed, false);
-      }, 650);
-    }
+    speakViolationWarning(currentAlertState.exitCount, currentAlertState.maxAllowed, false);
 
     voiceRepeatInterval = setInterval(() => {
       if (!isSirenPlaying || !currentAlertState || currentAlertState.isAutoSubmit) return;
-      if (document.hidden) return;
       if (isSpeechInFlight || Date.now() - lastSpeakRequestedAt < 2500) return;
       speakViolationWarning(currentAlertState.exitCount, currentAlertState.maxAllowed, false);
-    }, 6800);
+    }, 5800);
   }
 
   function replayAlertVoiceIfActive() {
@@ -649,7 +637,7 @@ window.AlarmSystem = (function () {
     if (!currentAlertState.isAutoSubmit && !isSirenPlaying) return;
     if (document.hidden) return;
     if (isSpeechInFlight) return;
-    if (!currentAlertState.needsRestartOnVisible && Date.now() - lastSpeakRequestedAt < 1800) {
+    if (currentAlertState.hasSpoken && Date.now() - lastSpeakRequestedAt < 2500) {
       return;
     }
     currentAlertState.needsRestartOnVisible = false;
@@ -668,43 +656,36 @@ window.AlarmSystem = (function () {
       maxAllowed: Number(maxAllowed || 3),
       isAutoSubmit: true,
       hasSpoken: false,
-      needsRestartOnVisible: Boolean(document.hidden)
+      needsRestartOnVisible: true
     };
     startSiren();
+    speakViolationWarning(count, maxAllowed, true);
     burstTimeout = setTimeout(() => {
       stopSiren({ keepSpeech: true });
     }, 6500);
-    if (!document.hidden) {
-      voiceStartTimeout = setTimeout(() => {
-        if (!currentAlertState) return;
-        speakViolationWarning(count, maxAllowed, true);
-      }, 550);
-    }
   }
 
   function testAlarm() {
     unlock();
-    playSirenBurst(3200, { keepSpeech: true });
-    setTimeout(() => {
-      const testText = 'Tes alarm dan suara peringatan pelanggaran ujian aktif. Ini adalah contoh peringatan pelanggaran ke satu.';
-      clearSpeechPendingTimers();
-      speechSeq += 1;
-      const mySeq = speechSeq;
-      lastSpeakRequestedAt = Date.now();
-      isSpeechInFlight = true;
-      const cached = decodedBufferCache['test'];
-      if (cached) {
-        playAudioBufferClip(cached, mySeq);
-      } else {
-        ensureClipDecoded('test')
-          .then(decoded => {
-            if (mySeq === speechSeq) playAudioBufferClip(decoded, mySeq);
-          })
-          .catch(() => {
-            if (mySeq === speechSeq) playHtmlAudioClip('test', testText, mySeq);
-          });
-      }
-    }, 550);
+    playSirenBurst(4000, { keepSpeech: true });
+    const testText = 'Tes alarm dan suara peringatan pelanggaran ujian aktif. Ini adalah contoh peringatan pelanggaran ke satu.';
+    clearSpeechPendingTimers();
+    speechSeq += 1;
+    const mySeq = speechSeq;
+    lastSpeakRequestedAt = Date.now();
+    isSpeechInFlight = true;
+    const cached = decodedBufferCache['test'];
+    if (cached) {
+      playAudioBufferClip(cached, mySeq);
+    } else {
+      ensureClipDecoded('test')
+        .then(decoded => {
+          if (mySeq === speechSeq) playAudioBufferClip(decoded, mySeq);
+        })
+        .catch(() => {
+          if (mySeq === speechSeq) playHtmlAudioClip('test', testText, mySeq);
+        });
+    }
   }
 
   function isPlaying() {
