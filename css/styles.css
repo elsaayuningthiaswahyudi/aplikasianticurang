@@ -2317,10 +2317,10 @@ body:has(#view-paywall.active) {
   z-index: 2;
   opacity: var(--spot-opacity);
   background: radial-gradient(
-    240px circle at var(--spot-x) var(--spot-y),
-    rgba(254, 240, 138, 0.30) 0%,
-    rgba(245, 158, 11, 0.14) 38%,
-    transparent 72%
+    110px circle at var(--spot-x) var(--spot-y),
+    rgba(254, 240, 138, 0.18) 0%,
+    rgba(245, 158, 11, 0.07) 42%,
+    transparent 74%
   );
   mix-blend-mode: screen;
   transition: opacity 0.25s ease;
@@ -2565,51 +2565,51 @@ body:has(#view-paywall.active) {
 }
 
 .cursor-light-glow.moving .cursor-light-aura {
-  transform: translate(-50%, -50%) scale(1.18);
-  opacity: 0.95;
+  transform: translate(-50%, -50%) scale(1.02);
+  opacity: 0.72;
 }
 
 .cursor-light-glow.moving .cursor-light-core {
-  transform: translate(-50%, -50%) scale(1.25);
-  opacity: 1;
+  transform: translate(-50%, -50%) scale(1.04);
+  opacity: 0.75;
 }
 
 .cursor-light-aura {
   position: absolute;
   top: 0;
   left: 0;
-  width: 240px;
-  height: 240px;
+  width: 68px;
+  height: 68px;
   border-radius: 999px;
-  transform: translate(-50%, -50%) scale(0.9);
+  transform: translate(-50%, -50%) scale(0.85);
   background: radial-gradient(
     circle,
-    rgba(254, 240, 138, 0.34) 0%,
-    rgba(245, 158, 11, 0.16) 35%,
-    rgba(180, 83, 9, 0.06) 62%,
-    transparent 74%
+    rgba(253, 224, 71, 0.22) 0%,
+    rgba(245, 158, 11, 0.08) 42%,
+    transparent 72%
   );
-  opacity: 0.45;
-  transition: transform 0.22s ease-out, opacity 0.35s ease;
+  filter: blur(2px);
+  opacity: 0.25;
+  transition: transform 0.2s ease-out, opacity 0.32s ease;
 }
 
 .cursor-light-core {
   position: absolute;
   top: 0;
   left: 0;
-  width: 34px;
-  height: 34px;
+  width: 14px;
+  height: 14px;
   border-radius: 999px;
   transform: translate(-50%, -50%) scale(0.85);
   background: radial-gradient(
     circle,
-    rgba(255, 255, 255, 0.72) 0%,
-    rgba(253, 224, 71, 0.48) 42%,
-    transparent 75%
+    rgba(255, 255, 255, 0.48) 0%,
+    rgba(253, 224, 71, 0.26) 45%,
+    transparent 76%
   );
-  box-shadow: 0 0 18px rgba(250, 204, 21, 0.45);
-  opacity: 0.55;
-  transition: transform 0.16s ease-out, opacity 0.3s ease;
+  filter: blur(1px);
+  opacity: 0.3;
+  transition: transform 0.15s ease-out, opacity 0.28s ease;
 }
 
 body.exam-lock-mode .cursor-light-glow {
