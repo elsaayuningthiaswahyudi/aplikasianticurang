@@ -1678,6 +1678,14 @@ body.exam-lock-mode #global-footer {
   text-align: center;
 }
 
+.qris-merchant-name {
+  margin-top: -4px;
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: #334155;
+  letter-spacing: 0.02em;
+}
+
 .qris-pay-img {
   max-width: 220px;
   max-height: 220px;
