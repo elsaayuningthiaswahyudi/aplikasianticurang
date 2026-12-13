@@ -182,7 +182,7 @@
       <div class="qris-pay-box">
         ${headingText}
         <img class="qris-pay-img" src="${escHtml(qrisImage)}" alt="QRIS Pembayaran" />
-        <button type="button" class="btn btn-outline btn-xs qris-download-btn" data-qris-download="1">⬇️ Unduh QR</button>
+        <button type="button" class="btn btn-primary btn-xs qris-download-btn" data-qris-download="1">⬇️ Unduh QR</button>
       </div>
     `;
 
