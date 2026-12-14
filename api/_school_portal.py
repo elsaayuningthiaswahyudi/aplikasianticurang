@@ -396,6 +396,11 @@ def _format_teacher(row) -> dict:
         classes = json.loads(row["classes_json"] or "[]")
     except Exception:
         classes = []
+    pwd_hash = ""
+    try:
+        pwd_hash = str(row["portal_password_hash"] or "").strip()
+    except Exception:
+        pwd_hash = ""
     return {
         "id": row["id"],
         "teacherName": row["teacher_name"],
@@ -403,6 +408,7 @@ def _format_teacher(row) -> dict:
         "subjectName": row["subject_name"],
         "subjectId": row["subject_id"] or "",
         "classes": classes,
+        "hasPassword": bool(pwd_hash),
         "updatedAt": row["updated_at"],
     }
 
@@ -1879,6 +1885,47 @@ def handle_portal_post(route: str, headers, body: dict, deps: dict):
             conn.execute(_sql(mode, "DELETE FROM portal_teachers WHERE id = ? AND school_id = ?"), (tid, sid))
             conn.commit()
             return 200, {"ok": True}, None
+
+        if route == "portal/operator-teacher-reset-password":
+            try:
+                tid = int(body.get("id") or 0)
+            except (TypeError, ValueError):
+                tid = 0
+            new_pwd = str(body.get("newPassword") or "")
+            if new_pwd and len(new_pwd.strip()) < 4:
+                return 400, {"error": "Jika mengisi sandi sementara, minimal 4 karakter (atau kosongkan untuk membuka kunci sandi)."}, None
+            if len(new_pwd) > 64:
+                return 400, {"error": "Sandi maksimal 64 karakter."}, None
+
+            t_row = conn.execute(
+                _sql(mode, "SELECT id, teacher_name, nip FROM portal_teachers WHERE id = ? AND school_id = ?"),
+                (tid, sid),
+            ).fetchone()
+            if not t_row:
+                return 404, {"error": "Data guru tidak ditemukan."}, None
+
+            new_hash = _hash_guru_password(new_pwd) if new_pwd.strip() else ""
+            now_str = _utc_iso()
+            t_name_norm = str(t_row["teacher_name"] or "").strip().lower()
+            t_nip_norm = str(t_row["nip"] or "").strip()
+            conn.execute(
+                _sql(
+                    mode,
+                    """
+                    UPDATE portal_teachers
+                    SET portal_password_hash = ?, updated_at = ?
+                    WHERE school_id = ? AND LOWER(TRIM(teacher_name)) = ? AND TRIM(nip) = ?
+                    """,
+                ),
+                (new_hash, now_str, sid, t_name_norm, t_nip_norm),
+            )
+            conn.commit()
+            msg = (
+                f"✅ Sandi sementara untuk {t_row['teacher_name']} berhasil diatur!"
+                if new_hash
+                else f"🔓 Kunci sandi Portal Guru untuk {t_row['teacher_name']} berhasil direset! Guru dapat login dengan Nama & NIP lalu membuat sandi baru."
+            )
+            return 200, {"ok": True, "hasPassword": bool(new_hash), "message": msg}, None
 
         if route == "portal/schedule-save":
             teacher_id = body.get("teacherId")

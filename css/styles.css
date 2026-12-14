@@ -4024,3 +4024,116 @@ button {
   gap: 10px;
   flex-wrap: wrap;
 }
+
+.guru-pwd-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 5px;
+}
+
+.guru-pwd-label-row label {
+  margin-bottom: 0;
+}
+
+.guru-forgot-link-btn {
+  background: transparent;
+  border: none;
+  padding: 2px 6px;
+  color: #991b1b;
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+  border-radius: 6px;
+  text-decoration: underline;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.guru-forgot-link-btn:hover {
+  background: rgba(153, 27, 27, 0.08);
+  color: #7f1d1d;
+}
+
+.guru-gate-lock-box {
+  margin-top: 8px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  background: #fffbeb;
+  border: 1.5px dashed #d4a017;
+}
+
+.guru-gate-lock-label {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 0.82rem;
+  color: #78350f;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.guru-gate-lock-label input[type="checkbox"] {
+  margin-top: 2px;
+  flex-shrink: 0;
+  accent-color: #991b1b;
+}
+
+.guru-forgot-panel {
+  margin-top: 14px;
+  padding: 13px 15px;
+  border-radius: 12px;
+  background: #fff7ed;
+  border: 1.5px solid #fdba74;
+  color: #7c2d12;
+  font-size: 0.83rem;
+}
+
+.guru-forgot-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+  color: #7f1d1d;
+  font-size: 0.9rem;
+}
+
+.guru-forgot-steps {
+  margin: 0 0 10px 18px;
+  padding: 0;
+  line-height: 1.5;
+}
+
+.guru-forgot-steps li + li {
+  margin-top: 5px;
+}
+
+.guru-forgot-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.op-t-pwd-badge {
+  display: inline-block;
+  margin-top: 3px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 0.71rem;
+  font-weight: 700;
+}
+
+.op-t-pwd-badge.locked {
+  background: #fef3c7;
+  color: #92400e;
+  border: 1px solid #f59e0b;
+}
+
+.op-t-pwd-badge.unlocked {
+  background: #f1f5f9;
+  color: #475569;
+  border: 1px solid #cbd5e1;
+}

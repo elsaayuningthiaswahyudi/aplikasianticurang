@@ -15,8 +15,8 @@
   <link
     href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
     rel="stylesheet" />
-  <link rel="preload" href="css/styles.css?v=20261215-1" as="style" />
-  <link rel="stylesheet" href="css/styles.css?v=20261215-1" />
+  <link rel="preload" href="css/styles.css?v=20261215-2" as="style" />
+  <link rel="stylesheet" href="css/styles.css?v=20261215-2" />
 </head>
 
 <body>
@@ -589,8 +589,8 @@
 
       <!-- TAB 2: PORTAL GURU (KELOLA & SIMPAN SOAL MANDIRI) -->
       <div id="sys-pane-guru" class="sys-pane hidden">
-        <!-- Gate Login Nama + NIP Guru (+ Sandi jika dikunci) jika masuk lewat link ?guru=SUB-X -->
-        <div id="guru-nip-gate" class="card hidden" style="max-width:480px;margin:24px auto;">
+        <!-- Gate Login Nama + NIP Guru (+ Kunci Sandi Pribadi & Solusi Lupa Sandi) -->
+        <div id="guru-nip-gate" class="card hidden" style="max-width:500px;margin:24px auto;">
           <h3>👨‍🏫 Masuk Portal Guru</h3>
           <p class="muted" style="margin-bottom:12px;">Masukkan <strong>Nama Guru</strong> dan <strong>NIP</strong>
             sesuai dengan data yang sudah didaftarkan oleh Operator Sekolah. Jika tidak sama, Anda tidak dapat masuk.
@@ -605,23 +605,57 @@
               <label for="guru-nip-input">NIP Guru *</label>
               <input id="guru-nip-input" type="text" placeholder="Masukkan NIP Anda..." required />
             </div>
-            <div id="guru-password-gate-group" class="form-group hidden">
-              <label for="guru-password-input">Sandi Pribadi Portal Guru *</label>
+            <div id="guru-password-gate-group" class="form-group">
+              <div class="guru-pwd-label-row">
+                <label id="guru-password-gate-label" for="guru-password-input">🔒 Sandi Pribadi Portal Guru <small class="muted">(Opsional / Isi jika terkunci)</small></label>
+                <button id="btn-guru-forgot-pwd" type="button" class="guru-forgot-link-btn">🔑 Lupa Sandi?</button>
+              </div>
               <div class="guru-pwd-input-wrap">
-                <input id="guru-password-input" type="password" placeholder="Masukkan sandi pribadi portal Anda..."
+                <input id="guru-password-input" type="password" placeholder="Masukkan sandi atau buat sandi baru (min. 4 karakter)"
                   autocomplete="current-password" />
                 <button id="btn-toggle-guru-gate-pwd" type="button" class="guru-pwd-toggle-btn"
                   title="Tampilkan / Sembunyikan Sandi" aria-label="Tampilkan atau sembunyikan sandi">👁️</button>
               </div>
-              <small class="muted" style="display:block;margin-top:4px;">🔒 Akun guru ini dikunci dengan sandi pribadi oleh pemiliknya.</small>
+              <div id="guru-gate-lock-wrap" class="guru-gate-lock-box">
+                <label class="checkbox-label guru-gate-lock-label">
+                  <input id="guru-gate-lock-toggle" type="checkbox" />
+                  <span>🔐 <strong>Kunci Portal Guru dengan sandi di atas sekarang</strong> agar tidak dapat dibuka/diintip oleh guru lain.</span>
+                </label>
+              </div>
+              <small id="guru-gate-pwd-hint" class="muted" style="display:block;margin-top:5px;">
+                Jika sudah pernah mengunci portal, cukup ketik sandi lalu masuk. Jika baru pertama kali &amp; ingin mengunci portal, isi sandi di atas lalu centang kotak kunci.
+              </small>
             </div>
             <p id="guru-nip-error" class="error-text hidden"></p>
             <button id="btn-guru-login-submit" type="submit" class="btn btn-primary btn-block">Masuk ke Portal Guru
               →</button>
-            <p class="guru-gate-privacy-tip">
-              🔐 <strong>Tips Privasi:</strong> Setelah masuk, Anda bisa memasang <strong>sandi pribadi</strong> sesuai keinginan agar soal &amp; data Anda tidak dapat diintip oleh guru lain.
-            </p>
           </form>
+
+          <!-- Panel Solusi Lupa Sandi Portal Guru -->
+          <div id="guru-forgot-pwd-panel" class="guru-forgot-panel hidden">
+            <div class="guru-forgot-head">
+              <strong>🔑 Lupa Sandi Portal Guru? Ini Solusinya:</strong>
+              <button id="btn-guru-forgot-close" type="button" class="btn-ghost-sm" style="color:#7f1d1d;">✕</button>
+            </div>
+            <ol class="guru-forgot-steps">
+              <li>
+                <strong>Minta Operator Sekolah Reset Sandi (Tercepat):</strong> Operator sekolah cukup membuka
+                <b>Portal Operator → Menu INPUT DATA GURU</b>, lalu klik tombol <b>🔑 Reset Sandi</b> pada nama Anda.
+                Setelah direset, Anda bisa langsung masuk dengan Nama &amp; NIP lalu membuat sandi baru.
+              </li>
+              <li>
+                <strong>Masih Terkendala?</strong> Hubungi Operator sekolah Anda atau Admin Aplikasi lewat tombol di bawah ini.
+              </li>
+            </ol>
+            <div class="guru-forgot-actions">
+              <button id="btn-guru-forgot-wa-operator" type="button" class="btn btn-success btn-sm">
+                💬 Minta Reset ke Operator (WA)
+              </button>
+              <button id="btn-guru-forgot-wa-admin" type="button" class="btn btn-outline btn-sm">
+                🛟 Hubungi Admin (085168069261)
+              </button>
+            </div>
+          </div>
         </div>
 
         <div id="guru-workspace">
@@ -1545,16 +1579,16 @@ Kunci: C"></textarea>
     <span class="cursor-light-core"></span>
   </div>
 
-  <script defer src="js/subjects.js?v=20261215-1"></script>
-  <script defer src="js/alarm.js?v=20261215-1"></script>
-  <script defer src="js/camera-proctor.js?v=20261215-1"></script>
-  <script defer src="js/anti-cheat.js?v=20261215-1"></script>
-  <script defer src="js/billing.js?v=20261215-1"></script>
-  <script defer src="js/doc-client-parser.js?v=20261215-1"></script>
-  <script defer src="js/school-portal.js?v=20261215-1"></script>
-  <script defer src="js/student-portal.js?v=20261215-1"></script>
-  <script defer src="js/student-exam.js?v=20261215-1"></script>
-  <script defer src="js/main.js?v=20261215-1"></script>
+  <script defer src="js/subjects.js?v=20261215-2"></script>
+  <script defer src="js/alarm.js?v=20261215-2"></script>
+  <script defer src="js/camera-proctor.js?v=20261215-2"></script>
+  <script defer src="js/anti-cheat.js?v=20261215-2"></script>
+  <script defer src="js/billing.js?v=20261215-2"></script>
+  <script defer src="js/doc-client-parser.js?v=20261215-2"></script>
+  <script defer src="js/school-portal.js?v=20261215-2"></script>
+  <script defer src="js/student-portal.js?v=20261215-2"></script>
+  <script defer src="js/student-exam.js?v=20261215-2"></script>
+  <script defer src="js/main.js?v=20261215-2"></script>
 </body>
 
 </html>

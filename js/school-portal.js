@@ -108,8 +108,17 @@ window.SchoolPortal = (function () {
     guruNameInput: document.getElementById('guru-name-input'),
     guruNipInput: document.getElementById('guru-nip-input'),
     guruPasswordGateGroup: document.getElementById('guru-password-gate-group'),
+    guruPasswordGateLabel: document.getElementById('guru-password-gate-label'),
     guruPasswordInput: document.getElementById('guru-password-input'),
     btnToggleGuruGatePwd: document.getElementById('btn-toggle-guru-gate-pwd'),
+    guruGateLockWrap: document.getElementById('guru-gate-lock-wrap'),
+    guruGateLockToggle: document.getElementById('guru-gate-lock-toggle'),
+    guruGatePwdHint: document.getElementById('guru-gate-pwd-hint'),
+    btnGuruForgotPwd: document.getElementById('btn-guru-forgot-pwd'),
+    guruForgotPwdPanel: document.getElementById('guru-forgot-pwd-panel'),
+    btnGuruForgotClose: document.getElementById('btn-guru-forgot-close'),
+    btnGuruForgotWaOperator: document.getElementById('btn-guru-forgot-wa-operator'),
+    btnGuruForgotWaAdmin: document.getElementById('btn-guru-forgot-wa-admin'),
     guruNipError: document.getElementById('guru-nip-error'),
     btnGuruLoginSubmit: document.getElementById('btn-guru-login-submit'),
     guruWorkspace: document.getElementById('guru-workspace'),
@@ -531,14 +540,21 @@ window.SchoolPortal = (function () {
     }
     teachersList.forEach(t => {
       const tr = document.createElement('tr');
+      const lockBadge = t.hasPassword
+        ? '<span class="op-t-pwd-badge locked">🔒 Terkunci Sandi</span>'
+        : '<span class="op-t-pwd-badge unlocked">🔓 Tanpa Sandi</span>';
+      const resetPwdBtn = t.hasPassword
+        ? `<button type="button" class="btn btn-outline btn-xs" data-op-t-action="reset-pwd" data-id="${t.id}" title="Reset / Hapus kunci sandi guru ini">🔑 Reset Sandi</button>`
+        : '';
       tr.innerHTML = `
-        <td><strong>${escapeHtml(t.teacherName)}</strong></td>
+        <td><strong>${escapeHtml(t.teacherName)}</strong><br>${lockBadge}</td>
         <td><code>${escapeHtml(t.nip)}</code></td>
         <td>${escapeHtml(t.subjectName)}</td>
         <td>${(t.classes && t.classes.length) ? escapeHtml(t.classes.join(', ')) : '<span class="muted">-</span>'}</td>
         <td>
           <div class="proctor-btns">
             <button type="button" class="btn btn-outline btn-xs" data-op-t-action="edit" data-id="${t.id}">✏️ Ubah</button>
+            ${resetPwdBtn}
             <button type="button" class="btn btn-danger-outline btn-xs" data-op-t-action="delete" data-id="${t.id}">🗑️</button>
           </div>
         </td>
@@ -1511,11 +1527,26 @@ window.SchoolPortal = (function () {
     updateGuruPasswordUI();
   }
 
-  async function completeGuruLogin(nameVal, nipVal, pwdVal = '') {
+  async function completeGuruLogin(nameVal, nipVal, pwdVal = '', lockWithNewPwd = false) {
     guruName = nameVal;
     guruNip = nipVal;
     guruPassword = pwdVal || '';
     await loadGuruBootstrap();
+    if (!guruHasPassword && lockWithNewPwd && pwdVal && pwdVal.trim().length >= 4) {
+      const pwdRes = await apiJson('/api/portal/guru-password-save', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          schoolCode,
+          guruName,
+          nip: guruNip,
+          currentPassword: '',
+          newPassword: pwdVal
+        })
+      });
+      guruHasPassword = Boolean(pwdRes.hasPassword);
+      guruPassword = pwdVal;
+    }
     try {
       sessionStorage.setItem(guruSessionStorageKey(), JSON.stringify({ guruName, guruNip, guruPassword }));
     } catch (e) {}
@@ -1696,6 +1727,32 @@ window.SchoolPortal = (function () {
         clsSet.delete(cb.value);
       });
       el.opTClassExtra.value = Array.from(clsSet).join(', ');
+    } else if (action === 'reset-pwd') {
+      const t = teachersList.find(x => x.id === id);
+      if (!t) return;
+      const ans = prompt(
+        `Reset Sandi Portal Guru untuk ${t.teacherName} (NIP: ${t.nip})\n\n` +
+        `• Biarkan KOSONG lalu klik OK untuk membuka kunci sandi agar guru dapat masuk kembali hanya dengan Nama & NIP.\n` +
+        `• Atau ketik SANDI SEMENTARA baru (minimal 4 karakter):`,
+        ''
+      );
+      if (ans === null) return;
+      const trimmed = ans.trim();
+      if (trimmed && trimmed.length < 4) {
+        alert('Jika mengisi sandi sementara, minimal 4 karakter.');
+        return;
+      }
+      try {
+        const res = await apiJson('/api/portal/operator-teacher-reset-password', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: t.id, newPassword: trimmed })
+        });
+        alert(res.message || 'Sandi guru berhasil direset.');
+        await loadOperatorData();
+      } catch (err) {
+        alert(err.message);
+      }
     } else if (action === 'delete') {
       if (!confirm('Hapus data guru ini?')) return;
       await apiJson('/api/portal/teacher-delete', {
@@ -2020,12 +2077,42 @@ window.SchoolPortal = (function () {
 
   const resetGatePwdPrompt = () => {
     guruPassword = '';
-    if (el.guruPasswordGateGroup) el.guruPasswordGateGroup.classList.add('hidden');
-    if (el.guruPasswordInput) el.guruPasswordInput.value = '';
+    if (el.guruGateLockWrap) el.guruGateLockWrap.classList.remove('hidden');
+    if (el.guruPasswordGateLabel) {
+      el.guruPasswordGateLabel.innerHTML = '🔒 Sandi Pribadi Portal Guru <small class="muted">(Opsional / Isi jika terkunci)</small>';
+    }
     if (el.guruNipError) el.guruNipError.classList.add('hidden');
   };
   if (el.guruNameInput) el.guruNameInput.addEventListener('input', resetGatePwdPrompt);
   if (el.guruNipInput) el.guruNipInput.addEventListener('input', resetGatePwdPrompt);
+
+  if (el.btnGuruForgotPwd && el.guruForgotPwdPanel) {
+    el.btnGuruForgotPwd.addEventListener('click', () => {
+      el.guruForgotPwdPanel.classList.toggle('hidden');
+    });
+  }
+  if (el.btnGuruForgotClose && el.guruForgotPwdPanel) {
+    el.btnGuruForgotClose.addEventListener('click', () => {
+      el.guruForgotPwdPanel.classList.add('hidden');
+    });
+  }
+  const openForgotWa = (targetPhone) => {
+    const nama = (el.guruNameInput ? el.guruNameInput.value.trim() : '') || '-';
+    const nip = (el.guruNipInput ? el.guruNipInput.value.trim() : '') || '-';
+    const msg = targetPhone
+      ? `Halo Admin Aplikasi Ujian Anti Cheating, saya lupa sandi Portal Guru.\nNama Guru: ${nama}\nNIP: ${nip}\nKode Sekolah: ${schoolCode}\nMohon bantuannya untuk reset sandi Portal Guru.`
+      : `Halo Operator Sekolah, saya lupa sandi Portal Guru.\nNama Guru: ${nama}\nNIP: ${nip}\nKode Sekolah: ${schoolCode}\nMohon dibantu klik tombol "Reset Sandi" pada menu Input Data Guru di Portal Operator.`;
+    const url = targetPhone
+      ? `https://wa.me/${targetPhone}?text=${encodeURIComponent(msg)}`
+      : `https://wa.me/?text=${encodeURIComponent(msg)}`;
+    window.open(url, '_blank', 'noopener,noreferrer');
+  };
+  if (el.btnGuruForgotWaOperator) {
+    el.btnGuruForgotWaOperator.addEventListener('click', () => openForgotWa(''));
+  }
+  if (el.btnGuruForgotWaAdmin) {
+    el.btnGuruForgotWaAdmin.addEventListener('click', () => openForgotWa('6285168069261'));
+  }
 
   el.guruNipForm.addEventListener('submit', async e => {
     e.preventDefault();
@@ -2033,18 +2120,30 @@ window.SchoolPortal = (function () {
     const nameInput = el.guruNameInput.value.trim();
     const nipInput = el.guruNipInput.value.trim();
     const pwdInput = el.guruPasswordInput ? el.guruPasswordInput.value : '';
+    const wantsLock = Boolean(el.guruGateLockToggle && el.guruGateLockToggle.checked);
+
+    if (wantsLock && pwdInput.trim().length < 4) {
+      el.guruNipError.textContent = '❌ Untuk mengunci portal dengan sandi pribadi, isi kolom sandi minimal 4 karakter.';
+      el.guruNipError.classList.remove('hidden');
+      if (el.guruPasswordInput) el.guruPasswordInput.focus();
+      return;
+    }
+
     el.btnGuruLoginSubmit.disabled = true;
     try {
-      await completeGuruLogin(nameInput, nipInput, pwdInput);
+      await completeGuruLogin(nameInput, nipInput, pwdInput, wantsLock);
     } catch (err) {
       guruName = '';
       guruNip = '';
       guruPassword = '';
-      if (err.requiresPassword && el.guruPasswordGateGroup) {
-        el.guruPasswordGateGroup.classList.remove('hidden');
+      if (err.requiresPassword) {
+        if (el.guruPasswordGateLabel) {
+          el.guruPasswordGateLabel.innerHTML = '🔒 Sandi Pribadi Portal Guru * <small style="color:#b91c1c;">(Akun Terkunci — Wajib Diisi)</small>';
+        }
+        if (el.guruGateLockWrap) el.guruGateLockWrap.classList.add('hidden');
         if (el.guruPasswordInput) el.guruPasswordInput.focus();
       }
-      el.guruNipError.textContent = err.message;
+      el.guruNipError.textContent = err.message + (err.requiresPassword ? ' Jika lupa, klik "🔑 Lupa Sandi?" di atas.' : '');
       el.guruNipError.classList.remove('hidden');
     } finally {
       el.btnGuruLoginSubmit.disabled = false;
@@ -2188,8 +2287,10 @@ window.SchoolPortal = (function () {
     el.guruLoggedBanner.classList.add('hidden');
     if (el.guruPwdOfferBanner) el.guruPwdOfferBanner.classList.add('hidden');
     if (el.guruPwdPanel) el.guruPwdPanel.classList.add('hidden');
-    if (el.guruPasswordGateGroup) el.guruPasswordGateGroup.classList.add('hidden');
     if (el.guruPasswordInput) el.guruPasswordInput.value = '';
+    if (el.guruGateLockToggle) el.guruGateLockToggle.checked = false;
+    if (el.guruForgotPwdPanel) el.guruForgotPwdPanel.classList.add('hidden');
+    resetGatePwdPrompt();
     el.paneRecap.classList.add('hidden');
     el.paneGuru.classList.remove('hidden');
     el.guruNipGate.classList.remove('hidden');
