@@ -128,16 +128,22 @@ body.exam-lock-mode #global-footer {
 }
 
 .brand-badge.has-school-logo {
+  width: 62px;
+  height: 62px;
+  border-radius: 14px;
   background: #ffffff;
-  padding: 2px;
+  padding: 1px;
+  border-width: 2px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.24);
 }
 
 .header-school-logo {
   width: 100%;
   height: 100%;
   object-fit: contain;
-  border-radius: 9px;
+  border-radius: 11px;
   display: block;
+  transform: scale(1.16);
 }
 
 .topbar-brand h1 {
