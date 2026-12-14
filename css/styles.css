@@ -3911,3 +3911,116 @@ button {
   font-size: 0.71rem;
   font-weight: 700;
 }
+
+/* ==== KEAMANAN & SANDI PRIBADI PORTAL GURU ==== */
+.guru-pwd-input-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.guru-pwd-input-wrap input {
+  width: 100%;
+  padding-right: 44px;
+}
+
+.guru-pwd-toggle-btn {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  font-size: 1.05rem;
+  line-height: 1;
+  padding: 4px 6px;
+  border-radius: 6px;
+  color: #64748b;
+  transition: background-color 0.15s ease;
+}
+
+.guru-pwd-toggle-btn:hover {
+  background: rgba(127, 29, 29, 0.08);
+  color: #7f1d1d;
+}
+
+.guru-gate-privacy-tip {
+  margin: 12px 0 0;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: #fffbeb;
+  border: 1px dashed #d97706;
+  color: #78350f;
+  font-size: 0.81rem;
+  line-height: 1.45;
+}
+
+.guru-logged-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.guru-pwd-offer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 14px 18px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%);
+  border: 1.5px solid #d4a017;
+  box-shadow: 0 6px 18px rgba(180, 83, 9, 0.1);
+}
+
+.guru-pwd-offer-content {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  flex: 1;
+  min-width: 240px;
+}
+
+.guru-pwd-offer-icon {
+  font-size: 1.5rem;
+  line-height: 1.1;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.guru-pwd-offer-content strong {
+  display: block;
+  color: #7f1d1d;
+  font-size: 0.96rem;
+  margin-bottom: 3px;
+}
+
+.guru-pwd-offer-content p {
+  margin: 0;
+  color: #572b14;
+  font-size: 0.83rem;
+  line-height: 1.45;
+}
+
+.guru-pwd-offer-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.guru-pwd-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+}
+
+.guru-pwd-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}

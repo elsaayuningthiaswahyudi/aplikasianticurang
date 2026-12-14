@@ -15,8 +15,8 @@
   <link
     href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
     rel="stylesheet" />
-  <link rel="preload" href="css/styles.css?v=20261214-5" as="style" />
-  <link rel="stylesheet" href="css/styles.css?v=20261214-5" />
+  <link rel="preload" href="css/styles.css?v=20261215-1" as="style" />
+  <link rel="stylesheet" href="css/styles.css?v=20261215-1" />
 </head>
 
 <body>
@@ -589,7 +589,7 @@
 
       <!-- TAB 2: PORTAL GURU (KELOLA & SIMPAN SOAL MANDIRI) -->
       <div id="sys-pane-guru" class="sys-pane hidden">
-        <!-- Gate Login Nama + NIP Guru jika masuk lewat link ?guru=SUB-X -->
+        <!-- Gate Login Nama + NIP Guru (+ Sandi jika dikunci) jika masuk lewat link ?guru=SUB-X -->
         <div id="guru-nip-gate" class="card hidden" style="max-width:480px;margin:24px auto;">
           <h3>👨‍🏫 Masuk Portal Guru</h3>
           <p class="muted" style="margin-bottom:12px;">Masukkan <strong>Nama Guru</strong> dan <strong>NIP</strong>
@@ -605,9 +605,22 @@
               <label for="guru-nip-input">NIP Guru *</label>
               <input id="guru-nip-input" type="text" placeholder="Masukkan NIP Anda..." required />
             </div>
+            <div id="guru-password-gate-group" class="form-group hidden">
+              <label for="guru-password-input">Sandi Pribadi Portal Guru *</label>
+              <div class="guru-pwd-input-wrap">
+                <input id="guru-password-input" type="password" placeholder="Masukkan sandi pribadi portal Anda..."
+                  autocomplete="current-password" />
+                <button id="btn-toggle-guru-gate-pwd" type="button" class="guru-pwd-toggle-btn"
+                  title="Tampilkan / Sembunyikan Sandi" aria-label="Tampilkan atau sembunyikan sandi">👁️</button>
+              </div>
+              <small class="muted" style="display:block;margin-top:4px;">🔒 Akun guru ini dikunci dengan sandi pribadi oleh pemiliknya.</small>
+            </div>
             <p id="guru-nip-error" class="error-text hidden"></p>
             <button id="btn-guru-login-submit" type="submit" class="btn btn-primary btn-block">Masuk ke Portal Guru
               →</button>
+            <p class="guru-gate-privacy-tip">
+              🔐 <strong>Tips Privasi:</strong> Setelah masuk, Anda bisa memasang <strong>sandi pribadi</strong> sesuai keinginan agar soal &amp; data Anda tidak dapat diintip oleh guru lain.
+            </p>
           </form>
         </div>
 
@@ -615,10 +628,67 @@
           <!-- Info Guru yang sedang login -->
           <div id="guru-logged-banner" class="alert-banner info hidden" style="margin-bottom:16px;">
             <div>
-              <strong id="guru-logged-title">👨‍🏫 Guru: -</strong>
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px;">
+                <strong id="guru-logged-title">👨‍🏫 Guru: -</strong>
+                <span id="guru-pwd-status-badge" class="pill-badge">🔓 Belum Dikunci Sandi</span>
+              </div>
               <p id="guru-logged-desc">NIP: -</p>
             </div>
-            <button id="btn-guru-logout" type="button" class="btn btn-outline">Ganti Guru / Keluar</button>
+            <div class="guru-logged-actions">
+              <button id="btn-guru-open-pwd" type="button" class="btn btn-outline">🔒 Pasang Sandi Portal</button>
+              <button id="btn-guru-logout" type="button" class="btn btn-outline">Ganti Guru / Keluar</button>
+            </div>
+          </div>
+
+          <!-- Penawaran Buat Sandi Pribadi (muncul jika guru belum mengunci portalnya) -->
+          <div id="guru-pwd-offer-banner" class="guru-pwd-offer hidden" style="margin-bottom:16px;">
+            <div class="guru-pwd-offer-content">
+              <div class="guru-pwd-offer-icon" aria-hidden="true">🔐</div>
+              <div>
+                <strong>Ingin Mengunci Portal Guru dengan Sandi Pribadi?</strong>
+                <p>Lindungi soal, kunci jawaban, dan data nilai Anda agar tidak bisa dibuka atau diintip oleh guru lain. Anda bebas membuat dan mengubah sandi kapan saja.</p>
+              </div>
+            </div>
+            <div class="guru-pwd-offer-actions">
+              <button id="btn-guru-offer-setup" type="button" class="btn btn-primary btn-sm">🔐 Buat Sandi Sekarang</button>
+              <button id="btn-guru-offer-dismiss" type="button" class="btn btn-secondary btn-sm">Nanti Saja</button>
+            </div>
+          </div>
+
+          <!-- Panel Buat / Ubah / Hapus Sandi Portal Guru -->
+          <div id="guru-pwd-panel" class="card hidden" style="margin-bottom:18px;">
+            <div class="proctor-schedule-head" style="margin-bottom:12px;">
+              <div>
+                <span class="pill-badge">KEAMANAN PORTAL GURU</span>
+                <h3 id="guru-pwd-panel-title" style="margin-top:6px;">🔒 Buat Sandi Pribadi Portal Guru</h3>
+                <p class="muted">Buat atau ubah sandi pribadi sesuai keinginan Anda (minimal 4 karakter). Setiap login di perangkat mana pun akan meminta sandi ini.</p>
+              </div>
+            </div>
+            <form id="guru-pwd-form">
+              <div class="guru-pwd-grid">
+                <div id="guru-pwd-current-group" class="form-group hidden">
+                  <label for="guru-pwd-current">Sandi Saat Ini *</label>
+                  <input id="guru-pwd-current" type="password" placeholder="Masukkan sandi yang aktif saat ini"
+                    autocomplete="current-password" />
+                </div>
+                <div class="form-group">
+                  <label for="guru-pwd-new">Sandi Baru *</label>
+                  <input id="guru-pwd-new" type="password" minlength="4" maxlength="64"
+                    placeholder="Minimal 4 karakter sesuai kemauan Anda" autocomplete="new-password" />
+                </div>
+                <div class="form-group">
+                  <label for="guru-pwd-confirm">Ulangi Sandi Baru *</label>
+                  <input id="guru-pwd-confirm" type="password" minlength="4" maxlength="64"
+                    placeholder="Ketik ulang sandi baru..." autocomplete="new-password" />
+                </div>
+              </div>
+              <p id="guru-pwd-feedback" style="font-size:0.86rem;font-weight:600;margin:6px 0 10px;"></p>
+              <div class="guru-pwd-actions">
+                <button id="btn-guru-pwd-save" type="submit" class="btn btn-primary">💾 Simpan Sandi Portal</button>
+                <button id="btn-guru-pwd-disable" type="button" class="btn btn-danger hidden">🔓 Hapus Kunci Sandi</button>
+                <button id="btn-guru-pwd-cancel" type="button" class="btn btn-secondary">Tutup</button>
+              </div>
+            </form>
           </div>
 
           <!-- Pilihan Guru, Kelas & Mapel -->
@@ -1475,16 +1545,16 @@ Kunci: C"></textarea>
     <span class="cursor-light-core"></span>
   </div>
 
-  <script defer src="js/subjects.js?v=20261214-5"></script>
-  <script defer src="js/alarm.js?v=20261214-5"></script>
-  <script defer src="js/camera-proctor.js?v=20261214-5"></script>
-  <script defer src="js/anti-cheat.js?v=20261214-5"></script>
-  <script defer src="js/billing.js?v=20261214-5"></script>
-  <script defer src="js/doc-client-parser.js?v=20261214-5"></script>
-  <script defer src="js/school-portal.js?v=20261214-5"></script>
-  <script defer src="js/student-portal.js?v=20261214-5"></script>
-  <script defer src="js/student-exam.js?v=20261214-5"></script>
-  <script defer src="js/main.js?v=20261214-5"></script>
+  <script defer src="js/subjects.js?v=20261215-1"></script>
+  <script defer src="js/alarm.js?v=20261215-1"></script>
+  <script defer src="js/camera-proctor.js?v=20261215-1"></script>
+  <script defer src="js/anti-cheat.js?v=20261215-1"></script>
+  <script defer src="js/billing.js?v=20261215-1"></script>
+  <script defer src="js/doc-client-parser.js?v=20261215-1"></script>
+  <script defer src="js/school-portal.js?v=20261215-1"></script>
+  <script defer src="js/student-portal.js?v=20261215-1"></script>
+  <script defer src="js/student-exam.js?v=20261215-1"></script>
+  <script defer src="js/main.js?v=20261215-1"></script>
 </body>
 
 </html>
