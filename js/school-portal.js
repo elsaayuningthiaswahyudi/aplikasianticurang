@@ -35,6 +35,11 @@ window.SchoolPortal = (function () {
     paneOperator: document.getElementById('sys-pane-operator'),
     paneGuru: document.getElementById('sys-pane-guru'),
     paneRecap: document.getElementById('sys-pane-recap'),
+    opNavItems: document.querySelectorAll('.op-nav-item[data-op-section]'),
+    opSectionPanels: document.querySelectorAll('.op-section-panel'),
+    opNavCountTeachers: document.getElementById('op-nav-count-teachers'),
+    opNavCountClasses: document.getElementById('op-nav-count-classes'),
+    opNavCountSchedules: document.getElementById('op-nav-count-schedules'),
 
     // Operator links
     opSchoolHeading: document.getElementById('op-school-heading'),
@@ -444,6 +449,9 @@ window.SchoolPortal = (function () {
   }
 
   function renderClassesList() {
+    if (el.opNavCountClasses) {
+      el.opNavCountClasses.textContent = String(classesList.length);
+    }
     if (!el.opClassesList) return;
     el.opClassesList.innerHTML = '';
     if (el.opClassesHint) {
@@ -479,6 +487,9 @@ window.SchoolPortal = (function () {
   }
 
   function renderTeachersTable() {
+    if (el.opNavCountTeachers) {
+      el.opNavCountTeachers.textContent = String(teachersList.length);
+    }
     el.opTeachersTbody.innerHTML = '';
     if (teachersList.length === 0) {
       el.opTeachersTbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:#64748b;">Belum ada data guru. Tambahkan guru pengampu di form atas.</td></tr>';
@@ -525,6 +536,9 @@ window.SchoolPortal = (function () {
   }
 
   function renderSchedulesTable() {
+    if (el.opNavCountSchedules) {
+      el.opNavCountSchedules.textContent = String(schedulesList.length);
+    }
     el.opSchedulesTbody.innerHTML = '';
     if (schedulesList.length === 0) {
       el.opSchedulesTbody.innerHTML = '<tr><td colspan="8" style="text-align:center;color:#64748b;">Belum ada jadwal ujian siswa. Atur jadwal ujian pada form di atas.</td></tr>';
@@ -1315,6 +1329,21 @@ window.SchoolPortal = (function () {
   }
 
   // ==================== TAB SWITCHING & INIT ====================
+  function switchOperatorSection(sectionKey) {
+    const valid = ['teachers', 'classes', 'schedules'];
+    const target = valid.includes(sectionKey) ? sectionKey : 'teachers';
+    if (el.opNavItems) {
+      el.opNavItems.forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.opSection === target);
+      });
+    }
+    if (el.opSectionPanels) {
+      el.opSectionPanels.forEach(panel => {
+        panel.classList.toggle('hidden', panel.id !== `op-section-${target}`);
+      });
+    }
+  }
+
   function switchTab(tabName) {
     el.tabButtons.forEach(b => b.classList.toggle('active', b.dataset.sysTab === tabName));
     el.paneOperator.classList.toggle('hidden', tabName !== 'operator');
@@ -1361,6 +1390,7 @@ window.SchoolPortal = (function () {
     el.paneOperator.classList.remove('hidden');
     el.paneGuru.classList.add('hidden');
     el.paneRecap.classList.add('hidden');
+    switchOperatorSection('teachers');
 
     populateAllSubjectSelects();
     el.opSDate.value = todayStrLocal();
@@ -1485,6 +1515,12 @@ window.SchoolPortal = (function () {
     btn.addEventListener('click', () => switchTab(btn.dataset.sysTab));
   });
 
+  if (el.opNavItems) {
+    el.opNavItems.forEach(btn => {
+      btn.addEventListener('click', () => switchOperatorSection(btn.dataset.opSection));
+    });
+  }
+
   el.btnOpCopyStudentLink.addEventListener('click', () => copyTextHelper(el.opStudentPortalUrl.value, el.btnOpCopyStudentLink, '📋 Salin'));
   el.btnOpCopyGuruLink.addEventListener('click', () => copyTextHelper(el.opGuruPortalUrl.value, el.btnOpCopyGuruLink, '📋 Salin'));
   el.btnPgCopyStudentLink.addEventListener('click', () => copyTextHelper(el.pgStudentPortalUrl.value, el.btnPgCopyStudentLink, '📋 Salin Link Portal Siswa'));
@@ -1555,6 +1591,7 @@ window.SchoolPortal = (function () {
     if (action === 'edit') {
       const t = teachersList.find(x => x.id === id);
       if (!t) return;
+      switchOperatorSection('teachers');
       el.opTEditId.value = String(t.id);
       el.opTFormTitle.textContent = `✏️ Edit Data Guru: ${t.teacherName}`;
       el.btnOpCancelTeacher.classList.remove('hidden');
@@ -1851,6 +1888,7 @@ window.SchoolPortal = (function () {
       setSubjectControls(el.pgSubjectSelect, el.pgSubjectCustom, s.subjectName);
       switchTab('guru');
     } else if (action === 'edit' && s) {
+      switchOperatorSection('schedules');
       el.opSEditId.value = String(s.id);
       editingScheduleGrade = s.grade || 'Semua Kelas';
       customScheduleClasses = [];

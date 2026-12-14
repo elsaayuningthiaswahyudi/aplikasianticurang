@@ -15,8 +15,8 @@
   <link
     href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
     rel="stylesheet" />
-  <link rel="preload" href="css/styles.css?v=20261213-12" as="style" />
-  <link rel="stylesheet" href="css/styles.css?v=20261213-12" />
+  <link rel="preload" href="css/styles.css?v=20261214-1" as="style" />
+  <link rel="stylesheet" href="css/styles.css?v=20261214-1" />
 </head>
 
 <body>
@@ -45,7 +45,7 @@
               stroke-linejoin="round" />
           </svg>
           <img id="header-school-logo" class="header-school-logo hidden"
-            src="assets/logo-smpn45-bandarlampung.jpg?v=20261213-12"
+            src="assets/logo-smpn45-bandarlampung.jpg?v=20261214-1"
             alt="Logo SMP Negeri 45 Bandar Lampung" />
         </div>
         <div>
@@ -295,8 +295,45 @@
           </div>
         </div>
 
-        <!-- Bagian 1 Operator: Data Guru -->
-        <div class="card" style="margin-bottom:18px;">
+        <!-- Layout 2 Kolom Operator: Menu Kiri + Konten Kanan -->
+        <div class="op-workspace-layout">
+          <aside class="op-sidebar-menu card" aria-label="Menu Navigasi Operator">
+            <div class="op-sidebar-head">
+              <span class="pill-badge">MENU PORTAL OPERATOR</span>
+              <p class="muted" style="margin-top:6px;font-size:0.82rem;">Klik menu di bawah untuk membuka form input &amp; daftar data.</p>
+            </div>
+            <nav class="op-nav-list">
+              <button type="button" class="op-nav-item active" data-op-section="teachers">
+                <span class="op-nav-icon" aria-hidden="true">👨‍🏫</span>
+                <span class="op-nav-body">
+                  <strong>INPUT DATA GURU</strong>
+                  <small>Nama guru, NIP, mapel &amp; kelas diampu</small>
+                </span>
+                <span id="op-nav-count-teachers" class="op-nav-badge">0</span>
+              </button>
+              <button type="button" class="op-nav-item" data-op-section="classes">
+                <span class="op-nav-icon" aria-hidden="true">🏫</span>
+                <span class="op-nav-body">
+                  <strong>INPUT KELAS PORTAL SISWA</strong>
+                  <small>Daftar pilihan kelas saat siswa login</small>
+                </span>
+                <span id="op-nav-count-classes" class="op-nav-badge">0</span>
+              </button>
+              <button type="button" class="op-nav-item" data-op-section="schedules">
+                <span class="op-nav-icon" aria-hidden="true">📅</span>
+                <span class="op-nav-body">
+                  <strong>Atur Jadwal Ujian (Hari/Tanggal, Pukul, Pelajaran &amp; Kelas)</strong>
+                  <small>Jadwal tampil di Portal Siswa</small>
+                </span>
+                <span id="op-nav-count-schedules" class="op-nav-badge">0</span>
+              </button>
+            </nav>
+          </aside>
+
+          <div class="op-main-content">
+            <!-- Bagian 1 Operator: Data Guru -->
+            <div id="op-section-teachers" class="op-section-panel">
+              <div class="card">
           <div class="proctor-schedule-head">
             <div>
               <span class="pill-badge">DATA GURU SEKOLAH</span>
@@ -357,10 +394,12 @@
               <tbody id="op-teachers-tbody"></tbody>
             </table>
           </div>
-        </div>
+              </div>
+            </div>
 
-        <!-- Bagian 1B Operator: Pilihan Kelas untuk Login Portal Siswa -->
-        <div class="card" style="margin-bottom:18px;">
+            <!-- Bagian 1B Operator: Pilihan Kelas untuk Login Portal Siswa -->
+            <div id="op-section-classes" class="op-section-panel hidden">
+              <div class="card">
           <div class="proctor-schedule-head">
             <div>
               <span class="pill-badge">PILIHAN KELAS PORTAL SISWA</span>
@@ -387,10 +426,12 @@
 
           <p id="op-classes-hint" class="muted" style="margin-bottom:10px;"></p>
           <div id="op-classes-list" class="op-class-chip-list"></div>
-        </div>
+              </div>
+            </div>
 
-        <!-- Bagian 2 Operator: Jadwal Ujian Siswa -->
-        <div class="card">
+            <!-- Bagian 2 Operator: Jadwal Ujian Siswa -->
+            <div id="op-section-schedules" class="op-section-panel hidden">
+              <div class="card">
           <div class="proctor-schedule-head">
             <div>
               <span class="pill-badge">JADWAL UJIAN SISWA</span>
@@ -478,6 +519,9 @@
               </thead>
               <tbody id="op-schedules-tbody"></tbody>
             </table>
+          </div>
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -1370,16 +1414,16 @@ Kunci: C"></textarea>
     <span class="cursor-light-core"></span>
   </div>
 
-  <script defer src="js/subjects.js?v=20261213-12"></script>
-  <script defer src="js/alarm.js?v=20261213-12"></script>
-  <script defer src="js/camera-proctor.js?v=20261213-12"></script>
-  <script defer src="js/anti-cheat.js?v=20261213-12"></script>
-  <script defer src="js/billing.js?v=20261213-12"></script>
-  <script defer src="js/doc-client-parser.js?v=20261213-12"></script>
-  <script defer src="js/school-portal.js?v=20261213-12"></script>
-  <script defer src="js/student-portal.js?v=20261213-12"></script>
-  <script defer src="js/student-exam.js?v=20261213-12"></script>
-  <script defer src="js/main.js?v=20261213-12"></script>
+  <script defer src="js/subjects.js?v=20261214-1"></script>
+  <script defer src="js/alarm.js?v=20261214-1"></script>
+  <script defer src="js/camera-proctor.js?v=20261214-1"></script>
+  <script defer src="js/anti-cheat.js?v=20261214-1"></script>
+  <script defer src="js/billing.js?v=20261214-1"></script>
+  <script defer src="js/doc-client-parser.js?v=20261214-1"></script>
+  <script defer src="js/school-portal.js?v=20261214-1"></script>
+  <script defer src="js/student-portal.js?v=20261214-1"></script>
+  <script defer src="js/student-exam.js?v=20261214-1"></script>
+  <script defer src="js/main.js?v=20261214-1"></script>
 </body>
 
 </html>
