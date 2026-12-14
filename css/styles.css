@@ -2912,23 +2912,79 @@ body:has(#view-school-system.active) {
 }
 
 /* ==================== LAYOUT MENU KIRI + KONTEN KANAN PORTAL OPERATOR ==================== */
+#view-school-system button,
+#view-school-system input,
+#view-school-system select,
+#view-school-system textarea {
+  font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+#view-school-system .card h3,
+#view-school-system .card h4,
+#op-school-heading,
+.op-guide-head h4,
+.op-guide-step-title,
+.op-nav-body strong {
+  font-family: "Outfit", "Plus Jakarta Sans", sans-serif;
+  letter-spacing: -0.01em;
+}
+
+#op-school-heading {
+  font-size: 1.15rem;
+  font-weight: 800;
+  color: #450a0a;
+}
+
+#view-school-system .card h3 {
+  font-size: 1.16rem;
+  font-weight: 800;
+  line-height: 1.3;
+}
+
+#view-school-system .card h4 {
+  font-size: 1.02rem;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+#view-school-system .muted {
+  font-size: 0.89rem;
+  line-height: 1.55;
+  color: #6b4423;
+}
+
+#view-school-system .proctor-table th {
+  font-family: "Outfit", "Plus Jakarta Sans", sans-serif;
+  font-size: 0.82rem;
+  letter-spacing: 0.015em;
+}
+
+#view-school-system .proctor-table td {
+  font-size: 0.88rem;
+  line-height: 1.48;
+}
+
 .op-workspace-layout {
   display: grid;
-  grid-template-columns: 300px minmax(0, 1fr);
-  gap: 18px;
+  grid-template-columns: 315px minmax(0, 1fr);
+  gap: 20px;
   align-items: start;
 }
 
 .op-sidebar-menu {
-  padding: 16px;
+  padding: 18px;
   position: sticky;
   top: 84px;
 }
 
 .op-sidebar-head {
   padding-bottom: 12px;
-  margin-bottom: 12px;
+  margin-bottom: 14px;
   border-bottom: 1.5px solid #f1e3c4;
+}
+
+.op-sidebar-head .pill-badge {
+  white-space: nowrap;
 }
 
 .op-nav-list {
@@ -2940,11 +2996,11 @@ body:has(#view-school-system.active) {
 .op-nav-item {
   width: 100%;
   display: flex;
-  align-items: flex-start;
-  gap: 11px;
+  align-items: center;
+  gap: 12px;
   text-align: left;
-  padding: 12px 13px;
-  border-radius: 12px;
+  padding: 13px 14px;
+  border-radius: 13px;
   border: 1.5px solid #e7d5ad;
   background: #fffdf8;
   color: #450a0a;
@@ -2956,29 +3012,29 @@ body:has(#view-school-system.active) {
   background: #fdf4de;
   border-color: #d4a017;
   transform: translateY(-1px);
-  box-shadow: 0 4px 12px rgba(127, 29, 29, 0.10);
+  box-shadow: 0 5px 14px rgba(127, 29, 29, 0.10);
 }
 
 .op-nav-item.active {
   background: linear-gradient(135deg, #7f1d1d 0%, #991b1b 55%, #b45309 100%);
   border-color: #f59e0b;
   color: #fffbeb;
-  box-shadow: 0 6px 18px rgba(127, 29, 29, 0.24);
+  box-shadow: 0 8px 20px rgba(127, 29, 29, 0.24);
 }
 
 .op-nav-icon {
-  width: 34px;
-  height: 34px;
-  border-radius: 9px;
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
   display: grid;
   place-items: center;
-  font-size: 1.12rem;
+  font-size: 1.18rem;
   flex-shrink: 0;
   background: rgba(180, 83, 9, 0.12);
 }
 
 .op-nav-item.active .op-nav-icon {
-  background: rgba(255, 251, 235, 0.18);
+  background: rgba(255, 251, 235, 0.20);
 }
 
 .op-nav-body {
@@ -2990,33 +3046,34 @@ body:has(#view-school-system.active) {
 }
 
 .op-nav-body strong {
-  font-size: 0.86rem;
+  font-size: 0.89rem;
+  font-weight: 700;
   line-height: 1.3;
-  letter-spacing: 0.01em;
+  letter-spacing: 0.015em;
 }
 
 .op-nav-body small {
-  font-size: 0.76rem;
-  line-height: 1.3;
+  font-size: 0.78rem;
+  line-height: 1.38;
   color: #7c2d12;
-  opacity: 0.86;
+  opacity: 0.88;
 }
 
 .op-nav-item.active .op-nav-body small {
   color: #fde68a;
-  opacity: 0.95;
+  opacity: 0.96;
 }
 
 .op-nav-badge {
   align-self: center;
-  min-width: 24px;
-  height: 24px;
-  padding: 0 7px;
+  min-width: 26px;
+  height: 26px;
+  padding: 0 8px;
   border-radius: 999px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 0.75rem;
+  font-size: 0.78rem;
   font-weight: 800;
   background: #faeccd;
   color: #7f1d1d;
@@ -3042,12 +3099,12 @@ body:has(#view-school-system.active) {
 }
 
 .op-guide-box {
-  margin-top: 14px;
-  padding: 14px;
-  border-radius: 12px;
-  background: #fffdf8;
+  margin-top: 16px;
+  padding: 16px 18px;
+  border-radius: 14px;
+  background: #fffdf7;
   border: 1.5px solid #e4b855;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8);
+  box-shadow: 0 4px 14px rgba(120, 53, 15, 0.06);
 }
 
 .op-guide-head {
@@ -3056,77 +3113,93 @@ body:has(#view-school-system.active) {
   justify-content: space-between;
   gap: 10px;
   flex-wrap: wrap;
-  margin-bottom: 12px;
+  margin-bottom: 14px;
 }
 
 .op-guide-head h4 {
-  margin: 5px 0 0;
+  margin: 6px 0 0;
   color: #450a0a;
-  font-size: 0.98rem;
+  font-size: 1.05rem;
+  font-weight: 800;
 }
 
 .op-guide-steps {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
 }
 
 .op-guide-step {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 11px 12px;
-  border-radius: 10px;
-  background: #fdf6e7;
-  border: 1px solid #e7cfa0;
+  gap: 8px;
+  padding: 13px 15px;
+  border-radius: 11px;
+  background: #fdf8ec;
+  border: 1px solid #ead4a6;
+  border-left: 4px solid #b45309;
   color: #291408;
 }
 
 .op-guide-step-done {
-  background: #f0fdf4;
-  border-color: #86efac;
+  background: #f2fdf6;
+  border-color: #a7f3d0;
+  border-left: 4px solid #15803d;
+}
+
+.op-guide-step-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 .op-guide-step-num {
   display: inline-block;
-  align-self: flex-start;
-  padding: 2px 8px;
+  padding: 2px 9px;
   border-radius: 999px;
-  font-size: 0.72rem;
-  font-weight: 800;
+  font-family: "Outfit", "Plus Jakarta Sans", sans-serif;
+  font-size: 0.74rem;
+  font-weight: 700;
   background: #7f1d1d;
   color: #fffbeb;
+  white-space: nowrap;
 }
 
 .op-guide-step-done .op-guide-step-num {
   background: #15803d;
 }
 
-.op-guide-step strong {
-  font-size: 0.88rem;
+.op-guide-step-title {
+  font-size: 0.96rem;
+  font-weight: 700;
   color: #450a0a;
 }
 
 .op-guide-step p {
   margin: 0;
-  font-size: 0.79rem;
-  line-height: 1.45;
+  font-size: 0.855rem;
+  line-height: 1.56;
   color: #57331a;
   flex: 1;
+}
+
+.op-guide-step p code {
+  background: rgba(180, 83, 9, 0.12);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: #7f1d1d;
 }
 
 .op-guide-jump-btn {
   align-self: flex-start;
   margin-top: 2px;
+  font-weight: 700;
 }
 
-@media (max-width: 1080px) {
-  .op-guide-steps {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-@media (max-width: 900px) {
+@media (max-width: 940px) {
   .op-workspace-layout {
     grid-template-columns: 1fr;
   }
@@ -3136,7 +3209,7 @@ body:has(#view-school-system.active) {
   }
 }
 
-@media (max-width: 600px) {
+@media (max-width: 700px) {
   .op-guide-steps {
     grid-template-columns: 1fr;
   }
