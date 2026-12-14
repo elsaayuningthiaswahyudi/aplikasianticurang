@@ -40,6 +40,9 @@ window.SchoolPortal = (function () {
     opNavCountTeachers: document.getElementById('op-nav-count-teachers'),
     opNavCountClasses: document.getElementById('op-nav-count-classes'),
     opNavCountSchedules: document.getElementById('op-nav-count-schedules'),
+    btnOpToggleGuide: document.getElementById('btn-op-toggle-guide'),
+    opGuideBox: document.getElementById('op-operator-guide-box'),
+    opGuideJumpButtons: document.querySelectorAll('button[data-op-guide-jump]'),
 
     // Operator links
     opSchoolHeading: document.getElementById('op-school-heading'),
@@ -1518,6 +1521,25 @@ window.SchoolPortal = (function () {
   if (el.opNavItems) {
     el.opNavItems.forEach(btn => {
       btn.addEventListener('click', () => switchOperatorSection(btn.dataset.opSection));
+    });
+  }
+
+  if (el.btnOpToggleGuide && el.opGuideBox) {
+    el.btnOpToggleGuide.addEventListener('click', () => {
+      const willHide = !el.opGuideBox.classList.contains('hidden');
+      el.opGuideBox.classList.toggle('hidden', willHide);
+      el.btnOpToggleGuide.setAttribute('aria-expanded', willHide ? 'false' : 'true');
+      el.btnOpToggleGuide.textContent = willHide
+        ? '📖 Panduan Mengisi Portal Operator'
+        : '📖 Sembunyikan Panduan Operator';
+    });
+  }
+
+  if (el.opGuideJumpButtons) {
+    el.opGuideJumpButtons.forEach(btn => {
+      btn.addEventListener('click', () => {
+        switchOperatorSection(btn.dataset.opGuideJump);
+      });
     });
   }
 

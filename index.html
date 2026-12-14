@@ -15,8 +15,8 @@
   <link
     href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
     rel="stylesheet" />
-  <link rel="preload" href="css/styles.css?v=20261214-1" as="style" />
-  <link rel="stylesheet" href="css/styles.css?v=20261214-1" />
+  <link rel="preload" href="css/styles.css?v=20261214-2" as="style" />
+  <link rel="stylesheet" href="css/styles.css?v=20261214-2" />
 </head>
 
 <body>
@@ -45,7 +45,7 @@
               stroke-linejoin="round" />
           </svg>
           <img id="header-school-logo" class="header-school-logo hidden"
-            src="assets/logo-smpn45-bandarlampung.jpg?v=20261214-1"
+            src="assets/logo-smpn45-bandarlampung.jpg?v=20261214-2"
             alt="Logo SMP Negeri 45 Bandar Lampung" />
         </div>
         <div>
@@ -260,11 +260,14 @@
 
       <!-- TAB 1: PORTAL OPERATOR SEKOLAH -->
       <div id="sys-pane-operator" class="sys-pane">
-        <!-- Kartu Link Portal Siswa & Portal Guru -->
+        <!-- Kartu Link Portal Siswa, Portal Guru & Panduan Pengisian Operator -->
         <div class="card publish-action-card" style="margin-bottom:18px;">
           <div class="published-link-head" style="margin-bottom:8px;">
             <strong id="op-school-heading">🏫 Portal Operator Sekolah</strong>
-            <span class="pill-badge" id="op-school-code-badge">KODE SEKOLAH: -</span>
+            <div class="op-header-actions">
+              <button id="btn-op-toggle-guide" type="button" class="btn btn-outline btn-xs" aria-expanded="true">📖 Sembunyikan Panduan Operator</button>
+              <span class="pill-badge" id="op-school-code-badge">KODE SEKOLAH: -</span>
+            </div>
           </div>
           <p class="muted" style="margin-bottom:12px;">
             Bagikan <strong>Link Portal Siswa</strong> ke siswa untuk mengerjakan ujian sesuai jadwal hari ini, dan
@@ -290,6 +293,42 @@
                 <button id="btn-op-copy-guru-link" type="button" class="btn btn-primary btn-xs">📋 Salin</button>
                 <a id="btn-op-open-guru-link" href="#" target="_blank" class="btn btn-outline btn-xs">🔗 Buka</a>
                 <a id="btn-op-wa-guru-link" href="#" target="_blank" class="btn btn-success btn-xs">💬 WA</a>
+              </div>
+            </div>
+          </div>
+
+          <!-- Panduan Lengkap Pengisian Portal Operator (Dari Awal Sampai Selesai) -->
+          <div id="op-operator-guide-box" class="op-guide-box">
+            <div class="op-guide-head">
+              <div>
+                <span class="pill-badge">PANDUAN PORTAL OPERATOR</span>
+                <h4>📘 Cara Mengisi Portal Operator Sampai Selesai</h4>
+              </div>
+              <small class="muted">Ikuti urutan Langkah 1 → 4 di bawah ini agar ujian guru &amp; siswa langsung aktif.</small>
+            </div>
+            <div class="op-guide-steps">
+              <div class="op-guide-step">
+                <div class="op-guide-step-num">Langkah 1</div>
+                <strong>Input Data Guru</strong>
+                <p>Klik menu <b>INPUT DATA GURU</b> di sebelah kiri. Isi <b>Nama Guru</b>, <b>NIP</b>, <b>Mata Pelajaran</b>, dan <b>Kelas yang Diampu</b>, lalu klik <b>Simpan Data Guru</b>. Data Nama &amp; NIP ini dipakai guru untuk login.</p>
+                <button type="button" class="btn btn-outline btn-xs op-guide-jump-btn" data-op-guide-jump="teachers">Buka Input Data Guru →</button>
+              </div>
+              <div class="op-guide-step">
+                <div class="op-guide-step-num">Langkah 2</div>
+                <strong>Input Kelas Portal Siswa</strong>
+                <p>Klik menu <b>INPUT KELAS PORTAL SISWA</b> di sebelah kiri. Ketik daftar kelas sekolah (mis. <code>7A, 7B, 8A</code>) lalu klik <b>Tambah Kelas</b> atau <b>Ambil dari Data Guru</b> agar tampil saat siswa login.</p>
+                <button type="button" class="btn btn-outline btn-xs op-guide-jump-btn" data-op-guide-jump="classes">Buka Input Kelas →</button>
+              </div>
+              <div class="op-guide-step">
+                <div class="op-guide-step-num">Langkah 3</div>
+                <strong>Atur Jadwal Ujian</strong>
+                <p>Klik menu <b>Atur Jadwal Ujian</b>. Isi <b>Judul Ujian</b>, pilih <b>Kelas Peserta Ujian</b>, <b>Guru Pengampu</b>, <b>Mapel</b>, <b>Tanggal</b>, <b>Pukul Mulai–Selesai (WIB)</b>, <b>Durasi</b>, dan <b>Batas Keluar Tab</b>, lalu klik <b>Simpan Jadwal Ujian</b>.</p>
+                <button type="button" class="btn btn-outline btn-xs op-guide-jump-btn" data-op-guide-jump="schedules">Buka Atur Jadwal →</button>
+              </div>
+              <div class="op-guide-step op-guide-step-done">
+                <div class="op-guide-step-num">Langkah 4 • Selesai</div>
+                <strong>Bagikan Link Guru &amp; Siswa</strong>
+                <p>Bagikan <b>Link Portal Guru</b> di atas ke guru untuk mengisi soal &amp; token ujian (kolom <b>Soal Tersimpan</b> otomatis jadi <b>✅ X Soal</b>). Setelah jadwal aktif, bagikan <b>Link Portal Siswa</b> agar siswa bisa mengerjakan ujian.</p>
               </div>
             </div>
           </div>
@@ -1414,16 +1453,16 @@ Kunci: C"></textarea>
     <span class="cursor-light-core"></span>
   </div>
 
-  <script defer src="js/subjects.js?v=20261214-1"></script>
-  <script defer src="js/alarm.js?v=20261214-1"></script>
-  <script defer src="js/camera-proctor.js?v=20261214-1"></script>
-  <script defer src="js/anti-cheat.js?v=20261214-1"></script>
-  <script defer src="js/billing.js?v=20261214-1"></script>
-  <script defer src="js/doc-client-parser.js?v=20261214-1"></script>
-  <script defer src="js/school-portal.js?v=20261214-1"></script>
-  <script defer src="js/student-portal.js?v=20261214-1"></script>
-  <script defer src="js/student-exam.js?v=20261214-1"></script>
-  <script defer src="js/main.js?v=20261214-1"></script>
+  <script defer src="js/subjects.js?v=20261214-2"></script>
+  <script defer src="js/alarm.js?v=20261214-2"></script>
+  <script defer src="js/camera-proctor.js?v=20261214-2"></script>
+  <script defer src="js/anti-cheat.js?v=20261214-2"></script>
+  <script defer src="js/billing.js?v=20261214-2"></script>
+  <script defer src="js/doc-client-parser.js?v=20261214-2"></script>
+  <script defer src="js/school-portal.js?v=20261214-2"></script>
+  <script defer src="js/student-portal.js?v=20261214-2"></script>
+  <script defer src="js/student-exam.js?v=20261214-2"></script>
+  <script defer src="js/main.js?v=20261214-2"></script>
 </body>
 
 </html>

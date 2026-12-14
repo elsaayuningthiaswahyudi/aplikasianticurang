@@ -3034,6 +3034,98 @@ body:has(#view-school-system.active) {
   min-width: 0;
 }
 
+.op-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.op-guide-box {
+  margin-top: 14px;
+  padding: 14px;
+  border-radius: 12px;
+  background: #fffdf8;
+  border: 1.5px solid #e4b855;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8);
+}
+
+.op-guide-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.op-guide-head h4 {
+  margin: 5px 0 0;
+  color: #450a0a;
+  font-size: 0.98rem;
+}
+
+.op-guide-steps {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.op-guide-step {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 11px 12px;
+  border-radius: 10px;
+  background: #fdf6e7;
+  border: 1px solid #e7cfa0;
+  color: #291408;
+}
+
+.op-guide-step-done {
+  background: #f0fdf4;
+  border-color: #86efac;
+}
+
+.op-guide-step-num {
+  display: inline-block;
+  align-self: flex-start;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  background: #7f1d1d;
+  color: #fffbeb;
+}
+
+.op-guide-step-done .op-guide-step-num {
+  background: #15803d;
+}
+
+.op-guide-step strong {
+  font-size: 0.88rem;
+  color: #450a0a;
+}
+
+.op-guide-step p {
+  margin: 0;
+  font-size: 0.79rem;
+  line-height: 1.45;
+  color: #57331a;
+  flex: 1;
+}
+
+.op-guide-jump-btn {
+  align-self: flex-start;
+  margin-top: 2px;
+}
+
+@media (max-width: 1080px) {
+  .op-guide-steps {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 @media (max-width: 900px) {
   .op-workspace-layout {
     grid-template-columns: 1fr;
@@ -3041,6 +3133,12 @@ body:has(#view-school-system.active) {
 
   .op-sidebar-menu {
     position: static;
+  }
+}
+
+@media (max-width: 600px) {
+  .op-guide-steps {
+    grid-template-columns: 1fr;
   }
 }
 
