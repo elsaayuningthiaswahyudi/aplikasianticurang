@@ -555,7 +555,7 @@ window.StudentExam = (function () {
     }
 
     if (window.AlarmSystem && window.AlarmSystem.setExamKeepalive) {
-      window.AlarmSystem.setExamKeepalive(false);
+      window.AlarmSystem.setExamKeepalive(false, 3, { deferUntilAlarmEnds: submitMode === 'AUTO_EXIT_LIMIT' });
     }
     if (submitMode === 'AUTO_EXIT_LIMIT') {
       window.AntiCheatGuard.stop({ keepAlarm: true });
@@ -993,7 +993,7 @@ window.StudentExam = (function () {
       timerInterval = null;
     }
     if (window.AlarmSystem && window.AlarmSystem.setExamKeepalive) {
-      window.AlarmSystem.setExamKeepalive(false);
+      window.AlarmSystem.setExamKeepalive(false, 3, { deferUntilAlarmEnds: submitMode === 'AUTO_EXIT_LIMIT' });
     }
     try { window.AntiCheatGuard.stop(); } catch (e) {}
     try { window.CameraProctor.stopMonitoring(); } catch (e) {}

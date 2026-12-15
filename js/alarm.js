@@ -34,6 +34,10 @@ window.AlarmSystem = (function () {
   let activeHtmlAudio = null;
   let sirenHtmlAudio = null;
   let sharedVoiceAudio = null;
+  let keepaliveHtmlAudio = null;
+  let stopKeepaliveOnSirenEnd = false;
+  const voiceAudioCache = {};
+  const primedAudioSet = typeof WeakSet !== 'undefined' ? new WeakSet() : null;
   let sirenWavDataUrl = '';
   let silentWavDataUrl = '';
   let cachedSirenBuffer = null;
@@ -131,12 +135,23 @@ window.AlarmSystem = (function () {
 
   function ensureHtmlAudioElements() {
     if (typeof Audio === 'undefined') return;
+    if (!keepaliveHtmlAudio) {
+      try {
+        keepaliveHtmlAudio = new Audio(buildSilentWavDataUrl());
+        keepaliveHtmlAudio.loop = true;
+        keepaliveHtmlAudio.preload = 'auto';
+        keepaliveHtmlAudio.muted = false;
+        keepaliveHtmlAudio.volume = 0.05;
+      } catch (e) {
+        keepaliveHtmlAudio = null;
+      }
+    }
     if (!sirenHtmlAudio) {
       try {
-        sirenHtmlAudio = new Audio(buildSilentWavDataUrl());
-        sirenHtmlAudio.loop = false;
+        sirenHtmlAudio = new Audio(buildSirenWavDataUrl());
+        sirenHtmlAudio.loop = true;
         sirenHtmlAudio.preload = 'auto';
-        sirenHtmlAudio.volume = 0.01;
+        sirenHtmlAudio.volume = 0.85;
       } catch (e) {
         sirenHtmlAudio = null;
       }
@@ -145,7 +160,7 @@ window.AlarmSystem = (function () {
       try {
         sharedVoiceAudio = new Audio(buildSilentWavDataUrl());
         sharedVoiceAudio.preload = 'auto';
-        sharedVoiceAudio.volume = 0.01;
+        sharedVoiceAudio.volume = 1.0;
       } catch (e) {
         sharedVoiceAudio = null;
       }
@@ -189,6 +204,13 @@ window.AlarmSystem = (function () {
           try {
             if (!blobUrlCache[clipKey]) {
               blobUrlCache[clipKey] = URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
+            }
+            if (typeof Audio !== 'undefined' && !voiceAudioCache[clipKey]) {
+              const va = new Audio(blobUrlCache[clipKey]);
+              va.preload = 'auto';
+              va.volume = 1.0;
+              try { va.load(); } catch (err) {}
+              voiceAudioCache[clipKey] = va;
             }
           } catch (e) {}
         }
@@ -238,6 +260,16 @@ window.AlarmSystem = (function () {
 
   function startKeepaliveNode() {
     if (!examKeepaliveWanted) return;
+    ensureHtmlAudioElements();
+    if (keepaliveHtmlAudio && keepaliveHtmlAudio.paused) {
+      try {
+        keepaliveHtmlAudio.loop = true;
+        keepaliveHtmlAudio.muted = false;
+        keepaliveHtmlAudio.volume = 0.05;
+        const p = keepaliveHtmlAudio.play();
+        if (p && typeof p.catch === 'function') p.catch(() => {});
+      } catch (e) {}
+    }
     const audioCtx = ensureContext();
     if (!audioCtx || keepaliveOsc) return;
     try {
@@ -255,6 +287,12 @@ window.AlarmSystem = (function () {
   }
 
   function stopKeepaliveNode() {
+    if (keepaliveHtmlAudio) {
+      try {
+        keepaliveHtmlAudio.pause();
+        if (keepaliveHtmlAudio.readyState > 0) keepaliveHtmlAudio.currentTime = 0;
+      } catch (e) {}
+    }
     if (keepaliveOsc) {
       try {
         keepaliveOsc.stop();
@@ -270,13 +308,18 @@ window.AlarmSystem = (function () {
     }
   }
 
-  function setExamKeepalive(enabled, maxAllowed = 3) {
+  function setExamKeepalive(enabled, maxAllowed = 3, opts) {
+    const deferUntilAlarmEnds = Boolean(opts && opts.deferUntilAlarmEnds);
     examKeepaliveWanted = Boolean(enabled);
     if (examKeepaliveWanted) {
+      stopKeepaliveOnSirenEnd = false;
       unlock();
       preloadClips(maxAllowed);
       startKeepaliveNode();
+    } else if (deferUntilAlarmEnds && (isSirenPlaying || currentAlertState)) {
+      stopKeepaliveOnSirenEnd = true;
     } else {
+      stopKeepaliveOnSirenEnd = false;
       stopKeepaliveNode();
     }
   }
@@ -346,26 +389,35 @@ window.AlarmSystem = (function () {
 
   function primeHtmlAudioElement(elAudio, isVoiceSlot) {
     if (!elAudio) return;
+    if (primedAudioSet && primedAudioSet.has(elAudio)) return;
+    if ((isVoiceSlot && activeHtmlAudio === elAudio) || (!isVoiceSlot && isSirenPlaying)) {
+      return;
+    }
     const token = ++primeCounter;
+    const targetVol = isVoiceSlot ? 1.0 : 0.85;
     try {
-      // Mainkan WAV 0-amplitudo dalam kondisi UNMUTED (volume 0.01) saat klik pengguna agar Chrome/Safari memberi izin unmuted autoplay
+      // Mainkan sesaat dalam kondisi UNMUTED sangat pelan saat klik pengguna agar Chrome/Safari memberi izin playback tanpa suara klik keras
       elAudio.muted = false;
-      elAudio.volume = 0.01;
+      elAudio.volume = 0.0001;
       const p = elAudio.play();
       if (p && typeof p.then === 'function') {
         p.then(() => {
           htmlAudioUnlocked = true;
+          if (primedAudioSet) primedAudioSet.add(elAudio);
           // Jangan pernah pause jika alarm atau suara peringatan sudah keburu berjalan!
           if ((isVoiceSlot && activeHtmlAudio === elAudio) || (!isVoiceSlot && isSirenPlaying)) {
+            elAudio.volume = targetVol;
             return;
           }
           if (primeCounter !== token && isSirenPlaying) return;
           try {
             elAudio.pause();
             if (elAudio.readyState > 0) elAudio.currentTime = 0;
-            elAudio.volume = isVoiceSlot ? 1.0 : 0.90;
+            elAudio.volume = targetVol;
           } catch (err) {}
-        }).catch(() => {});
+        }).catch(() => {
+          try { elAudio.volume = targetVol; } catch (err) {}
+        });
       }
     } catch (e) {}
   }
@@ -373,9 +425,17 @@ window.AlarmSystem = (function () {
   function unlock() {
     ensureHtmlAudioElements();
     const audioCtx = ensureContext();
-    if (!htmlAudioUnlocked) {
-      primeHtmlAudioElement(sirenHtmlAudio, false);
-      primeHtmlAudioElement(sharedVoiceAudio, true);
+    primeHtmlAudioElement(sirenHtmlAudio, false);
+    primeHtmlAudioElement(sharedVoiceAudio, true);
+    Object.keys(voiceAudioCache).forEach(k => {
+      primeHtmlAudioElement(voiceAudioCache[k], true);
+    });
+    if (examKeepaliveWanted && keepaliveHtmlAudio && keepaliveHtmlAudio.paused) {
+      try {
+        keepaliveHtmlAudio.volume = 0.05;
+        const kp = keepaliveHtmlAudio.play();
+        if (kp && typeof kp.catch === 'function') kp.catch(() => {});
+      } catch (e) {}
     }
     if (!audioCtx) return htmlAudioUnlocked;
     try {
@@ -418,13 +478,13 @@ window.AlarmSystem = (function () {
   function duckSiren(ducked) {
     if (ctx && activeGain) {
       try {
-        const target = ducked ? 0.20 : 0.48;
+        const target = ducked ? 0.16 : 0.34;
         activeGain.gain.setTargetAtTime(target, ctx.currentTime, 0.03);
       } catch (e) {}
     }
     if (sirenHtmlAudio) {
       try {
-        sirenHtmlAudio.volume = ducked ? 0.35 : 0.90;
+        sirenHtmlAudio.volume = ducked ? 0.35 : 0.85;
       } catch (e) {}
     }
   }
@@ -542,12 +602,18 @@ window.AlarmSystem = (function () {
 
         duckSiren(true);
 
-        const cleanupSpeak = () => {
+        const cleanupSpeak = (completedNormally) => {
           if (finished) return;
           finished = true;
           clearSpeechPendingTimers();
           if (mySeq === speechSeq) {
             isSpeechInFlight = false;
+            if (!completedNormally) {
+              lastSpeakRequestedAt = 0;
+            }
+          }
+          if (completedNormally && currentAlertState && !(typeof document !== 'undefined' && document.hidden)) {
+            currentAlertState.hasSpoken = true;
           }
           duckSiren(false);
         };
@@ -555,8 +621,8 @@ window.AlarmSystem = (function () {
         utter.onstart = () => {
           if (mySeq !== speechSeq) return;
           started = true;
-          if (currentAlertState) {
-            currentAlertState.hasSpoken = true;
+          if (currentAlertState && !(typeof document !== 'undefined' && document.hidden)) {
+            currentAlertState.startedInHiddenTab = false;
           }
           if (speechWatchdogTimer) {
             clearTimeout(speechWatchdogTimer);
@@ -564,11 +630,11 @@ window.AlarmSystem = (function () {
           }
         };
 
-        utter.onend = cleanupSpeak;
+        utter.onend = () => cleanupSpeak(true);
 
         utter.onerror = () => {
           if (mySeq !== speechSeq) return;
-          cleanupSpeak();
+          cleanupSpeak(false);
           if (!options.retryWithoutVoice) {
             speakText(text, { retryWithoutVoice: true });
           } else if (!options.retryBare) {
@@ -579,7 +645,7 @@ window.AlarmSystem = (function () {
         // Android WebView / Chrome kadang gagal memicu onstart jika engine TTS lambat atau voice tidak tersedia
         speechWatchdogTimer = setTimeout(() => {
           if (mySeq !== speechSeq || started || finished) return;
-          cleanupSpeak();
+          cleanupSpeak(false);
           if (!options.retryWithoutVoice) {
             speakText(text, { retryWithoutVoice: true });
           } else if (!options.retryBare) {
@@ -589,14 +655,14 @@ window.AlarmSystem = (function () {
           }
         }, 1100);
 
-        speechRestoreTimeout = setTimeout(cleanupSpeak, 8500);
+        speechRestoreTimeout = setTimeout(() => cleanupSpeak(false), 8500);
 
         try {
           if (synth.paused) synth.resume();
           synth.speak(utter);
           if (synth.paused) synth.resume();
         } catch (err) {
-          cleanupSpeak();
+          cleanupSpeak(false);
         }
       };
 
@@ -615,9 +681,9 @@ window.AlarmSystem = (function () {
   }
 
   function playAudioBufferClip(decoded, mySeq, playOpts) {
-    const options = playOpts || {};
     const audioCtx = ensureContext();
     if (!audioCtx || !decoded) return false;
+    const inHiddenTab = Boolean((playOpts && playOpts.inHiddenTab) || (typeof document !== 'undefined' && document.hidden));
 
     const startPlayback = () => {
       if (mySeq !== speechSeq) return false;
@@ -635,20 +701,20 @@ window.AlarmSystem = (function () {
         duckSiren(true);
 
         let cleaned = false;
-        const done = () => {
+        const done = (completedNormally) => {
           if (cleaned) return;
           cleaned = true;
           clearSpeechPendingTimers();
           if (activeVoiceSource === src) activeVoiceSource = null;
           if (mySeq === speechSeq) isSpeechInFlight = false;
+          if (completedNormally && currentAlertState && !inHiddenTab && !(typeof document !== 'undefined' && document.hidden)) {
+            currentAlertState.hasSpoken = true;
+          }
           duckSiren(false);
         };
 
-        src.onended = done;
-        speechRestoreTimeout = setTimeout(done, Math.max(4000, Math.ceil((decoded.duration || 4) * 1000) + 1200));
-        if (currentAlertState && audioCtx.state === 'running') {
-          currentAlertState.hasSpoken = true;
-        }
+        src.onended = () => done(true);
+        speechRestoreTimeout = setTimeout(() => done(false), Math.max(4000, Math.ceil((decoded.duration || 4) * 1000) + 1200));
         src.start(0);
         return true;
       } catch (e) {
@@ -665,12 +731,10 @@ window.AlarmSystem = (function () {
           startPlayback();
         } else {
           if (mySeq === speechSeq) isSpeechInFlight = false;
-          if (currentAlertState) currentAlertState.hasSpoken = false;
           duckSiren(false);
         }
       }).catch(() => {
         if (mySeq === speechSeq) isSpeechInFlight = false;
-        if (currentAlertState) currentAlertState.hasSpoken = false;
         duckSiren(false);
       });
       return false;
@@ -678,16 +742,20 @@ window.AlarmSystem = (function () {
     return startPlayback();
   }
 
-  function playHtmlAudioClip(clipKey, fallbackText, mySeq) {
+  function playHtmlAudioClip(clipKey, fallbackText, mySeq, playOpts) {
     if (typeof Audio === 'undefined') {
       return speakText(fallbackText);
     }
+    const inHiddenTab = Boolean((playOpts && playOpts.inHiddenTab) || (typeof document !== 'undefined' && document.hidden));
     try {
       stopVoiceBuffers();
       ensureHtmlAudioElements();
-      const clipSrc = blobUrlCache[clipKey] || getClipUrl(clipKey);
-      const audioEl = sharedVoiceAudio || new Audio(clipSrc);
-      audioEl.src = clipSrc;
+      const preloadedEl = clipKey ? voiceAudioCache[clipKey] : null;
+      const clipSrc = (clipKey && blobUrlCache[clipKey]) || getClipUrl(clipKey);
+      const audioEl = preloadedEl || sharedVoiceAudio || new Audio(clipSrc);
+      if (!preloadedEl && audioEl.src !== clipSrc) {
+        audioEl.src = clipSrc;
+      }
       audioEl.muted = false;
       audioEl.volume = 1.0;
       try {
@@ -695,27 +763,38 @@ window.AlarmSystem = (function () {
       } catch (e) {}
       activeHtmlAudio = audioEl;
       let cleaned = false;
-      const done = () => {
+      const done = (completedNormally) => {
         if (cleaned) return;
         cleaned = true;
         clearSpeechPendingTimers();
         if (activeHtmlAudio === audioEl) activeHtmlAudio = null;
         if (mySeq === speechSeq) isSpeechInFlight = false;
+        if (completedNormally && currentAlertState && !inHiddenTab && !(typeof document !== 'undefined' && document.hidden)) {
+          currentAlertState.hasSpoken = true;
+        }
         duckSiren(false);
       };
-      audioEl.onended = done;
+      audioEl.onended = () => done(true);
       audioEl.onerror = () => {
-        done();
+        done(false);
+        if (clipKey && decodedBufferCache[clipKey] && ctx && ctx.state === 'running') {
+          if (playAudioBufferClip(decodedBufferCache[clipKey], mySeq, { inHiddenTab })) return;
+        }
         speakText(fallbackText);
       };
-      speechRestoreTimeout = setTimeout(done, 8000);
+      speechRestoreTimeout = setTimeout(() => done(false), 8500);
       duckSiren(true);
       const p = audioEl.play();
       if (p && typeof p.then === 'function') {
         p.then(() => {
-          if (currentAlertState) currentAlertState.hasSpoken = true;
+          if (currentAlertState && !(typeof document !== 'undefined' && document.hidden)) {
+            currentAlertState.startedInHiddenTab = false;
+          }
         }).catch(() => {
-          done();
+          done(false);
+          if (clipKey && decodedBufferCache[clipKey] && ctx && ctx.state === 'running') {
+            if (playAudioBufferClip(decodedBufferCache[clipKey], mySeq, { inHiddenTab })) return;
+          }
           speakText(fallbackText);
         });
       }
@@ -731,6 +810,11 @@ window.AlarmSystem = (function () {
     const clipKey = isAutoSubmit
       ? (count <= 11 ? `auto-${count}` : null)
       : (count <= 10 ? `warn-${count}` : null);
+    const inHiddenTab = typeof document !== 'undefined' && Boolean(document.hidden);
+
+    if (currentAlertState) {
+      currentAlertState.startedInHiddenTab = inHiddenTab;
+    }
 
     if (!clipKey) {
       return speakText(text);
@@ -744,19 +828,16 @@ window.AlarmSystem = (function () {
 
     const cached = decodedBufferCache[clipKey];
     const audioCtx = ensureContext();
-    if (cached && audioCtx && audioCtx.state === 'running') {
-      if (playAudioBufferClip(cached, mySeq)) {
+
+    // Di latar depan dengan AudioContext berjalan: putar buffer RAM Web Audio instan (0ms), jika gagal fallback ke <audio>
+    if (!inHiddenTab && cached && audioCtx && audioCtx.state === 'running') {
+      if (playAudioBufferClip(cached, mySeq, { inHiddenTab: false })) {
         return true;
       }
     }
 
-    if (audioCtx && audioCtx.state !== 'running') {
-      // Pada iOS/Android atau bila AudioContext terjeda di background, mainkan langsung lewat elemen <audio> ter-unlock!
-      return playHtmlAudioClip(clipKey, text, mySeq);
-    }
-
-    // Jika buffer WAV belum selesai di-decode saat siswa cepat keluar tab, segera bunyikan HTMLAudio/TTS tanpa menunggu!
-    playHtmlAudioClip(clipKey, text, mySeq);
+    // Di tab background atau saat AudioContext belum running/tersedia: prioritaskan <audio> ter-unlock agar tembus mixer OS!
+    playHtmlAudioClip(clipKey, text, mySeq, { inHiddenTab });
     ensureClipDecoded(clipKey).catch(() => {});
     return true;
   }
@@ -808,6 +889,10 @@ window.AlarmSystem = (function () {
       } catch (e) {}
     }
     isSirenPlaying = false;
+    if (!keepSpeech && stopKeepaliveOnSirenEnd) {
+      stopKeepaliveOnSirenEnd = false;
+      stopKeepaliveNode();
+    }
   }
 
   function startSirenAudioFallback() {
@@ -820,7 +905,7 @@ window.AlarmSystem = (function () {
       }
       sirenHtmlAudio.loop = true;
       sirenHtmlAudio.muted = false;
-      sirenHtmlAudio.volume = 0.90;
+      sirenHtmlAudio.volume = isSpeechInFlight ? 0.35 : 0.85;
       if (sirenHtmlAudio.paused) {
         const p = sirenHtmlAudio.play();
         if (p && typeof p.catch === 'function') p.catch(() => {});
@@ -832,7 +917,7 @@ window.AlarmSystem = (function () {
     if (!audioCtx || activeOsc) return false;
     try {
       const gain = audioCtx.createGain();
-      gain.gain.setValueAtTime(0.48, audioCtx.currentTime);
+      gain.gain.setValueAtTime(isSpeechInFlight ? 0.16 : 0.34, audioCtx.currentTime);
       gain.connect(audioCtx.destination);
 
       const sirenBuf = getSirenAudioBuffer(audioCtx);
@@ -872,13 +957,10 @@ window.AlarmSystem = (function () {
 
   function ensureSirenAudible() {
     if (!isSirenPlaying) return;
+    startSirenAudioFallback();
     const audioCtx = ensureContext();
-    if (!audioCtx || audioCtx.state !== 'running') {
-      startSirenAudioFallback();
-    } else if (!activeOsc) {
-      if (!startWebAudioSirenNodes(audioCtx)) {
-        startSirenAudioFallback();
-      }
+    if (audioCtx && audioCtx.state === 'running' && !activeOsc) {
+      startWebAudioSirenNodes(audioCtx);
     }
   }
 
@@ -890,10 +972,10 @@ window.AlarmSystem = (function () {
     }
 
     isSirenPlaying = true;
-    const startedWebAudio = audioCtx ? startWebAudioSirenNodes(audioCtx) : false;
-    // Jika AudioContext belum running (iOS/background) atau gagal dibuat, nyalakan langsung HTML5 siren <audio>
-    if (!startedWebAudio || !audioCtx || audioCtx.state !== 'running') {
-      startSirenAudioFallback();
+    // Selalu jalankan KEDUA jalur (HTML5 <audio> siren + Web Audio) agar tetap berbunyi walau salah satu dijeda browser saat pindah tab!
+    startSirenAudioFallback();
+    if (audioCtx) {
+      startWebAudioSirenNodes(audioCtx);
     }
 
     if (sirenInterval) clearInterval(sirenInterval);
@@ -939,6 +1021,7 @@ window.AlarmSystem = (function () {
       maxAllowed: Number(maxAllowed || 3),
       isAutoSubmit: false,
       hasSpoken: false,
+      startedInHiddenTab: typeof document !== 'undefined' && Boolean(document.hidden),
       needsRestartOnVisible: true
     };
     // Nyalakan sirine & suara peringatan pelanggaran secara bersamaan saat siswa keluar ujian
@@ -952,16 +1035,51 @@ window.AlarmSystem = (function () {
     }, 5800);
   }
 
+  function scheduleAutoSubmitStop(delayMs = 6500) {
+    if (burstTimeout) {
+      clearTimeout(burstTimeout);
+      burstTimeout = null;
+    }
+    burstTimeout = setTimeout(() => {
+      burstTimeout = null;
+      if (typeof document !== 'undefined' && document.hidden && currentAlertState && currentAlertState.isAutoSubmit) {
+        // Tetap tahan alarm auto-submit selama tab tersembunyi agar saat siswa kembali, alarm & suara peringatan masih jelas terdengar!
+        scheduleAutoSubmitStop(1500);
+        return;
+      }
+      stopSiren({ keepSpeech: true });
+      if (stopKeepaliveOnSirenEnd) {
+        stopKeepaliveOnSirenEnd = false;
+        stopKeepaliveNode();
+      }
+    }, delayMs);
+  }
+
   function replayAlertVoiceIfActive(opts) {
     const force = Boolean(opts && opts.force);
     const audioCtx = ensureContext();
     if (!currentAlertState) return;
-    if (isSirenPlaying) ensureSirenAudible();
+    const inForeground = typeof document === 'undefined' || !document.hidden;
+    if (currentAlertState.isAutoSubmit && !currentAlertState.hasSpoken && inForeground) {
+      if (!isSirenPlaying) {
+        startSiren();
+        scheduleAutoSubmitStop(6500);
+      } else {
+        ensureSirenAudible();
+      }
+    } else if (isSirenPlaying) {
+      ensureSirenAudible();
+    }
     if (currentAlertState.isAutoSubmit && currentAlertState.hasSpoken && !force) return;
     if (!currentAlertState.isAutoSubmit && !isSirenPlaying) return;
-    if (document.hidden) return;
-    if (!force && isSpeechInFlight && Date.now() - lastSpeakRequestedAt < 3500) return;
-    if (!force && currentAlertState.hasSpoken && Date.now() - lastSpeakRequestedAt < 2500) {
+    if (!inForeground) return;
+
+    // Cegah pemutusan diri sendiri ketika visibilitychange + focus + pageshow menembak bersamaan (<1.6 detik)
+    const sinceReq = Date.now() - lastSpeakRequestedAt;
+    if (!currentAlertState.startedInHiddenTab && isSpeechInFlight && sinceReq < 1600) {
+      return;
+    }
+    if (!force && currentAlertState.hasSpoken && sinceReq < 2500) {
       return;
     }
     if (audioCtx && audioCtx.state !== 'running') {
@@ -983,13 +1101,12 @@ window.AlarmSystem = (function () {
       maxAllowed: Number(maxAllowed || 3),
       isAutoSubmit: true,
       hasSpoken: false,
+      startedInHiddenTab: typeof document !== 'undefined' && Boolean(document.hidden),
       needsRestartOnVisible: true
     };
     startSiren();
     speakViolationWarning(count, maxAllowed, true);
-    burstTimeout = setTimeout(() => {
-      stopSiren({ keepSpeech: true });
-    }, 6500);
+    scheduleAutoSubmitStop(6500);
   }
 
   function testAlarm() {
@@ -1031,7 +1148,7 @@ window.AlarmSystem = (function () {
         unlock();
       }
       if (ctx && ctx.state !== 'running') ctx.resume().catch(() => {});
-      if (isSirenPlaying && (!ctx || ctx.state !== 'running')) startSirenAudioFallback();
+      if (isSirenPlaying) ensureSirenAudible();
       if (isSirenPlaying || (currentAlertState && !currentAlertState.hasSpoken)) {
         replayAlertVoiceIfActive();
       }
