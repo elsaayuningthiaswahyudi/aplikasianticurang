@@ -3953,3 +3953,24 @@ button {
     width: 100%;
   }
 }
+
+.recap-grade-group-row td {
+  background: linear-gradient(90deg, #fef8e8 0%, #fffdf7 100%) !important;
+  color: #7f1d1d;
+  border-top: 2px solid #d4a017 !important;
+  border-bottom: 1.5px solid #e4b855 !important;
+  padding: 9px 12px !important;
+  font-size: 0.88rem;
+}
+
+.recap-grade-count-pill {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: #faeccd;
+  border: 1px solid #e4b855;
+  color: #78350f;
+  font-size: 0.74rem;
+  font-weight: 700;
+}

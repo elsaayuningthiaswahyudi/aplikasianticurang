@@ -176,6 +176,7 @@ window.SchoolPortal = (function () {
     // Rekapitulasi
     recapGradeFilter: document.getElementById('recap-grade-filter'),
     recapSubjectFilter: document.getElementById('recap-subject-filter'),
+    recapSortOrder: document.getElementById('recap-sort-order'),
     recapSearch: document.getElementById('recap-search'),
     btnRecapRefresh: document.getElementById('btn-recap-refresh'),
     btnExportCsv: document.getElementById('btn-export-csv'),
@@ -1098,6 +1099,7 @@ window.SchoolPortal = (function () {
       const url = `/api/portal/submissions?schoolCode=${encodeURIComponent(schoolCode)}&guruName=${encodeURIComponent(guruName)}&nip=${encodeURIComponent(guruNip)}&grade=${encodeURIComponent(grade)}&subjectName=${encodeURIComponent(subj)}&q=${encodeURIComponent(q)}`;
       const data = await apiJson(url);
       recapCache = data.submissions || [];
+      populateRecapFilters(data.availableGrades || [], data.availableSubjects || []);
       renderRecapStats();
       renderRecapTable();
       renderEvidenceGrid(data.recentSnapshots || []);
@@ -1107,7 +1109,7 @@ window.SchoolPortal = (function () {
       }
     } catch (err) {
       if (!silent) {
-        el.proctorTableBody.innerHTML = `<tr><td colspan="10" class="error-text">${escapeHtml(err.message)}</td></tr>`;
+        el.proctorTableBody.innerHTML = `<tr><td colspan="11" class="error-text">${escapeHtml(err.message)}</td></tr>`;
       }
     } finally {
       recapFetching = false;
@@ -1147,13 +1149,119 @@ window.SchoolPortal = (function () {
     el.recapStatViolations.textContent = String(totalViol);
   }
 
+  function naturalCompare(a, b) {
+    return String(a || '').trim().localeCompare(String(b || '').trim(), 'id', { numeric: true, sensitivity: 'base' });
+  }
+
+  function populateRecapFilters(availableGrades, availableSubjects) {
+    if (el.recapGradeFilter) {
+      const prevGrade = el.recapGradeFilter.value || 'all';
+      const gradeMap = new Map();
+      (classesList || []).forEach(c => {
+        const g = String(c.gradeName || c || '').trim();
+        if (g) gradeMap.set(normKey(g), g);
+      });
+      (availableGrades || []).forEach(g => {
+        const clean = String(g || '').trim();
+        if (clean) gradeMap.set(normKey(clean), clean);
+      });
+      (recapCache || []).forEach(r => {
+        const clean = String(r.grade || '').trim();
+        if (clean) gradeMap.set(normKey(clean), clean);
+      });
+      const sortedGrades = Array.from(gradeMap.values()).sort(naturalCompare);
+      el.recapGradeFilter.innerHTML = '<option value="all">Semua Kelas</option>' +
+        sortedGrades.map(g => `<option value="${escapeHtml(g)}">${escapeHtml(g)}</option>`).join('');
+      if (prevGrade !== 'all' && Array.from(el.recapGradeFilter.options).some(o => o.value === prevGrade)) {
+        el.recapGradeFilter.value = prevGrade;
+      }
+    }
+
+    if (el.recapSubjectFilter) {
+      const prevSubj = el.recapSubjectFilter.value || 'all';
+      const subjMap = new Map();
+      (window.SAS_SUBJECTS || []).forEach(s => {
+        if (s && s.name) subjMap.set(normKey(s.name), s.name);
+      });
+      (teachersList || []).forEach(t => {
+        if (t && t.subjectName) subjMap.set(normKey(t.subjectName), t.subjectName);
+      });
+      (availableSubjects || []).forEach(s => {
+        const clean = String(s || '').trim();
+        if (clean) subjMap.set(normKey(clean), clean);
+      });
+      const sortedSubj = Array.from(subjMap.values()).sort(naturalCompare);
+      el.recapSubjectFilter.innerHTML = '<option value="all">Semua Pelajaran</option>' +
+        sortedSubj.map(s => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`).join('');
+      if (prevSubj !== 'all' && Array.from(el.recapSubjectFilter.options).some(o => o.value === prevSubj)) {
+        el.recapSubjectFilter.value = prevSubj;
+      }
+    }
+  }
+
+  function getSortedRecapList() {
+    const mode = (el.recapSortOrder && el.recapSortOrder.value) || 'grade-alpha';
+    const list = (recapCache || []).slice();
+    list.sort((a, b) => {
+      if (mode === 'newest') {
+        return String(b.submittedAt || '').localeCompare(String(a.submittedAt || '')) || (Number(b.id || 0) - Number(a.id || 0));
+      }
+      if (mode === 'score-desc') {
+        const diffScore = Number(b.score || 0) - Number(a.score || 0);
+        if (diffScore !== 0) return diffScore;
+        return naturalCompare(a.studentName, b.studentName);
+      }
+      if (mode === 'alpha') {
+        const nameCmp = naturalCompare(a.studentName, b.studentName);
+        if (nameCmp !== 0) return nameCmp;
+        const gradeCmp = naturalCompare(a.grade, b.grade);
+        if (gradeCmp !== 0) return gradeCmp;
+        return naturalCompare(a.nisn, b.nisn);
+      }
+      // Default: Urut berdasarkan Kelas lalu Abjad Nama Siswa (A-Z)
+      const gradeCmp = naturalCompare(a.grade, b.grade);
+      if (gradeCmp !== 0) return gradeCmp;
+      const nameCmp = naturalCompare(a.studentName, b.studentName);
+      if (nameCmp !== 0) return nameCmp;
+      const nisnCmp = naturalCompare(a.nisn, b.nisn);
+      if (nisnCmp !== 0) return nisnCmp;
+      return naturalCompare(a.subjectName, b.subjectName);
+    });
+    return list;
+  }
+
   function renderRecapTable() {
     el.proctorTableBody.innerHTML = '';
-    if (recapCache.length === 0) {
-      el.proctorTableBody.innerHTML = '<tr><td colspan="10" style="text-align:center;color:#64748b;">Belum ada jawaban siswa tersimpan sesuai filter ini.</td></tr>';
+    const sorted = getSortedRecapList();
+    if (sorted.length === 0) {
+      el.proctorTableBody.innerHTML = '<tr><td colspan="11" style="text-align:center;color:#64748b;">Belum ada jawaban siswa tersimpan sesuai filter ini.</td></tr>';
       return;
     }
-    recapCache.forEach(r => {
+    const sortMode = (el.recapSortOrder && el.recapSortOrder.value) || 'grade-alpha';
+    const groupByGrade = sortMode === 'grade-alpha';
+    const gradeCounts = {};
+    if (groupByGrade) {
+      sorted.forEach(item => {
+        const gk = normKey(item.grade || '-');
+        gradeCounts[gk] = (gradeCounts[gk] || 0) + 1;
+      });
+    }
+
+    let lastGradeKey = null;
+    let rowNum = 0;
+    sorted.forEach(r => {
+      if (groupByGrade) {
+        const curGradeKey = normKey(r.grade || '-');
+        if (curGradeKey !== lastGradeKey) {
+          lastGradeKey = curGradeKey;
+          rowNum = 0;
+          const groupTr = document.createElement('tr');
+          groupTr.className = 'recap-grade-group-row';
+          groupTr.innerHTML = `<td colspan="11">🏫 <strong>${escapeHtml(r.grade || 'Tanpa Kelas')}</strong> <span class="recap-grade-count-pill">${gradeCounts[curGradeKey]} Siswa • Urut Abjad A–Z</span></td>`;
+          el.proctorTableBody.appendChild(groupTr);
+        }
+      }
+      rowNum += 1;
       const tr = document.createElement('tr');
       const dt = new Date(r.submittedAt).toLocaleString('id-ID');
       const ansChipsHtml = (r.answersList && r.answersList.length > 0)
@@ -1164,12 +1272,13 @@ window.SchoolPortal = (function () {
           }).join('')}</div>`
         : '<span class="muted">-</span>';
       tr.innerHTML = `
-        <td>${escapeHtml(dt)}</td>
+        <td style="text-align:center;font-weight:700;color:#64748b;">${rowNum}</td>
         <td><strong>${escapeHtml(r.studentName)}</strong><br><small>${escapeHtml(r.nisn)}</small></td>
-        <td><strong>${escapeHtml(r.subjectName)}</strong><br><small>${escapeHtml(r.grade)}</small></td>
+        <td><strong>${escapeHtml(r.grade)}</strong><br><small>${escapeHtml(r.subjectName)}</small></td>
         <td>${escapeHtml(r.teacherName)}</td>
         <td><strong>${r.score}</strong> (${r.correctCount}/${r.totalQuestions})</td>
         <td>${ansChipsHtml}</td>
+        <td>${escapeHtml(dt)}</td>
         <td>${r.exitCount} / ${r.maxExits}</td>
         <td>${r.cameraViolations}x</td>
         <td>${escapeHtml(r.submitLabel)}</td>
@@ -1315,16 +1424,17 @@ window.SchoolPortal = (function () {
   }
 
   function exportRecapCsv() {
-    if (recapCache.length === 0) {
+    const sorted = getSortedRecapList();
+    if (sorted.length === 0) {
       alert('Belum ada hasil ujian siswa untuk diekspor.');
       return;
     }
-    const maxQ = recapCache.reduce((m, r) => Math.max(m, (r.answersList || []).length, Number(r.totalQuestions || 0)), 0);
+    const maxQ = sorted.reduce((m, r) => Math.max(m, (r.answersList || []).length, Number(r.totalQuestions || 0)), 0);
     const qHeaders = [];
     for (let i = 1; i <= maxQ; i++) qHeaders.push(`Soal ${i}`);
-    const headers = ['Waktu Submit', 'Nama Siswa', 'Nomor Ujian', 'Kelas', 'Pelajaran', 'Guru', 'Nilai', 'Benar', 'Total Soal', 'Ringkasan Jawaban', ...qHeaders, 'Keluar Web', 'Deteksi Kamera', 'Status Submit'];
+    const headers = ['No', 'Kelas', 'Nama Siswa', 'Nomor Ujian', 'Pelajaran', 'Guru', 'Nilai', 'Benar', 'Total Soal', 'Ringkasan Jawaban', ...qHeaders, 'Waktu Submit', 'Keluar Web', 'Deteksi Kamera', 'Status Submit'];
     const lines = [headers.join(',')];
-    recapCache.forEach(r => {
+    sorted.forEach((r, idx) => {
       const ansList = r.answersList || [];
       const summaryStr = ansList.map(a => `${a.no}:${a.selected}${a.selected === '-' ? '' : (a.isCorrect ? '(B)' : '(S)')}`).join(' ');
       const perQ = [];
@@ -1333,10 +1443,10 @@ window.SchoolPortal = (function () {
         perQ.push(`"${a ? a.selected : '-'}"`);
       }
       lines.push([
-        `"${new Date(r.submittedAt).toLocaleString('id-ID')}"`,
+        idx + 1,
+        `"${String(r.grade).replace(/"/g, '""')}"`,
         `"${String(r.studentName).replace(/"/g, '""')}"`,
         `"${String(r.nisn).replace(/"/g, '""')}"`,
-        `"${String(r.grade).replace(/"/g, '""')}"`,
         `"${String(r.subjectName).replace(/"/g, '""')}"`,
         `"${String(r.teacherName).replace(/"/g, '""')}"`,
         r.score,
@@ -1344,6 +1454,7 @@ window.SchoolPortal = (function () {
         r.totalQuestions,
         `"${summaryStr.replace(/"/g, '""')}"`,
         ...perQ,
+        `"${new Date(r.submittedAt).toLocaleString('id-ID')}"`,
         r.exitCount,
         r.cameraViolations,
         `"${String(r.submitLabel).replace(/"/g, '""')}"`
@@ -2362,6 +2473,7 @@ window.SchoolPortal = (function () {
   // Rekapitulasi listeners
   el.recapGradeFilter.addEventListener('change', loadRecapData);
   el.recapSubjectFilter.addEventListener('change', loadRecapData);
+  if (el.recapSortOrder) el.recapSortOrder.addEventListener('change', renderRecapTable);
   el.recapSearch.addEventListener('input', loadRecapData);
   el.btnRecapRefresh.addEventListener('click', loadRecapData);
   window.addEventListener('focus', () => {

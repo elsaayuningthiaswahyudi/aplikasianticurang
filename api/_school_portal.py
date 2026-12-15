@@ -1002,10 +1002,35 @@ def handle_portal_get(route: str, qs: dict, headers, deps: dict):
 
             items = []
             recent_snapshots = []
+            avail_grades_map = {}
+            avail_subjects_map = {}
+            for cls_row in _get_school_classes(conn, mode, sid):
+                gn = str(cls_row.get("gradeName") or "").strip()
+                if gn:
+                    avail_grades_map.setdefault(_norm_key(gn), gn)
+            for mt in matched_teachers:
+                sn = str(mt["subject_name"] or "").strip()
+                if sn:
+                    avail_subjects_map.setdefault(_norm_key(sn), sn)
+                try:
+                    t_cls = json.loads(mt["classes_json"] or "[]")
+                except Exception:
+                    t_cls = []
+                for c in t_cls:
+                    cs = str(c or "").strip()
+                    if cs:
+                        avail_grades_map.setdefault(_norm_key(cs), cs)
+
             for r in rows:
                 # Filter khusus hasil ujian milik guru ini
                 if _norm_key(r["teacher_nip"]) != _norm_key(nip) and _norm_key(r["subject_name"]) not in allowed_subjects:
                     continue
+                rg = str(r["grade"] or "").strip()
+                rs = str(r["subject_name"] or "").strip()
+                if rg:
+                    avail_grades_map.setdefault(_norm_key(rg), rg)
+                if rs:
+                    avail_subjects_map.setdefault(_norm_key(rs), rs)
                 if grade_f != "all" and _norm_key(r["grade"]) != _norm_key(grade_f):
                     continue
                 if subj_f != "all" and _norm_key(r["subject_name"]) != _norm_key(subj_f):
@@ -1061,7 +1086,31 @@ def handle_portal_get(route: str, qs: dict, headers, deps: dict):
                         sc["studentName"] = s.get("studentName") or r["student_name"]
                         sc["grade"] = s.get("grade") or r["grade"]
                         recent_snapshots.append(sc)
-            return 200, {"submissions": items, "recentSnapshots": recent_snapshots}, None
+
+            def _nat_key(txt: str):
+                parts = re.split(r"(\d+)", str(txt or "").strip())
+                return tuple((0, int(p)) if p.isdigit() else (1, p.lower()) for p in parts if p)
+
+            items.sort(
+                key=lambda x: (
+                    _nat_key(x.get("grade", "")),
+                    str(x.get("studentName") or "").strip().lower(),
+                    str(x.get("nisn") or "").strip().lower(),
+                    _nat_key(x.get("subjectName", "")),
+                )
+            )
+            available_grades = sorted(avail_grades_map.values(), key=_nat_key)
+            available_subjects = sorted(avail_subjects_map.values(), key=_nat_key)
+            return (
+                200,
+                {
+                    "submissions": items,
+                    "recentSnapshots": recent_snapshots,
+                    "availableGrades": available_grades,
+                    "availableSubjects": available_subjects,
+                },
+                None,
+            )
 
         if route == "portal/submission-detail":
             school_code = (qs.get("schoolCode") or [""])[0].strip()
