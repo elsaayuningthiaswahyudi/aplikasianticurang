@@ -59,11 +59,9 @@
       }
     });
   }
-  // Efek cahaya spotlight lembut + ekor cahaya mengikuti arah gerakan kursor & spotlight interaktif di banner hero
+  // Efek cahaya kecil putih pudar dengan titik-titik cahaya lembut mengikuti gerakan kursor
   const cursorLayer = document.getElementById('cursor-light-layer');
-  const cursorSpotlight = document.getElementById('cursor-light-spotlight');
   const cursorGlow = document.getElementById('cursor-light-glow');
-  const cursorStreak = document.getElementById('cursor-light-streak');
   const tailDots = cursorLayer
     ? Array.from(cursorLayer.querySelectorAll('.cursor-light-tail-dot')).sort((a, b) => Number(a.dataset.tail) - Number(b.dataset.tail))
     : [];
@@ -80,20 +78,16 @@
     let targetY = -300;
     let curX = -300;
     let curY = -300;
-    let spotX = -300;
-    let spotY = -300;
-    let lastAngle = 0;
-    let streakFade = 0;
+    let moveFade = 0;
     let rafId = null;
     let idleTimer = null;
     const tailStates = tailDots.map(() => ({ x: -300, y: -300 }));
-    const tailBaseOpacities = [0.42, 0.34, 0.27, 0.21, 0.16, 0.12, 0.08, 0.05];
-    const tailRadii = [6.5, 5.5, 4.75, 4, 3.25, 2.75, 2.25, 1.75];
+    const tailBaseOpacities = [0.46, 0.39, 0.32, 0.26, 0.21, 0.16, 0.12, 0.08];
+    const tailRadii = [3.75, 3.25, 3, 2.75, 2.25, 2, 1.75, 1.5];
 
     function hideCursorLight() {
       if (cursorLayer) cursorLayer.classList.remove('active');
       cursorGlow.classList.remove('active', 'moving');
-      if (cursorStreak) cursorStreak.style.opacity = '0';
       tailDots.forEach(dot => {
         dot.style.opacity = '0';
       });
@@ -102,33 +96,16 @@
     function tickCursorGlow() {
       const dx = targetX - curX;
       const dy = targetY - curY;
-      curX += dx * 0.20;
-      curY += dy * 0.20;
-      spotX += (targetX - spotX) * 0.10;
-      spotY += (targetY - spotY) * 0.10;
+      curX += dx * 0.22;
+      curY += dy * 0.22;
       const speed = Math.hypot(dx, dy);
 
       cursorGlow.style.transform = `translate3d(${curX.toFixed(1)}px, ${curY.toFixed(1)}px, 0)`;
-      if (cursorSpotlight) {
-        cursorSpotlight.style.transform = `translate3d(${(spotX - 110).toFixed(1)}px, ${(spotY - 110).toFixed(1)}px, 0)`;
-      }
 
-      if (speed > 0.5) {
-        const nextAngle = Math.atan2(dy, dx);
-        let diff = nextAngle - lastAngle;
-        while (diff > Math.PI) diff -= Math.PI * 2;
-        while (diff < -Math.PI) diff += Math.PI * 2;
-        lastAngle += diff * 0.24;
-        streakFade = Math.min(1, streakFade + 0.18);
+      if (speed > 0.4) {
+        moveFade = Math.min(1, moveFade + 0.18);
       } else {
-        streakFade = Math.max(0, streakFade - 0.045);
-      }
-
-      if (cursorStreak) {
-        const stretch = Math.min(1.5, 0.44 + speed * 0.024);
-        const deg = (lastAngle * 180) / Math.PI;
-        cursorStreak.style.transform = `translate3d(${(curX - 78).toFixed(1)}px, ${(curY - 4.5).toFixed(1)}px, 0) rotate(${deg.toFixed(1)}deg) scaleX(${stretch.toFixed(2)})`;
-        cursorStreak.style.opacity = (streakFade * 0.56).toFixed(3);
+        moveFade = Math.max(0, moveFade - 0.04);
       }
 
       let maxTailDist = 0;
@@ -136,26 +113,24 @@
       let prevY = curY;
       for (let i = 0; i < tailStates.length; i++) {
         const st = tailStates[i];
-        const pull = Math.max(0.06, 0.14 - i * 0.011);
+        const pull = Math.max(0.06, 0.14 - i * 0.01);
         st.x += (prevX - st.x) * pull;
         st.y += (prevY - st.y) * pull;
         const dist = Math.hypot(prevX - st.x, prevY - st.y);
         if (dist > maxTailDist) maxTailDist = dist;
         const dotEl = tailDots[i];
-        const r = tailRadii[i] || 3;
+        const r = tailRadii[i] || 2;
         dotEl.style.transform = `translate3d(${(st.x - r).toFixed(1)}px, ${(st.y - r).toFixed(1)}px, 0)`;
-        const moveBoost = Math.min(1, dist / 6 + streakFade * 0.6);
+        const moveBoost = Math.min(1, dist / 6 + moveFade * 0.65);
         dotEl.style.opacity = (tailBaseOpacities[i] * moveBoost).toFixed(3);
         prevX = st.x;
         prevY = st.y;
       }
 
-      const spotDist = Math.hypot(targetX - spotX, targetY - spotY);
-      if (speed > 0.25 || spotDist > 0.4 || maxTailDist > 0.3 || streakFade > 0.02) {
+      if (speed > 0.25 || maxTailDist > 0.3 || moveFade > 0.02) {
         rafId = requestAnimationFrame(tickCursorGlow);
       } else {
         rafId = null;
-        if (cursorStreak) cursorStreak.style.opacity = '0';
         tailDots.forEach(dot => {
           dot.style.opacity = '0';
         });
@@ -171,8 +146,6 @@
       if (curX < -100) {
         curX = e.clientX;
         curY = e.clientY;
-        spotX = e.clientX;
-        spotY = e.clientY;
         tailStates.forEach(st => {
           st.x = e.clientX;
           st.y = e.clientY;
