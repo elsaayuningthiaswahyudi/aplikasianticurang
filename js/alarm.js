@@ -5,6 +5,7 @@
 window.AlarmSystem = (function () {
   let ctx = null;
   let sirenInterval = null;
+  let vibrationInterval = null;
   let activeOsc = null;
   let activeLfo = null;
   let activeLfoGain = null;
@@ -98,7 +99,7 @@ window.AlarmSystem = (function () {
           phase += (2 * Math.PI * freq) / sampleRate;
           const normPhase = (phase / (2 * Math.PI)) % 1;
           const saw = 2 * normPhase - 1;
-          const sample = Math.max(-1, Math.min(1, saw * 0.7));
+          const sample = Math.max(-1, Math.min(1, saw * 0.94));
           view.setInt16(44 + i * 2, Math.floor(sample * 32767), true);
         }
       });
@@ -151,7 +152,7 @@ window.AlarmSystem = (function () {
         sirenHtmlAudio = new Audio(buildSirenWavDataUrl());
         sirenHtmlAudio.loop = true;
         sirenHtmlAudio.preload = 'auto';
-        sirenHtmlAudio.volume = 0.85;
+        sirenHtmlAudio.volume = 1.0;
       } catch (e) {
         sirenHtmlAudio = null;
       }
@@ -374,7 +375,58 @@ window.AlarmSystem = (function () {
     } catch (e) {}
   }
 
+  function activateMediaPlaybackSession() {
+    // Memaksa iOS 17+ / Safari & browser seluler memakai kanal 'playback' (Media), bukan 'ambient',
+    // sehingga alarm & suara peringatan TETAP BUNYI walaupun saklar HP / mode perangkat di-Silent.
+    try {
+      if (typeof navigator !== 'undefined' && navigator.audioSession && navigator.audioSession.type !== 'playback') {
+        navigator.audioSession.type = 'playback';
+      }
+    } catch (e) {}
+    try {
+      if (typeof navigator !== 'undefined' && navigator.mediaSession) {
+        if (typeof MediaMetadata !== 'undefined' && !navigator.mediaSession.metadata) {
+          navigator.mediaSession.metadata = new MediaMetadata({
+            title: 'Pengawas Ujian Anti Cheating',
+            artist: 'Alarm & Peringatan Pelanggaran'
+          });
+        }
+        navigator.mediaSession.playbackState = 'playing';
+      }
+    } catch (e) {}
+  }
+
+  function startVibrationAlertLoop() {
+    try {
+      if (navigator && typeof navigator.vibrate === 'function') {
+        navigator.vibrate([320, 140, 320, 140, 420]);
+      }
+    } catch (e) {}
+    if (vibrationInterval) return;
+    vibrationInterval = setInterval(() => {
+      if (!isSirenPlaying) return;
+      try {
+        if (navigator && typeof navigator.vibrate === 'function') {
+          navigator.vibrate([300, 140, 300, 140, 400]);
+        }
+      } catch (e) {}
+    }, 1800);
+  }
+
+  function stopVibrationAlertLoop() {
+    if (vibrationInterval) {
+      clearInterval(vibrationInterval);
+      vibrationInterval = null;
+    }
+    try {
+      if (navigator && typeof navigator.vibrate === 'function') {
+        navigator.vibrate(0);
+      }
+    } catch (e) {}
+  }
+
   function ensureContext() {
+    activateMediaPlaybackSession();
     if (!ctx && typeof window !== 'undefined') {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (AudioCtx) {
@@ -394,7 +446,7 @@ window.AlarmSystem = (function () {
       return;
     }
     const token = ++primeCounter;
-    const targetVol = isVoiceSlot ? 1.0 : 0.85;
+    const targetVol = 1.0;
     try {
       // Mainkan sesaat dalam kondisi UNMUTED sangat pelan saat klik pengguna agar Chrome/Safari memberi izin playback tanpa suara klik keras
       elAudio.muted = false;
@@ -423,6 +475,7 @@ window.AlarmSystem = (function () {
   }
 
   function unlock() {
+    activateMediaPlaybackSession();
     ensureHtmlAudioElements();
     const audioCtx = ensureContext();
     primeHtmlAudioElement(sirenHtmlAudio, false);
@@ -478,13 +531,13 @@ window.AlarmSystem = (function () {
   function duckSiren(ducked) {
     if (ctx && activeGain) {
       try {
-        const target = ducked ? 0.16 : 0.34;
+        const target = ducked ? 0.22 : 0.52;
         activeGain.gain.setTargetAtTime(target, ctx.currentTime, 0.03);
       } catch (e) {}
     }
     if (sirenHtmlAudio) {
       try {
-        sirenHtmlAudio.volume = ducked ? 0.35 : 0.85;
+        sirenHtmlAudio.volume = ducked ? 0.42 : 1.0;
       } catch (e) {}
     }
   }
@@ -826,23 +879,29 @@ window.AlarmSystem = (function () {
     lastSpeakRequestedAt = Date.now();
     isSpeechInFlight = true;
 
-    const cached = decodedBufferCache[clipKey];
+    activateMediaPlaybackSession();
     const audioCtx = ensureContext();
 
-    // Di latar depan dengan AudioContext berjalan: putar buffer RAM Web Audio instan (0ms), jika gagal fallback ke <audio>
-    if (!inHiddenTab && cached && audioCtx && audioCtx.state === 'running') {
-      if (playAudioBufferClip(cached, mySeq, { inHiddenTab: false })) {
+    // Prioritaskan jalur HTML5 <audio> (kanal Media/Playback yang menembus mode Silent/DND HP iOS & Android);
+    // jika gagal/tidak tersedia, otomatis fallback ke buffer Web Audio & SpeechSynthesis.
+    if (typeof Audio !== 'undefined') {
+      playHtmlAudioClip(clipKey, text, mySeq, { inHiddenTab });
+      ensureClipDecoded(clipKey).catch(() => {});
+      return true;
+    }
+
+    const cached = decodedBufferCache[clipKey];
+    if (cached && audioCtx && audioCtx.state === 'running') {
+      if (playAudioBufferClip(cached, mySeq, { inHiddenTab })) {
         return true;
       }
     }
-
-    // Di tab background atau saat AudioContext belum running/tersedia: prioritaskan <audio> ter-unlock agar tembus mixer OS!
-    playHtmlAudioClip(clipKey, text, mySeq, { inHiddenTab });
-    ensureClipDecoded(clipKey).catch(() => {});
+    speakText(text);
     return true;
   }
 
   function stopSiren(opts) {
+    stopVibrationAlertLoop();
     if (burstTimeout) {
       clearTimeout(burstTimeout);
       burstTimeout = null;
@@ -905,7 +964,7 @@ window.AlarmSystem = (function () {
       }
       sirenHtmlAudio.loop = true;
       sirenHtmlAudio.muted = false;
-      sirenHtmlAudio.volume = isSpeechInFlight ? 0.35 : 0.85;
+      sirenHtmlAudio.volume = isSpeechInFlight ? 0.42 : 1.0;
       if (sirenHtmlAudio.paused) {
         const p = sirenHtmlAudio.play();
         if (p && typeof p.catch === 'function') p.catch(() => {});
@@ -917,7 +976,7 @@ window.AlarmSystem = (function () {
     if (!audioCtx || activeOsc) return false;
     try {
       const gain = audioCtx.createGain();
-      gain.gain.setValueAtTime(isSpeechInFlight ? 0.16 : 0.34, audioCtx.currentTime);
+      gain.gain.setValueAtTime(isSpeechInFlight ? 0.22 : 0.52, audioCtx.currentTime);
       gain.connect(audioCtx.destination);
 
       const sirenBuf = getSirenAudioBuffer(audioCtx);
@@ -965,6 +1024,7 @@ window.AlarmSystem = (function () {
   }
 
   function startSiren() {
+    activateMediaPlaybackSession();
     const audioCtx = ensureContext();
     if (isSirenPlaying) {
       ensureSirenAudible();
@@ -972,8 +1032,9 @@ window.AlarmSystem = (function () {
     }
 
     isSirenPlaying = true;
-    // Selalu jalankan KEDUA jalur (HTML5 <audio> siren + Web Audio) agar tetap berbunyi walau salah satu dijeda browser saat pindah tab!
+    // Selalu jalankan KEDUA jalur (HTML5 <audio> Media Channel + Web Audio) + getaran agar menembus mode silent & tab background!
     startSirenAudioFallback();
+    startVibrationAlertLoop();
     if (audioCtx) {
       startWebAudioSirenNodes(audioCtx);
     }
@@ -1118,13 +1179,17 @@ window.AlarmSystem = (function () {
     const mySeq = speechSeq;
     lastSpeakRequestedAt = Date.now();
     isSpeechInFlight = true;
+    if (typeof Audio !== 'undefined') {
+      playHtmlAudioClip('test', testText, mySeq);
+      ensureClipDecoded('test').catch(() => {});
+      return;
+    }
     const cached = decodedBufferCache['test'];
     const audioCtx = ensureContext();
     if (cached && audioCtx && audioCtx.state === 'running') {
       if (playAudioBufferClip(cached, mySeq)) return;
     }
-    playHtmlAudioClip('test', testText, mySeq);
-    ensureClipDecoded('test').catch(() => {});
+    speakText(testText);
   }
 
   function isPlaying() {
