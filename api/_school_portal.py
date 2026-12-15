@@ -6,13 +6,9 @@ Mendukung SQLite (server lokal) dan Postgres (Vercel), terisolasi per school_id 
 - Portal Siswa (?siswa=SUB-X): Login siswa (Nama, NISN, Kelas), melihat daftar pelajaran yang dijadwalkan hari itu, dan mengerjakan dengan mode anti-curang.
 """
 import datetime
-import hashlib
-import hmac
 import json
 import os
 import re
-import secrets
-import urllib.parse
 
 from api._doc_parser import parse_document_file
 from api._teacher import DEFAULT_QUESTIONS_JSON, _validate_questions_list
@@ -56,61 +52,11 @@ def _call_get_active_sub(deps: dict, headers, conn=None, mode=None):
         return fn(headers)
 
 
-def _hash_guru_password(raw_password: str) -> str:
-    salt_hex = secrets.token_hex(16)
-    digest = hashlib.pbkdf2_hmac(
-        "sha256",
-        raw_password.encode("utf-8"),
-        bytes.fromhex(salt_hex),
-        100000,
-    ).hex()
-    return f"pbkdf2_sha256${salt_hex}${digest}"
-
-
-def _verify_guru_password(raw_password: str, stored_hash: str) -> bool:
-    if not raw_password or not stored_hash or "$" not in stored_hash:
-        return False
-    parts = stored_hash.split("$", 2)
-    if len(parts) != 3 or parts[0] != "pbkdf2_sha256":
-        return False
-    _, salt_hex, expected_hex = parts
-    try:
-        salt_bytes = bytes.fromhex(salt_hex)
-    except ValueError:
-        return False
-    actual_hex = hashlib.pbkdf2_hmac(
-        "sha256",
-        raw_password.encode("utf-8"),
-        salt_bytes,
-        100000,
-    ).hex()
-    return hmac.compare_digest(actual_hex, expected_hex)
-
-
-def _extract_guru_password(headers=None, qs=None, body=None, password_override=None) -> str:
-    if password_override is not None:
-        return str(password_override)
-    if body and body.get("guruPassword") is not None:
-        return str(body.get("guruPassword") or "")
-    if qs and "guruPassword" in qs and qs["guruPassword"]:
-        return str(qs["guruPassword"][0] or "")
-    if headers:
-        raw_hdr = headers.get("X-Guru-Password")
-        if raw_hdr:
-            try:
-                return urllib.parse.unquote(str(raw_hdr))
-            except Exception:
-                return str(raw_hdr)
-    return ""
-
-
-def _resolve_guru_or_operator_school(conn, mode: str, headers, deps: dict, school_code: str, guru_name: str, nip: str, qs=None, body=None):
+def _resolve_guru_or_operator_school(conn, mode: str, headers, deps: dict, school_code: str, guru_name: str, nip: str):
     if guru_name or nip:
-        sid, _, _, _, err_resp = _resolve_guru_access(
-            conn, mode, school_code, guru_name, nip, headers=headers, qs=qs, body=body
-        )
-        if err_resp:
-            return 0, err_resp
+        sid, _, _, err_msg = _resolve_school_for_guru(conn, mode, school_code, guru_name, nip)
+        if err_msg:
+            return 0, (401, {"error": err_msg}, None)
         return sid, None
     sub_op, err_op = _call_get_active_sub(deps, headers, conn, mode)
     if err_op:
@@ -150,7 +96,6 @@ def init_portal_tables_sqlite(conn):
             subject_name TEXT NOT NULL,
             subject_id TEXT DEFAULT '',
             classes_json TEXT NOT NULL DEFAULT '[]',
-            portal_password_hash TEXT NOT NULL DEFAULT '',
             created_at TEXT NOT NULL,
             updated_at TEXT NOT NULL
         );
@@ -249,9 +194,6 @@ def init_portal_tables_sqlite(conn):
             ON portal_classes (school_id, id);
         """
     )
-    teacher_cols = {r[1] if not isinstance(r, dict) else r["name"] for r in conn.execute("PRAGMA table_info(portal_teachers)").fetchall()}
-    if "portal_password_hash" not in teacher_cols:
-        conn.execute("ALTER TABLE portal_teachers ADD COLUMN portal_password_hash TEXT NOT NULL DEFAULT ''")
     cols = {r[1] if not isinstance(r, dict) else r["name"] for r in conn.execute("PRAGMA table_info(portal_schedules)").fetchall()}
     if "exam_title" not in cols:
         conn.execute("ALTER TABLE portal_schedules ADD COLUMN exam_title TEXT NOT NULL DEFAULT ''")
@@ -281,7 +223,6 @@ def init_portal_tables_pg(cur):
             subject_name TEXT NOT NULL,
             subject_id TEXT DEFAULT '',
             classes_json TEXT NOT NULL DEFAULT '[]',
-            portal_password_hash TEXT NOT NULL DEFAULT '',
             created_at TEXT NOT NULL,
             updated_at TEXT NOT NULL
         );
@@ -380,7 +321,6 @@ def init_portal_tables_pg(cur):
             ON portal_classes (school_id, id);
         """
     )
-    cur.execute("ALTER TABLE portal_teachers ADD COLUMN IF NOT EXISTS portal_password_hash TEXT NOT NULL DEFAULT ''")
     cur.execute("ALTER TABLE portal_schedules ADD COLUMN IF NOT EXISTS exam_title TEXT NOT NULL DEFAULT ''")
     cur.execute("ALTER TABLE portal_questions ADD COLUMN IF NOT EXISTS schedule_id INTEGER NOT NULL DEFAULT 0")
     cur.execute("ALTER TABLE portal_questions ADD COLUMN IF NOT EXISTS teacher_nip TEXT NOT NULL DEFAULT ''")
@@ -396,11 +336,6 @@ def _format_teacher(row) -> dict:
         classes = json.loads(row["classes_json"] or "[]")
     except Exception:
         classes = []
-    pwd_hash = ""
-    try:
-        pwd_hash = str(row["portal_password_hash"] or "").strip()
-    except Exception:
-        pwd_hash = ""
     return {
         "id": row["id"],
         "teacherName": row["teacher_name"],
@@ -408,7 +343,6 @@ def _format_teacher(row) -> dict:
         "subjectName": row["subject_name"],
         "subjectId": row["subject_id"] or "",
         "classes": classes,
-        "hasPassword": bool(pwd_hash),
         "updatedAt": row["updated_at"],
     }
 
@@ -669,23 +603,23 @@ def _format_schedule(row, q_counts: dict = None, tokens_map: dict = None, includ
     return out
 
 
-def _resolve_guru_access(conn, mode: str, school_code: str, guru_name: str, nip: str, headers=None, qs=None, body=None, password_override=None):
-    """Memvalidasi akses Portal Guru melalui link ?guru=SUB-X (Nama + NIP + Sandi opsional jika guru mengunci portal)."""
+def _resolve_school_for_guru(conn, mode: str, school_code: str, guru_name: str, nip: str):
+    """Memvalidasi akses Portal Guru melalui link ?guru=SUB-X menggunakan Nama Guru DAN NIP yang didaftarkan Operator."""
     sid = _parse_school_id_from_code(school_code)
     if sid <= 0:
-        return 0, "", [], False, (401, {"error": "Link Portal Guru tidak valid."}, None)
+        return 0, "", [], "Link Portal Guru tidak valid."
 
     sub_row = conn.execute(
         _sql(mode, "SELECT id, customer_name, status FROM subscriptions WHERE id = ?"),
         (sid,),
     ).fetchone()
     if not sub_row or sub_row["status"] != "active":
-        return 0, "", [], False, (401, {"error": "Akun sekolah tidak ditemukan atau lisensi tidak aktif."}, None)
+        return 0, "", [], "Akun sekolah tidak ditemukan atau lisensi tidak aktif."
 
     name_clean = _norm_key(guru_name)
     nip_clean = _norm_key(nip)
     if not name_clean or not nip_clean:
-        return 0, "", [], False, (401, {"error": "Nama Guru dan NIP wajib diisi sesuai data yang didaftarkan Operator Sekolah."}, None)
+        return 0, "", [], "Nama Guru dan NIP wajib diisi sesuai data yang didaftarkan Operator Sekolah."
 
     all_teachers = conn.execute(
         _sql(mode, "SELECT * FROM portal_teachers WHERE school_id = ?"),
@@ -696,42 +630,9 @@ def _resolve_guru_access(conn, mode: str, school_code: str, guru_name: str, nip:
         if _norm_key(t["teacher_name"]) == name_clean and _norm_key(t["nip"]) == nip_clean
     ]
     if not matched:
-        return 0, "", [], False, (401, {"error": "Login ditolak: Nama Guru atau NIP tidak sama dengan data yang didaftarkan di Portal Operator Sekolah."}, None)
+        return 0, "", [], "Login ditolak: Nama Guru atau NIP tidak sama dengan data yang didaftarkan di Portal Operator Sekolah."
 
-    stored_hash = ""
-    for t in matched:
-        try:
-            h_val = str(t["portal_password_hash"] or "").strip()
-        except Exception:
-            h_val = ""
-        if h_val:
-            stored_hash = h_val
-            break
-
-    has_password = bool(stored_hash)
-    if has_password:
-        given_pwd = _extract_guru_password(headers=headers, qs=qs, body=body, password_override=password_override)
-        if not given_pwd:
-            return 0, "", [], True, (401, {
-                "error": "Portal guru ini dikunci dengan sandi pribadi. Masukkan sandi Anda untuk masuk.",
-                "requiresPassword": True,
-            }, None)
-        if not _verify_guru_password(given_pwd, stored_hash):
-            return 0, "", [], True, (401, {
-                "error": "Sandi Portal Guru salah! Periksa kembali sandi pribadi Anda.",
-                "requiresPassword": True,
-            }, None)
-
-    return sid, sub_row["customer_name"], matched, has_password, None
-
-
-def _resolve_school_for_guru(conn, mode: str, school_code: str, guru_name: str, nip: str, guru_password: str = ""):
-    sid, sname, matched, _, err_resp = _resolve_guru_access(
-        conn, mode, school_code, guru_name, nip, password_override=(guru_password if guru_password else None)
-    )
-    if err_resp:
-        return 0, "", [], err_resp[1]["error"]
-    return sid, sname, matched, None
+    return sid, sub_row["customer_name"], matched, None
 
 
 def _get_school_by_code(conn, mode: str, school_code: str):
@@ -967,16 +868,16 @@ def handle_portal_get(route: str, qs: dict, headers, deps: dict):
                 None,
             )
 
-        # ---- ENDPOINT PORTAL GURU (Link ?guru=SUB-X, wajib Nama Guru + NIP cocok + Sandi bila dikunci) ----
+        # ---- ENDPOINT PORTAL GURU (Link ?guru=SUB-X, wajib Nama Guru + NIP cocok) ----
         if route == "portal/guru-bootstrap":
             school_code = (qs.get("schoolCode") or [""])[0].strip()
             guru_name = (qs.get("guruName") or [""])[0].strip()
             nip = (qs.get("nip") or [""])[0].strip()
-            sid, school_name, matched_teachers, has_password, err_resp = _resolve_guru_access(
-                conn, mode, school_code, guru_name, nip, headers=headers, qs=qs
+            sid, school_name, matched_teachers, err_msg = _resolve_school_for_guru(
+                conn, mode, school_code, guru_name, nip
             )
-            if err_resp:
-                return err_resp
+            if err_msg:
+                return 401, {"error": err_msg}, None
 
             q_counts = _get_question_counts_map(conn, mode, sid, teacher_nip=nip)
             tokens_map = _get_tokens_map(conn, mode, sid, teacher_nip=nip)
@@ -1003,7 +904,6 @@ def handle_portal_get(route: str, qs: dict, headers, deps: dict):
                 {
                     "schoolName": school_name,
                     "schoolCode": f"SUB-{sid}",
-                    "hasPassword": bool(has_password),
                     "teachers": [_format_teacher(t) for t in matched_teachers],
                     "schedules": guru_schedules,
                     "classesList": _get_school_classes(conn, mode, sid),
@@ -1026,11 +926,11 @@ def handle_portal_get(route: str, qs: dict, headers, deps: dict):
                 sched_id = int((qs.get("scheduleId") or ["0"])[0])
             except ValueError:
                 sched_id = 0
-            sid, _, _, _, err_resp = _resolve_guru_access(
-                conn, mode, school_code, guru_name, nip, headers=headers, qs=qs
+            sid, _, _, err_msg = _resolve_school_for_guru(
+                conn, mode, school_code, guru_name, nip
             )
-            if err_resp:
-                return err_resp
+            if err_msg:
+                return 401, {"error": err_msg}, None
             if sched_id <= 0 and (not grade or not subject_name):
                 return 400, {"error": "Kelas dan mata pelajaran wajib dipilih."}, None
 
@@ -1081,11 +981,11 @@ def handle_portal_get(route: str, qs: dict, headers, deps: dict):
             school_code = (qs.get("schoolCode") or [""])[0].strip()
             guru_name = (qs.get("guruName") or [""])[0].strip()
             nip = (qs.get("nip") or [""])[0].strip()
-            sid, _, matched_teachers, _, err_resp = _resolve_guru_access(
-                conn, mode, school_code, guru_name, nip, headers=headers, qs=qs
+            sid, _, matched_teachers, err_msg = _resolve_school_for_guru(
+                conn, mode, school_code, guru_name, nip
             )
-            if err_resp:
-                return err_resp
+            if err_msg:
+                return 401, {"error": err_msg}, None
 
             grade_f = (qs.get("grade") or ["all"])[0].strip()
             subj_f = (qs.get("subjectName") or ["all"])[0].strip()
@@ -1167,11 +1067,11 @@ def handle_portal_get(route: str, qs: dict, headers, deps: dict):
             school_code = (qs.get("schoolCode") or [""])[0].strip()
             guru_name = (qs.get("guruName") or [""])[0].strip()
             nip = (qs.get("nip") or [""])[0].strip()
-            sid, _, _, _, err_resp = _resolve_guru_access(
-                conn, mode, school_code, guru_name, nip, headers=headers, qs=qs
+            sid, _, _, err_msg = _resolve_school_for_guru(
+                conn, mode, school_code, guru_name, nip
             )
-            if err_resp:
-                return err_resp
+            if err_msg:
+                return 401, {"error": err_msg}, None
             try:
                 subm_id = int((qs.get("id") or ["0"])[0])
             except ValueError:
@@ -1216,7 +1116,7 @@ def handle_portal_get(route: str, qs: dict, headers, deps: dict):
             school_code = (qs.get("schoolCode") or [""])[0].strip()
             guru_name = (qs.get("guruName") or [""])[0].strip()
             nip = (qs.get("nip") or [""])[0].strip()
-            _, err_resp = _resolve_guru_or_operator_school(conn, mode, headers, deps, school_code, guru_name, nip, qs=qs)
+            _, err_resp = _resolve_guru_or_operator_school(conn, mode, headers, deps, school_code, guru_name, nip)
             if err_resp:
                 return err_resp
             grade = (qs.get("grade") or ["7"])[0].strip()
@@ -1462,53 +1362,16 @@ def handle_portal_post(route: str, headers, body: dict, deps: dict):
                 None,
             )
 
-        # ---- SIMPAN / UBAH / NONAKTIFKAN SANDI PORTAL GURU ----
-        if route == "portal/guru-password-save":
-            school_code = str(body.get("schoolCode") or "").strip()
-            guru_name = str(body.get("guruName") or "").strip()
-            nip = str(body.get("nip") or "").strip()
-            current_pwd = str(body.get("currentPassword") or "")
-            if not current_pwd:
-                current_pwd = _extract_guru_password(headers=headers, body=body)
-            sid, _, matched_teachers, had_password, err_resp = _resolve_guru_access(
-                conn, mode, school_code, guru_name, nip,
-                headers=headers, body=body, password_override=current_pwd,
-            )
-            if err_resp:
-                return err_resp
-
-            disable_pwd = bool(body.get("disablePassword"))
-            new_pwd = str(body.get("newPassword") or "")
-            if disable_pwd:
-                new_hash = ""
-                msg = "Kunci sandi Portal Guru berhasil dinonaktifkan."
-            else:
-                if len(new_pwd.strip()) < 4:
-                    return 400, {"error": "Sandi baru minimal 4 karakter (boleh huruf/angka/simbol sesuai keinginan Anda)."}, None
-                if len(new_pwd) > 64:
-                    return 400, {"error": "Sandi maksimal 64 karakter."}, None
-                new_hash = _hash_guru_password(new_pwd)
-                msg = "✅ Sandi Portal Guru berhasil diubah!" if had_password else "✅ Sandi Portal Guru berhasil dipasang! Portal Anda sekarang dikunci."
-
-            now_str = _utc_iso()
-            for t in matched_teachers:
-                conn.execute(
-                    _sql(mode, "UPDATE portal_teachers SET portal_password_hash = ?, updated_at = ? WHERE id = ? AND school_id = ?"),
-                    (new_hash, now_str, t["id"], sid),
-                )
-            conn.commit()
-            return 200, {"ok": True, "hasPassword": bool(new_hash), "message": msg}, None
-
-        # ---- SIMPAN SOAL PORTAL GURU (Link ?guru=SUB-X, wajib Nama Guru + NIP cocok + Sandi bila dikunci) ----
+        # ---- SIMPAN SOAL PORTAL GURU (Link ?guru=SUB-X, wajib Nama Guru + NIP cocok) ----
         if route == "portal/guru-questions-save":
             school_code = str(body.get("schoolCode") or "").strip()
             guru_name = str(body.get("guruName") or "").strip()
             nip = str(body.get("nip") or "").strip()
-            sid, _, _, _, err_resp = _resolve_guru_access(
-                conn, mode, school_code, guru_name, nip, headers=headers, body=body
+            sid, _, _, err_msg = _resolve_school_for_guru(
+                conn, mode, school_code, guru_name, nip
             )
-            if err_resp:
-                return err_resp
+            if err_msg:
+                return 401, {"error": err_msg}, None
 
             grade = str(body.get("grade") or "").strip()
             subject_name = str(body.get("subjectName") or "").strip()
@@ -1616,7 +1479,7 @@ def handle_portal_post(route: str, headers, body: dict, deps: dict):
             school_code = str(body.get("schoolCode") or "").strip()
             guru_name = str(body.get("guruName") or "").strip()
             nip = str(body.get("nip") or "").strip()
-            _, err_resp = _resolve_guru_or_operator_school(conn, mode, headers, deps, school_code, guru_name, nip, body=body)
+            _, err_resp = _resolve_guru_or_operator_school(conn, mode, headers, deps, school_code, guru_name, nip)
             if err_resp:
                 return err_resp
             file_name = str(body.get("fileName") or "").strip()
@@ -1634,7 +1497,7 @@ def handle_portal_post(route: str, headers, body: dict, deps: dict):
             school_code = str(body.get("schoolCode") or "").strip()
             guru_name = str(body.get("guruName") or "").strip()
             nip = str(body.get("nip") or "").strip()
-            sid, err_resp = _resolve_guru_or_operator_school(conn, mode, headers, deps, school_code, guru_name, nip, body=body)
+            sid, err_resp = _resolve_guru_or_operator_school(conn, mode, headers, deps, school_code, guru_name, nip)
             if err_resp:
                 return err_resp
 
@@ -1702,7 +1565,7 @@ def handle_portal_post(route: str, headers, body: dict, deps: dict):
             school_code = str(body.get("schoolCode") or "").strip()
             guru_name = str(body.get("guruName") or "").strip()
             nip = str(body.get("nip") or "").strip()
-            sid, err_resp = _resolve_guru_or_operator_school(conn, mode, headers, deps, school_code, guru_name, nip, body=body)
+            sid, err_resp = _resolve_guru_or_operator_school(conn, mode, headers, deps, school_code, guru_name, nip)
             if err_resp:
                 return err_resp
 
@@ -1801,11 +1664,11 @@ def handle_portal_post(route: str, headers, body: dict, deps: dict):
             school_code = str(body.get("schoolCode") or "").strip()
             guru_name = str(body.get("guruName") or "").strip()
             nip = str(body.get("nip") or "").strip()
-            sid, _, _, _, err_resp = _resolve_guru_access(
-                conn, mode, school_code, guru_name, nip, headers=headers, body=body
+            sid, _, _, err_msg = _resolve_school_for_guru(
+                conn, mode, school_code, guru_name, nip
             )
-            if err_resp:
-                return err_resp
+            if err_msg:
+                return 401, {"error": err_msg}, None
             if body.get("deleteAll"):
                 conn.execute(_sql(mode, "DELETE FROM portal_submissions WHERE school_id = ?"), (sid,))
                 conn.commit()
@@ -1885,47 +1748,6 @@ def handle_portal_post(route: str, headers, body: dict, deps: dict):
             conn.execute(_sql(mode, "DELETE FROM portal_teachers WHERE id = ? AND school_id = ?"), (tid, sid))
             conn.commit()
             return 200, {"ok": True}, None
-
-        if route == "portal/operator-teacher-reset-password":
-            try:
-                tid = int(body.get("id") or 0)
-            except (TypeError, ValueError):
-                tid = 0
-            new_pwd = str(body.get("newPassword") or "")
-            if new_pwd and len(new_pwd.strip()) < 4:
-                return 400, {"error": "Jika mengisi sandi sementara, minimal 4 karakter (atau kosongkan untuk membuka kunci sandi)."}, None
-            if len(new_pwd) > 64:
-                return 400, {"error": "Sandi maksimal 64 karakter."}, None
-
-            t_row = conn.execute(
-                _sql(mode, "SELECT id, teacher_name, nip FROM portal_teachers WHERE id = ? AND school_id = ?"),
-                (tid, sid),
-            ).fetchone()
-            if not t_row:
-                return 404, {"error": "Data guru tidak ditemukan."}, None
-
-            new_hash = _hash_guru_password(new_pwd) if new_pwd.strip() else ""
-            now_str = _utc_iso()
-            t_name_norm = str(t_row["teacher_name"] or "").strip().lower()
-            t_nip_norm = str(t_row["nip"] or "").strip()
-            conn.execute(
-                _sql(
-                    mode,
-                    """
-                    UPDATE portal_teachers
-                    SET portal_password_hash = ?, updated_at = ?
-                    WHERE school_id = ? AND LOWER(TRIM(teacher_name)) = ? AND TRIM(nip) = ?
-                    """,
-                ),
-                (new_hash, now_str, sid, t_name_norm, t_nip_norm),
-            )
-            conn.commit()
-            msg = (
-                f"✅ Sandi sementara untuk {t_row['teacher_name']} berhasil diatur!"
-                if new_hash
-                else f"🔓 Kunci sandi Portal Guru untuk {t_row['teacher_name']} berhasil direset! Guru dapat login dengan Nama & NIP lalu membuat sandi baru."
-            )
-            return 200, {"ok": True, "hasPassword": bool(new_hash), "message": msg}, None
 
         if route == "portal/schedule-save":
             teacher_id = body.get("teacherId")

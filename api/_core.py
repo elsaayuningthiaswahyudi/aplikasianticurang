@@ -379,10 +379,9 @@ def init_pg_db():
         try:
             chk = conn.execute(
                 "SELECT to_regclass('public.portal_exam_tokens') IS NOT NULL AS ready, "
-                "EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'portal_schedules' AND column_name = 'exam_title') AS has_title, "
-                "EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'portal_teachers' AND column_name = 'portal_password_hash') AS has_guru_pwd"
+                "EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'portal_schedules' AND column_name = 'exam_title') AS has_title"
             ).fetchone()
-            if chk and chk.get("ready") and chk.get("has_title") and chk.get("has_guru_pwd"):
+            if chk and chk.get("ready") and chk.get("has_title"):
                 conn.commit()
                 _PG_INITIALIZED = True
                 return

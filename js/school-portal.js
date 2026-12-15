@@ -9,9 +9,6 @@ window.SchoolPortal = (function () {
   let schoolName = '';
   let guruName = '';
   let guruNip = '';
-  let guruPassword = '';
-  let guruHasPassword = false;
-  let guruPwdOfferDismissed = false;
   let isGuruOnlyMode = false;
 
   let teachersList = [];
@@ -107,40 +104,12 @@ window.SchoolPortal = (function () {
     guruNipForm: document.getElementById('guru-nip-form'),
     guruNameInput: document.getElementById('guru-name-input'),
     guruNipInput: document.getElementById('guru-nip-input'),
-    guruPasswordGateGroup: document.getElementById('guru-password-gate-group'),
-    guruPasswordGateLabel: document.getElementById('guru-password-gate-label'),
-    guruPasswordInput: document.getElementById('guru-password-input'),
-    btnToggleGuruGatePwd: document.getElementById('btn-toggle-guru-gate-pwd'),
-    guruGateLockWrap: document.getElementById('guru-gate-lock-wrap'),
-    guruGateLockToggle: document.getElementById('guru-gate-lock-toggle'),
-    guruGatePwdHint: document.getElementById('guru-gate-pwd-hint'),
-    btnGuruForgotPwd: document.getElementById('btn-guru-forgot-pwd'),
-    guruForgotPwdPanel: document.getElementById('guru-forgot-pwd-panel'),
-    btnGuruForgotClose: document.getElementById('btn-guru-forgot-close'),
-    btnGuruForgotWaOperator: document.getElementById('btn-guru-forgot-wa-operator'),
-    btnGuruForgotWaAdmin: document.getElementById('btn-guru-forgot-wa-admin'),
     guruNipError: document.getElementById('guru-nip-error'),
     btnGuruLoginSubmit: document.getElementById('btn-guru-login-submit'),
     guruWorkspace: document.getElementById('guru-workspace'),
     guruLoggedBanner: document.getElementById('guru-logged-banner'),
     guruLoggedTitle: document.getElementById('guru-logged-title'),
     guruLoggedDesc: document.getElementById('guru-logged-desc'),
-    guruPwdStatusBadge: document.getElementById('guru-pwd-status-badge'),
-    btnGuruOpenPwd: document.getElementById('btn-guru-open-pwd'),
-    guruPwdOfferBanner: document.getElementById('guru-pwd-offer-banner'),
-    btnGuruOfferSetup: document.getElementById('btn-guru-offer-setup'),
-    btnGuruOfferDismiss: document.getElementById('btn-guru-offer-dismiss'),
-    guruPwdPanel: document.getElementById('guru-pwd-panel'),
-    guruPwdPanelTitle: document.getElementById('guru-pwd-panel-title'),
-    guruPwdForm: document.getElementById('guru-pwd-form'),
-    guruPwdCurrentGroup: document.getElementById('guru-pwd-current-group'),
-    guruPwdCurrent: document.getElementById('guru-pwd-current'),
-    guruPwdNew: document.getElementById('guru-pwd-new'),
-    guruPwdConfirm: document.getElementById('guru-pwd-confirm'),
-    guruPwdFeedback: document.getElementById('guru-pwd-feedback'),
-    btnGuruPwdSave: document.getElementById('btn-guru-pwd-save'),
-    btnGuruPwdDisable: document.getElementById('btn-guru-pwd-disable'),
-    btnGuruPwdCancel: document.getElementById('btn-guru-pwd-cancel'),
     btnGuruLogout: document.getElementById('btn-guru-logout'),
 
     pgAssignedPills: document.getElementById('pg-assigned-pills'),
@@ -252,19 +221,10 @@ window.SchoolPortal = (function () {
   }
 
   async function apiJson(url, opts) {
-    const reqOpts = Object.assign({ credentials: 'same-origin' }, opts || {});
-    if (isGuruOnlyMode && guruPassword) {
-      reqOpts.headers = Object.assign({}, reqOpts.headers || {}, {
-        'X-Guru-Password': encodeURIComponent(guruPassword)
-      });
-    }
-    const res = await fetch(url, reqOpts);
+    const res = await fetch(url, Object.assign({ credentials: 'same-origin' }, opts || {}));
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      const err = new Error(data.error || 'Permintaan gagal (' + res.status + ')');
-      err.status = res.status;
-      err.requiresPassword = Boolean(data.requiresPassword);
-      throw err;
+      throw new Error(data.error || 'Permintaan gagal (' + res.status + ')');
     }
     return data;
   }
@@ -540,21 +500,14 @@ window.SchoolPortal = (function () {
     }
     teachersList.forEach(t => {
       const tr = document.createElement('tr');
-      const lockBadge = t.hasPassword
-        ? '<span class="op-t-pwd-badge locked">🔒 Terkunci Sandi</span>'
-        : '<span class="op-t-pwd-badge unlocked">🔓 Tanpa Sandi</span>';
-      const resetPwdBtn = t.hasPassword
-        ? `<button type="button" class="btn btn-outline btn-xs" data-op-t-action="reset-pwd" data-id="${t.id}" title="Reset / Hapus kunci sandi guru ini">🔑 Reset Sandi</button>`
-        : '';
       tr.innerHTML = `
-        <td><strong>${escapeHtml(t.teacherName)}</strong><br>${lockBadge}</td>
+        <td><strong>${escapeHtml(t.teacherName)}</strong></td>
         <td><code>${escapeHtml(t.nip)}</code></td>
         <td>${escapeHtml(t.subjectName)}</td>
         <td>${(t.classes && t.classes.length) ? escapeHtml(t.classes.join(', ')) : '<span class="muted">-</span>'}</td>
         <td>
           <div class="proctor-btns">
             <button type="button" class="btn btn-outline btn-xs" data-op-t-action="edit" data-id="${t.id}">✏️ Ubah</button>
-            ${resetPwdBtn}
             <button type="button" class="btn btn-danger-outline btn-xs" data-op-t-action="delete" data-id="${t.id}">🗑️</button>
           </div>
         </td>
@@ -632,7 +585,6 @@ window.SchoolPortal = (function () {
     const data = await apiJson(`/api/portal/guru-bootstrap?schoolCode=${encodeURIComponent(schoolCode)}&guruName=${encodeURIComponent(guruName)}&nip=${encodeURIComponent(guruNip)}`);
     schoolCode = data.schoolCode;
     schoolName = data.schoolName;
-    guruHasPassword = Boolean(data.hasPassword);
     if (typeof window.applySchoolHeaderBranding === 'function') {
       window.applySchoolHeaderBranding(schoolName);
     }
@@ -1483,72 +1435,20 @@ window.SchoolPortal = (function () {
     return `sas_guru_login_${schoolCode}`;
   }
 
-  function updateGuruPasswordUI() {
-    if (el.guruPwdStatusBadge) {
-      el.guruPwdStatusBadge.textContent = guruHasPassword ? '🔒 Terkunci Sandi Pribadi' : '🔓 Belum Dikunci Sandi';
-    }
-    if (el.btnGuruOpenPwd) {
-      el.btnGuruOpenPwd.textContent = guruHasPassword ? '🔐 Ubah Sandi' : '🔒 Pasang Sandi Portal';
-    }
-    if (el.guruPwdOfferBanner) {
-      const showOffer = isGuruOnlyMode && !guruHasPassword && !guruPwdOfferDismissed;
-      el.guruPwdOfferBanner.classList.toggle('hidden', !showOffer);
-    }
-    if (el.guruPwdPanelTitle) {
-      el.guruPwdPanelTitle.textContent = guruHasPassword
-        ? '🔐 Ubah / Kelola Sandi Portal Guru'
-        : '🔒 Buat Sandi Pribadi Portal Guru';
-    }
-    if (el.guruPwdCurrentGroup) {
-      el.guruPwdCurrentGroup.classList.toggle('hidden', !guruHasPassword);
-    }
-    if (el.btnGuruPwdDisable) {
-      el.btnGuruPwdDisable.classList.toggle('hidden', !guruHasPassword);
-    }
-  }
-
-  function openGuruPasswordPanel() {
-    updateGuruPasswordUI();
-    if (el.guruPwdFeedback) el.guruPwdFeedback.textContent = '';
-    if (el.guruPwdCurrent) el.guruPwdCurrent.value = '';
-    if (el.guruPwdNew) el.guruPwdNew.value = '';
-    if (el.guruPwdConfirm) el.guruPwdConfirm.value = '';
-    if (el.guruPwdPanel) el.guruPwdPanel.classList.remove('hidden');
-    if (guruHasPassword && el.guruPwdCurrent) el.guruPwdCurrent.focus();
-    else if (el.guruPwdNew) el.guruPwdNew.focus();
-  }
-
   function updateGuruLoggedBannerInfo() {
     if (!el.guruLoggedBanner || el.guruLoggedBanner.classList.contains('hidden')) return;
     const teacherObj = teachersList[0];
     el.guruLoggedTitle.textContent = `👨‍🏫 Selamat Datang, ${teacherObj ? teacherObj.teacherName : guruName} (${schoolName})`;
     const mapelInfo = teachersList.map(t => (t.classes && t.classes.length) ? `${t.subjectName} (${t.classes.join(', ')})` : t.subjectName).join(' • ');
     el.guruLoggedDesc.textContent = `NIP: ${guruNip} • Mengampu: ${mapelInfo || '-'}`;
-    updateGuruPasswordUI();
   }
 
-  async function completeGuruLogin(nameVal, nipVal, pwdVal = '', lockWithNewPwd = false) {
+  async function completeGuruLogin(nameVal, nipVal) {
     guruName = nameVal;
     guruNip = nipVal;
-    guruPassword = pwdVal || '';
     await loadGuruBootstrap();
-    if (!guruHasPassword && lockWithNewPwd && pwdVal && pwdVal.trim().length >= 4) {
-      const pwdRes = await apiJson('/api/portal/guru-password-save', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          schoolCode,
-          guruName,
-          nip: guruNip,
-          currentPassword: '',
-          newPassword: pwdVal
-        })
-      });
-      guruHasPassword = Boolean(pwdRes.hasPassword);
-      guruPassword = pwdVal;
-    }
     try {
-      sessionStorage.setItem(guruSessionStorageKey(), JSON.stringify({ guruName, guruNip, guruPassword }));
+      sessionStorage.setItem(guruSessionStorageKey(), JSON.stringify({ guruName, guruNip }));
     } catch (e) {}
 
     el.sysTabsBar.classList.remove('hidden');
@@ -1596,10 +1496,9 @@ window.SchoolPortal = (function () {
 
     if (savedGuru && savedGuru.guruName && savedGuru.guruNip) {
       try {
-        await completeGuruLogin(savedGuru.guruName, savedGuru.guruNip, savedGuru.guruPassword || '');
+        await completeGuruLogin(savedGuru.guruName, savedGuru.guruNip);
         return;
       } catch (e) {
-        guruPassword = '';
         try { sessionStorage.removeItem(guruSessionStorageKey()); } catch (err) {}
       }
     }
@@ -1727,32 +1626,6 @@ window.SchoolPortal = (function () {
         clsSet.delete(cb.value);
       });
       el.opTClassExtra.value = Array.from(clsSet).join(', ');
-    } else if (action === 'reset-pwd') {
-      const t = teachersList.find(x => x.id === id);
-      if (!t) return;
-      const ans = prompt(
-        `Reset Sandi Portal Guru untuk ${t.teacherName} (NIP: ${t.nip})\n\n` +
-        `• Biarkan KOSONG lalu klik OK untuk membuka kunci sandi agar guru dapat masuk kembali hanya dengan Nama & NIP.\n` +
-        `• Atau ketik SANDI SEMENTARA baru (minimal 4 karakter):`,
-        ''
-      );
-      if (ans === null) return;
-      const trimmed = ans.trim();
-      if (trimmed && trimmed.length < 4) {
-        alert('Jika mengisi sandi sementara, minimal 4 karakter.');
-        return;
-      }
-      try {
-        const res = await apiJson('/api/portal/operator-teacher-reset-password', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ id: t.id, newPassword: trimmed })
-        });
-        alert(res.message || 'Sandi guru berhasil direset.');
-        await loadOperatorData();
-      } catch (err) {
-        alert(err.message);
-      }
     } else if (action === 'delete') {
       if (!confirm('Hapus data guru ini?')) return;
       await apiJson('/api/portal/teacher-delete', {
@@ -2066,231 +1939,33 @@ window.SchoolPortal = (function () {
     }
   });
 
-  // Portal Guru Nama + NIP (+ Sandi jika dikunci) Login
-  if (el.btnToggleGuruGatePwd && el.guruPasswordInput) {
-    el.btnToggleGuruGatePwd.addEventListener('click', () => {
-      const isPwd = el.guruPasswordInput.type === 'password';
-      el.guruPasswordInput.type = isPwd ? 'text' : 'password';
-      el.btnToggleGuruGatePwd.textContent = isPwd ? '🙈' : '👁️';
-    });
-  }
-
-  const resetGatePwdPrompt = () => {
-    guruPassword = '';
-    if (el.guruGateLockWrap) el.guruGateLockWrap.classList.remove('hidden');
-    if (el.guruPasswordGateLabel) {
-      el.guruPasswordGateLabel.innerHTML = '🔒 Sandi Pribadi Portal Guru <small class="muted">(Opsional / Isi jika terkunci)</small>';
-    }
-    if (el.guruNipError) el.guruNipError.classList.add('hidden');
-  };
-  if (el.guruNameInput) el.guruNameInput.addEventListener('input', resetGatePwdPrompt);
-  if (el.guruNipInput) el.guruNipInput.addEventListener('input', resetGatePwdPrompt);
-
-  if (el.btnGuruForgotPwd && el.guruForgotPwdPanel) {
-    el.btnGuruForgotPwd.addEventListener('click', () => {
-      el.guruForgotPwdPanel.classList.toggle('hidden');
-    });
-  }
-  if (el.btnGuruForgotClose && el.guruForgotPwdPanel) {
-    el.btnGuruForgotClose.addEventListener('click', () => {
-      el.guruForgotPwdPanel.classList.add('hidden');
-    });
-  }
-  const openForgotWa = (targetPhone) => {
-    const nama = (el.guruNameInput ? el.guruNameInput.value.trim() : '') || '-';
-    const nip = (el.guruNipInput ? el.guruNipInput.value.trim() : '') || '-';
-    const msg = targetPhone
-      ? `Halo Admin Aplikasi Ujian Anti Cheating, saya lupa sandi Portal Guru.\nNama Guru: ${nama}\nNIP: ${nip}\nKode Sekolah: ${schoolCode}\nMohon bantuannya untuk reset sandi Portal Guru.`
-      : `Halo Operator Sekolah, saya lupa sandi Portal Guru.\nNama Guru: ${nama}\nNIP: ${nip}\nKode Sekolah: ${schoolCode}\nMohon dibantu klik tombol "Reset Sandi" pada menu Input Data Guru di Portal Operator.`;
-    const url = targetPhone
-      ? `https://wa.me/${targetPhone}?text=${encodeURIComponent(msg)}`
-      : `https://wa.me/?text=${encodeURIComponent(msg)}`;
-    window.open(url, '_blank', 'noopener,noreferrer');
-  };
-  if (el.btnGuruForgotWaOperator) {
-    el.btnGuruForgotWaOperator.addEventListener('click', () => openForgotWa(''));
-  }
-  if (el.btnGuruForgotWaAdmin) {
-    el.btnGuruForgotWaAdmin.addEventListener('click', () => openForgotWa('6285168069261'));
-  }
-
+  // Portal Guru Nama + NIP Login (bila lewat ?guru=SUB-X)
   el.guruNipForm.addEventListener('submit', async e => {
     e.preventDefault();
     el.guruNipError.classList.add('hidden');
     const nameInput = el.guruNameInput.value.trim();
     const nipInput = el.guruNipInput.value.trim();
-    const pwdInput = el.guruPasswordInput ? el.guruPasswordInput.value : '';
-    const wantsLock = Boolean(el.guruGateLockToggle && el.guruGateLockToggle.checked);
-
-    if (wantsLock && pwdInput.trim().length < 4) {
-      el.guruNipError.textContent = '❌ Untuk mengunci portal dengan sandi pribadi, isi kolom sandi minimal 4 karakter.';
-      el.guruNipError.classList.remove('hidden');
-      if (el.guruPasswordInput) el.guruPasswordInput.focus();
-      return;
-    }
-
     el.btnGuruLoginSubmit.disabled = true;
     try {
-      await completeGuruLogin(nameInput, nipInput, pwdInput, wantsLock);
+      await completeGuruLogin(nameInput, nipInput);
     } catch (err) {
       guruName = '';
       guruNip = '';
-      guruPassword = '';
-      if (err.requiresPassword) {
-        if (el.guruPasswordGateLabel) {
-          el.guruPasswordGateLabel.innerHTML = '🔒 Sandi Pribadi Portal Guru * <small style="color:#b91c1c;">(Akun Terkunci — Wajib Diisi)</small>';
-        }
-        if (el.guruGateLockWrap) el.guruGateLockWrap.classList.add('hidden');
-        if (el.guruPasswordInput) el.guruPasswordInput.focus();
-      }
-      el.guruNipError.textContent = err.message + (err.requiresPassword ? ' Jika lupa, klik "🔑 Lupa Sandi?" di atas.' : '');
+      el.guruNipError.textContent = err.message;
       el.guruNipError.classList.remove('hidden');
     } finally {
       el.btnGuruLoginSubmit.disabled = false;
     }
   });
 
-  if (el.btnGuruOfferSetup) {
-    el.btnGuruOfferSetup.addEventListener('click', openGuruPasswordPanel);
-  }
-  if (el.btnGuruOfferDismiss) {
-    el.btnGuruOfferDismiss.addEventListener('click', () => {
-      guruPwdOfferDismissed = true;
-      updateGuruPasswordUI();
-    });
-  }
-  if (el.btnGuruOpenPwd) {
-    el.btnGuruOpenPwd.addEventListener('click', () => {
-      if (el.guruPwdPanel && !el.guruPwdPanel.classList.contains('hidden')) {
-        el.guruPwdPanel.classList.add('hidden');
-      } else {
-        openGuruPasswordPanel();
-      }
-    });
-  }
-  if (el.btnGuruPwdCancel && el.guruPwdPanel) {
-    el.btnGuruPwdCancel.addEventListener('click', () => {
-      el.guruPwdPanel.classList.add('hidden');
-    });
-  }
-
-  if (el.guruPwdForm) {
-    el.guruPwdForm.addEventListener('submit', async e => {
-      e.preventDefault();
-      const currPwd = el.guruPwdCurrent ? el.guruPwdCurrent.value : '';
-      const newPwd = el.guruPwdNew ? el.guruPwdNew.value : '';
-      const confirmPwd = el.guruPwdConfirm ? el.guruPwdConfirm.value : '';
-
-      if (guruHasPassword && !currPwd) {
-        el.guruPwdFeedback.textContent = '❌ Masukkan sandi saat ini terlebih dahulu.';
-        el.guruPwdFeedback.style.color = '#dc2626';
-        return;
-      }
-      if (newPwd.trim().length < 4) {
-        el.guruPwdFeedback.textContent = '❌ Sandi baru minimal 4 karakter.';
-        el.guruPwdFeedback.style.color = '#dc2626';
-        return;
-      }
-      if (newPwd !== confirmPwd) {
-        el.guruPwdFeedback.textContent = '❌ Konfirmasi sandi baru tidak sama.';
-        el.guruPwdFeedback.style.color = '#dc2626';
-        return;
-      }
-      el.btnGuruPwdSave.disabled = true;
-      el.guruPwdFeedback.textContent = '⏳ Menyimpan sandi portal...';
-      el.guruPwdFeedback.style.color = '#64748b';
-      try {
-        const res = await apiJson('/api/portal/guru-password-save', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            schoolCode,
-            guruName,
-            nip: guruNip,
-            currentPassword: guruHasPassword ? currPwd : '',
-            newPassword: newPwd
-          })
-        });
-        guruHasPassword = Boolean(res.hasPassword);
-        guruPassword = newPwd;
-        try {
-          sessionStorage.setItem(guruSessionStorageKey(), JSON.stringify({ guruName, guruNip, guruPassword }));
-        } catch (err) {}
-        updateGuruPasswordUI();
-        el.guruPwdFeedback.textContent = res.message || '✅ Sandi Portal Guru tersimpan!';
-        el.guruPwdFeedback.style.color = '#059669';
-        setTimeout(() => {
-          if (el.guruPwdPanel) el.guruPwdPanel.classList.add('hidden');
-        }, 1200);
-      } catch (err) {
-        el.guruPwdFeedback.textContent = '❌ ' + err.message;
-        el.guruPwdFeedback.style.color = '#dc2626';
-      } finally {
-        el.btnGuruPwdSave.disabled = false;
-      }
-    });
-  }
-
-  if (el.btnGuruPwdDisable) {
-    el.btnGuruPwdDisable.addEventListener('click', async () => {
-      const currPwd = el.guruPwdCurrent ? el.guruPwdCurrent.value : '';
-      if (!currPwd) {
-        el.guruPwdFeedback.textContent = '❌ Masukkan sandi saat ini untuk menonaktifkan kunci sandi.';
-        el.guruPwdFeedback.style.color = '#dc2626';
-        return;
-      }
-      if (!confirm('Nonaktifkan kunci sandi Portal Guru? Guru lain dengan Nama & NIP yang sama bisa masuk tanpa sandi.')) return;
-      el.btnGuruPwdDisable.disabled = true;
-      try {
-        const res = await apiJson('/api/portal/guru-password-save', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            schoolCode,
-            guruName,
-            nip: guruNip,
-            currentPassword: currPwd,
-            disablePassword: true
-          })
-        });
-        guruHasPassword = Boolean(res.hasPassword);
-        guruPassword = '';
-        guruPwdOfferDismissed = false;
-        try {
-          sessionStorage.setItem(guruSessionStorageKey(), JSON.stringify({ guruName, guruNip, guruPassword: '' }));
-        } catch (err) {}
-        updateGuruPasswordUI();
-        el.guruPwdFeedback.textContent = res.message || '🔓 Kunci sandi dinonaktifkan.';
-        el.guruPwdFeedback.style.color = '#059669';
-        setTimeout(() => {
-          if (el.guruPwdPanel) el.guruPwdPanel.classList.add('hidden');
-        }, 1200);
-      } catch (err) {
-        el.guruPwdFeedback.textContent = '❌ ' + err.message;
-        el.guruPwdFeedback.style.color = '#dc2626';
-      } finally {
-        el.btnGuruPwdDisable.disabled = false;
-      }
-    });
-  }
-
   el.btnGuruLogout.addEventListener('click', () => {
     guruName = '';
     guruNip = '';
-    guruPassword = '';
-    guruHasPassword = false;
-    guruPwdOfferDismissed = false;
     activeScheduleId = 0;
     try { sessionStorage.removeItem(guruSessionStorageKey()); } catch (e) {}
     el.sysTabsBar.classList.add('hidden');
     el.guruWorkspace.classList.add('hidden');
     el.guruLoggedBanner.classList.add('hidden');
-    if (el.guruPwdOfferBanner) el.guruPwdOfferBanner.classList.add('hidden');
-    if (el.guruPwdPanel) el.guruPwdPanel.classList.add('hidden');
-    if (el.guruPasswordInput) el.guruPasswordInput.value = '';
-    if (el.guruGateLockToggle) el.guruGateLockToggle.checked = false;
-    if (el.guruForgotPwdPanel) el.guruForgotPwdPanel.classList.add('hidden');
-    resetGatePwdPrompt();
     el.paneRecap.classList.add('hidden');
     el.paneGuru.classList.remove('hidden');
     el.guruNipGate.classList.remove('hidden');
