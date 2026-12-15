@@ -684,6 +684,7 @@ window.StudentExam = (function () {
   // ==================== EVENT LISTENERS ====================
   el.sLoginForm.addEventListener('submit', async e => {
     e.preventDefault();
+    if (window.AlarmSystem && window.AlarmSystem.unlock) window.AlarmSystem.unlock();
     el.sLoginError.classList.add('hidden');
     const name = el.sInputName.value.trim();
     const nisn = el.sInputNisn.value.trim();

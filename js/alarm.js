@@ -35,76 +35,117 @@ window.AlarmSystem = (function () {
   let sirenHtmlAudio = null;
   let sharedVoiceAudio = null;
   let sirenWavDataUrl = '';
+  let silentWavDataUrl = '';
+  let cachedSirenBuffer = null;
+  let sirenBufferSampleRate = 0;
   let htmlAudioUnlocked = false;
+  let primeCounter = 0;
 
-  const SILENT_WAV_DATA_URL = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+  function buildPcmWavDataUrl(sampleRate, durationSec, fillSampleFn) {
+    const numSamples = Math.max(256, Math.floor(sampleRate * durationSec));
+    const buffer = new ArrayBuffer(44 + numSamples * 2);
+    const view = new DataView(buffer);
+    function writeStr(off, s) {
+      for (let i = 0; i < s.length; i++) view.setUint8(off + i, s.charCodeAt(i));
+    }
+    writeStr(0, 'RIFF');
+    view.setUint32(4, 36 + numSamples * 2, true);
+    writeStr(8, 'WAVE');
+    writeStr(12, 'fmt ');
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);
+    view.setUint16(22, 1, true);
+    view.setUint32(24, sampleRate, true);
+    view.setUint32(28, sampleRate * 2, true);
+    writeStr(36, 'data');
+    view.setUint16(32, 2, true);
+    view.setUint16(34, 16, true);
+    view.setUint32(40, numSamples * 2, true);
+    if (typeof fillSampleFn === 'function') {
+      fillSampleFn(view, sampleRate, numSamples);
+    }
+    const bytes = new Uint8Array(buffer);
+    let bin = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) {
+      bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    }
+    return 'data:audio/wav;base64,' + btoa(bin);
+  }
+
+  function buildSilentWavDataUrl() {
+    if (silentWavDataUrl) return silentWavDataUrl;
+    try {
+      silentWavDataUrl = buildPcmWavDataUrl(22050, 0.08, null);
+    } catch (e) {
+      silentWavDataUrl = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+    }
+    return silentWavDataUrl;
+  }
 
   function buildSirenWavDataUrl() {
     if (sirenWavDataUrl) return sirenWavDataUrl;
     try {
-      const sampleRate = 11025;
-      const durationSec = 1.2;
-      const numSamples = Math.floor(sampleRate * durationSec);
-      const buffer = new ArrayBuffer(44 + numSamples * 2);
-      const view = new DataView(buffer);
-      function writeStr(off, s) {
-        for (let i = 0; i < s.length; i++) view.setUint8(off + i, s.charCodeAt(i));
-      }
-      writeStr(0, 'RIFF');
-      view.setUint32(4, 36 + numSamples * 2, true);
-      writeStr(8, 'WAVE');
-      writeStr(12, 'fmt ');
-      view.setUint32(16, 16, true);
-      view.setUint16(20, 1, true);
-      view.setUint16(22, 1, true);
-      view.setUint32(24, sampleRate, true);
-      view.setUint32(28, sampleRate * 2, true);
-      view.setUint16(32, 2, true);
-      view.setUint16(34, 16, true);
-      writeStr(36, 'data');
-      view.setUint32(40, numSamples * 2, true);
-
-      let phase = 0;
-      for (let i = 0; i < numSamples; i++) {
-        const t = i / sampleRate;
-        const lfo = Math.sin(2 * Math.PI * 3.0 * t);
-        const freq = 800 + 170 * lfo;
-        phase += (2 * Math.PI * freq) / sampleRate;
-        // Gelombang sawtooth lembut agar sirine nyaring tanpa pecah
-        const normPhase = (phase / (2 * Math.PI)) % 1;
-        const saw = 2 * normPhase - 1;
-        const sample = Math.max(-1, Math.min(1, saw * 0.65));
-        view.setInt16(44 + i * 2, Math.floor(sample * 32767), true);
-      }
-      const bytes = new Uint8Array(buffer);
-      let bin = '';
-      for (let i = 0; i < bytes.length; i += 0x8000) {
-        bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
-      }
-      sirenWavDataUrl = 'data:audio/wav;base64,' + btoa(bin);
+      sirenWavDataUrl = buildPcmWavDataUrl(22050, 1.2, (view, sampleRate, numSamples) => {
+        let phase = 0;
+        for (let i = 0; i < numSamples; i++) {
+          const t = i / sampleRate;
+          const lfo = Math.sin(2 * Math.PI * 3.0 * t);
+          const freq = 800 + 170 * lfo;
+          phase += (2 * Math.PI * freq) / sampleRate;
+          const normPhase = (phase / (2 * Math.PI)) % 1;
+          const saw = 2 * normPhase - 1;
+          const sample = Math.max(-1, Math.min(1, saw * 0.7));
+          view.setInt16(44 + i * 2, Math.floor(sample * 32767), true);
+        }
+      });
     } catch (e) {
-      sirenWavDataUrl = SILENT_WAV_DATA_URL;
+      sirenWavDataUrl = buildSilentWavDataUrl();
     }
     return sirenWavDataUrl;
+  }
+
+  function getSirenAudioBuffer(audioCtx) {
+    if (!audioCtx || typeof audioCtx.createBuffer !== 'function') return null;
+    const sr = audioCtx.sampleRate || 44100;
+    if (cachedSirenBuffer && sirenBufferSampleRate === sr) return cachedSirenBuffer;
+    try {
+      const length = Math.floor(sr * 1.2);
+      const buf = audioCtx.createBuffer(1, length, sr);
+      const data = buf.getChannelData(0);
+      let phase = 0;
+      for (let i = 0; i < length; i++) {
+        const t = i / sr;
+        const lfo = Math.sin(2 * Math.PI * 3.0 * t);
+        const freq = 800 + 170 * lfo;
+        phase += (2 * Math.PI * freq) / sr;
+        const normPhase = (phase / (2 * Math.PI)) % 1;
+        data[i] = (2 * normPhase - 1) * 0.72;
+      }
+      cachedSirenBuffer = buf;
+      sirenBufferSampleRate = sr;
+      return buf;
+    } catch (e) {
+      return null;
+    }
   }
 
   function ensureHtmlAudioElements() {
     if (typeof Audio === 'undefined') return;
     if (!sirenHtmlAudio) {
       try {
-        sirenHtmlAudio = new Audio(buildSirenWavDataUrl());
-        sirenHtmlAudio.loop = true;
+        sirenHtmlAudio = new Audio(buildSilentWavDataUrl());
+        sirenHtmlAudio.loop = false;
         sirenHtmlAudio.preload = 'auto';
-        sirenHtmlAudio.volume = 0.85;
+        sirenHtmlAudio.volume = 0.01;
       } catch (e) {
         sirenHtmlAudio = null;
       }
     }
     if (!sharedVoiceAudio) {
       try {
-        sharedVoiceAudio = new Audio(SILENT_WAV_DATA_URL);
+        sharedVoiceAudio = new Audio(buildSilentWavDataUrl());
         sharedVoiceAudio.preload = 'auto';
-        sharedVoiceAudio.volume = 1.0;
+        sharedVoiceAudio.volume = 0.01;
       } catch (e) {
         sharedVoiceAudio = null;
       }
@@ -303,29 +344,28 @@ window.AlarmSystem = (function () {
     return ctx;
   }
 
-  function primeHtmlAudioElement(elAudio, resetSrcUrl) {
+  function primeHtmlAudioElement(elAudio, isVoiceSlot) {
     if (!elAudio) return;
+    const token = ++primeCounter;
     try {
-      const prevVol = elAudio.volume;
-      elAudio.muted = true;
-      elAudio.volume = 0;
+      // Mainkan WAV 0-amplitudo dalam kondisi UNMUTED (volume 0.01) saat klik pengguna agar Chrome/Safari memberi izin unmuted autoplay
+      elAudio.muted = false;
+      elAudio.volume = 0.01;
       const p = elAudio.play();
       if (p && typeof p.then === 'function') {
         p.then(() => {
+          htmlAudioUnlocked = true;
+          // Jangan pernah pause jika alarm atau suara peringatan sudah keburu berjalan!
+          if ((isVoiceSlot && activeHtmlAudio === elAudio) || (!isVoiceSlot && isSirenPlaying)) {
+            return;
+          }
+          if (primeCounter !== token && isSirenPlaying) return;
           try {
             elAudio.pause();
-            elAudio.currentTime = 0;
-            elAudio.muted = false;
-            elAudio.volume = prevVol || 1.0;
-            if (resetSrcUrl) elAudio.src = resetSrcUrl;
-            htmlAudioUnlocked = true;
+            if (elAudio.readyState > 0) elAudio.currentTime = 0;
+            elAudio.volume = isVoiceSlot ? 1.0 : 0.90;
           } catch (err) {}
-        }).catch(() => {
-          try {
-            elAudio.muted = false;
-            elAudio.volume = prevVol || 1.0;
-          } catch (err) {}
-        });
+        }).catch(() => {});
       }
     } catch (e) {}
   }
@@ -333,6 +373,10 @@ window.AlarmSystem = (function () {
   function unlock() {
     ensureHtmlAudioElements();
     const audioCtx = ensureContext();
+    if (!htmlAudioUnlocked) {
+      primeHtmlAudioElement(sirenHtmlAudio, false);
+      primeHtmlAudioElement(sharedVoiceAudio, true);
+    }
     if (!audioCtx) return htmlAudioUnlocked;
     try {
       // Mainkan pulse hening 1ms agar browser mengizinkan audio otomatis setelah interaksi user
@@ -345,10 +389,6 @@ window.AlarmSystem = (function () {
       osc.stop(audioCtx.currentTime + 0.02);
       if (examKeepaliveWanted) {
         startKeepaliveNode();
-      }
-      if (!htmlAudioUnlocked) {
-        primeHtmlAudioElement(sirenHtmlAudio);
-        primeHtmlAudioElement(sharedVoiceAudio);
       }
       if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
         try {
@@ -764,7 +804,7 @@ window.AlarmSystem = (function () {
     if (sirenHtmlAudio) {
       try {
         sirenHtmlAudio.pause();
-        sirenHtmlAudio.currentTime = 0;
+        if (sirenHtmlAudio.readyState > 0) sirenHtmlAudio.currentTime = 0;
       } catch (e) {}
     }
     isSirenPlaying = false;
@@ -774,6 +814,11 @@ window.AlarmSystem = (function () {
     ensureHtmlAudioElements();
     if (!sirenHtmlAudio) return;
     try {
+      const targetUrl = buildSirenWavDataUrl();
+      if (sirenHtmlAudio.src !== targetUrl) {
+        sirenHtmlAudio.src = targetUrl;
+      }
+      sirenHtmlAudio.loop = true;
       sirenHtmlAudio.muted = false;
       sirenHtmlAudio.volume = 0.90;
       if (sirenHtmlAudio.paused) {
@@ -783,53 +828,79 @@ window.AlarmSystem = (function () {
     } catch (e) {}
   }
 
-  function startSiren() {
-    const audioCtx = ensureContext();
-    if (isSirenPlaying) return;
-
-    isSirenPlaying = true;
-    if (!audioCtx || audioCtx.state !== 'running') {
-      startSirenAudioFallback();
-    }
-    if (!audioCtx) return;
-
+  function startWebAudioSirenNodes(audioCtx) {
+    if (!audioCtx || activeOsc) return false;
     try {
-      const osc = audioCtx.createOscillator();
       const gain = audioCtx.createGain();
+      gain.gain.setValueAtTime(0.48, audioCtx.currentTime);
+      gain.connect(audioCtx.destination);
+
+      const sirenBuf = getSirenAudioBuffer(audioCtx);
+      if (sirenBuf) {
+        const bufSrc = audioCtx.createBufferSource();
+        bufSrc.buffer = sirenBuf;
+        bufSrc.loop = true;
+        bufSrc.connect(gain);
+        bufSrc.start(0);
+        activeOsc = bufSrc;
+        activeGain = gain;
+        return true;
+      }
+
+      const osc = audioCtx.createOscillator();
       const lfo = audioCtx.createOscillator();
       const lfoGain = audioCtx.createGain();
-
       osc.type = 'sawtooth';
       osc.frequency.setValueAtTime(810, audioCtx.currentTime);
-      gain.gain.setValueAtTime(0.48, audioCtx.currentTime);
-
-      // Modulasi LFO native Web Audio agar sirine terus naik-turun penuh meski tab berada di background
       lfo.type = 'triangle';
       lfo.frequency.setValueAtTime(3.2, audioCtx.currentTime);
       lfoGain.gain.setValueAtTime(170, audioCtx.currentTime);
       lfo.connect(lfoGain);
       lfoGain.connect(osc.frequency);
-
       osc.connect(gain);
-      gain.connect(audioCtx.destination);
       osc.start();
       lfo.start();
-
       activeOsc = osc;
       activeGain = gain;
       activeLfo = lfo;
       activeLfoGain = lfoGain;
-
-      sirenInterval = setInterval(() => {
-        if (!isSirenPlaying) return;
-        if (ctx && ctx.state !== 'running') {
-          ctx.resume().catch(() => {});
-          startSirenAudioFallback();
-        }
-      }, 400);
+      return true;
     } catch (e) {
+      return false;
+    }
+  }
+
+  function ensureSirenAudible() {
+    if (!isSirenPlaying) return;
+    const audioCtx = ensureContext();
+    if (!audioCtx || audioCtx.state !== 'running') {
+      startSirenAudioFallback();
+    } else if (!activeOsc) {
+      if (!startWebAudioSirenNodes(audioCtx)) {
+        startSirenAudioFallback();
+      }
+    }
+  }
+
+  function startSiren() {
+    const audioCtx = ensureContext();
+    if (isSirenPlaying) {
+      ensureSirenAudible();
+      return;
+    }
+
+    isSirenPlaying = true;
+    const startedWebAudio = audioCtx ? startWebAudioSirenNodes(audioCtx) : false;
+    // Jika AudioContext belum running (iOS/background) atau gagal dibuat, nyalakan langsung HTML5 siren <audio>
+    if (!startedWebAudio || !audioCtx || audioCtx.state !== 'running') {
       startSirenAudioFallback();
     }
+
+    if (sirenInterval) clearInterval(sirenInterval);
+    sirenInterval = setInterval(() => {
+      if (!isSirenPlaying) return;
+      ensureSirenAudible();
+    }, 350);
   }
 
   function playSirenBurst(durationMs = 3500, opts) {
@@ -885,6 +956,7 @@ window.AlarmSystem = (function () {
     const force = Boolean(opts && opts.force);
     const audioCtx = ensureContext();
     if (!currentAlertState) return;
+    if (isSirenPlaying) ensureSirenAudible();
     if (currentAlertState.isAutoSubmit && currentAlertState.hasSpoken && !force) return;
     if (!currentAlertState.isAutoSubmit && !isSirenPlaying) return;
     if (document.hidden) return;
@@ -894,9 +966,6 @@ window.AlarmSystem = (function () {
     }
     if (audioCtx && audioCtx.state !== 'running') {
       audioCtx.resume().catch(() => {});
-    }
-    if (isSirenPlaying && (!audioCtx || audioCtx.state !== 'running')) {
-      startSirenAudioFallback();
     }
     currentAlertState.needsRestartOnVisible = false;
     speakViolationWarning(
@@ -933,17 +1002,12 @@ window.AlarmSystem = (function () {
     lastSpeakRequestedAt = Date.now();
     isSpeechInFlight = true;
     const cached = decodedBufferCache['test'];
-    if (cached) {
-      playAudioBufferClip(cached, mySeq);
-    } else {
-      ensureClipDecoded('test')
-        .then(decoded => {
-          if (mySeq === speechSeq) playAudioBufferClip(decoded, mySeq);
-        })
-        .catch(() => {
-          if (mySeq === speechSeq) playHtmlAudioClip('test', testText, mySeq);
-        });
+    const audioCtx = ensureContext();
+    if (cached && audioCtx && audioCtx.state === 'running') {
+      if (playAudioBufferClip(cached, mySeq)) return;
     }
+    playHtmlAudioClip('test', testText, mySeq);
+    ensureClipDecoded('test').catch(() => {});
   }
 
   function isPlaying() {
