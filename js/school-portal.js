@@ -626,20 +626,14 @@ window.SchoolPortal = (function () {
 
   function renderGuruAssignedPills() {
     el.pgAssignedPills.innerHTML = '';
-    const seenKeys = new Set();
     const seenScheds = new Set();
     const pairs = [];
 
-    // Filter jadwal/mapel berdasarkan NIP bila mode ?guru=SUB-X
-    const matchingTeachers = guruNip
-      ? teachersList.filter(t => normKey(t.nip) === normKey(guruNip))
-      : teachersList;
-
+    // Hanya tampilkan jadwal & kelas yang benar-benar didaftarkan Operator di menu "Atur Jadwal Ujian"
     schedulesList.forEach(s => {
       if (guruNip && s.teacherNip && normKey(s.teacherNip) !== normKey(guruNip)) return;
       if (seenScheds.has(s.id)) return;
       seenScheds.add(s.id);
-      seenKeys.add(`${normKey(s.grade)}||${normKey(s.subjectName)}`);
       pairs.push({
         scheduleId: s.id,
         grade: s.grade,
@@ -649,21 +643,11 @@ window.SchoolPortal = (function () {
       });
     });
 
-    matchingTeachers.forEach(t => {
-      (t.classes || []).forEach(cls => {
-        const k = `${normKey(cls)}||${normKey(t.subjectName)}`;
-        if (!seenKeys.has(k)) {
-          seenKeys.add(k);
-          pairs.push({ scheduleId: 0, teacherId: t.id, grade: cls, subjectName: t.subjectName, examTitle: '', extra: t.teacherName });
-        }
-      });
-    });
-
     if (el.guruNavCountMapel) {
       el.guruNavCountMapel.textContent = String(pairs.length);
     }
     if (pairs.length === 0) {
-      el.pgAssignedPills.innerHTML = '<span class="muted"><small>Belum ada jadwal/mapel dari Operator. Anda tetap bisa memilih Kelas &amp; Mata Pelajaran langsung di bawah.</small></span>';
+      el.pgAssignedPills.innerHTML = '<span class="muted"><small>Belum ada kelas/jadwal yang didaftarkan Operator pada menu "Atur Jadwal Ujian". Anda tetap bisa memilih Kelas &amp; Mata Pelajaran secara manual di bawah.</small></span>';
       return;
     }
 
@@ -690,26 +674,7 @@ window.SchoolPortal = (function () {
       const titlePrefix = p.examTitle ? `${p.examTitle} • ` : '';
       const timeSuffix = p.scheduleId > 0 ? ` (${p.extra})` : '';
       btn.textContent = `${titlePrefix}${p.subjectName} — ${p.grade}${timeSuffix} • ${cnt} soal${tok ? ' • 🔑 ' + tok : ''}`;
-
-      if (p.scheduleId === 0) {
-        const chip = document.createElement('span');
-        chip.className = 'pg-pill-chip';
-        const delBtn = document.createElement('button');
-        delBtn.type = 'button';
-        delBtn.className = 'pg-pill-del';
-        delBtn.dataset.delMapel = '1';
-        delBtn.dataset.teacherId = String(p.teacherId || 0);
-        delBtn.dataset.delGrade = p.grade;
-        delBtn.dataset.delSubj = p.subjectName;
-        delBtn.title = `Hapus mapel terdaftar "${p.subjectName} — ${p.grade}"`;
-        delBtn.setAttribute('aria-label', `Hapus mapel terdaftar ${p.subjectName} ${p.grade}`);
-        delBtn.textContent = '✕';
-        chip.appendChild(btn);
-        chip.appendChild(delBtn);
-        el.pgAssignedPills.appendChild(chip);
-      } else {
-        el.pgAssignedPills.appendChild(btn);
-      }
+      el.pgAssignedPills.appendChild(btn);
     });
   }
 
