@@ -88,6 +88,10 @@ window.CameraProctor = (function () {
     return Boolean(stream && stream.getVideoTracks().some(t => t.readyState === 'live'));
   }
 
+  function hasMutedCameraTrack() {
+    return Boolean(stream && stream.getVideoTracks().some(t => t.readyState === 'live' && t.muted));
+  }
+
   function stopStream() {
     if (stream) {
       stream.getTracks().forEach(track => {
@@ -315,6 +319,15 @@ window.CameraProctor = (function () {
       drawOverlay('alert', [], 'Kamera Terputus!');
       onStatusCallback({ state: 'alert', text: 'Kamera Terputus!' });
       triggerSuspicious('CAMERA_OFF', 'Kamera dimatikan atau terputus saat ujian berlangsung!', 'high');
+      return;
+    }
+
+    // Jika OS menjeda kamera sementara (misalnya ada panggilan telepon/notifikasi masuk)
+    if (hasMutedCameraTrack()) {
+      absenceStreak = 0;
+      motionStreak = 0;
+      drawOverlay('ok', [], '');
+      onStatusCallback({ state: 'warn', text: 'Kamera dijeda sistem (panggilan/notifikasi)' });
       return;
     }
 

@@ -10,6 +10,21 @@
 window.AntiCheatGuard = (function () {
   let MAX_ALLOWED_EXITS = 3;
   const DEBOUNCE_MS = 1200;
+  const VISIBILITY_CONFIRM_MS = 650;
+  const DESKTOP_BLUR_TOLERANCE_MS = 4500;
+  const DESKTOP_FULLSCREEN_CONFIRM_MS = 850;
+
+  function isMobileOrTabletDevice() {
+    try {
+      const ua = (typeof navigator !== 'undefined' && navigator.userAgent) ? navigator.userAgent : '';
+      const coarse = (typeof window !== 'undefined' && typeof window.matchMedia === 'function')
+        ? window.matchMedia('(pointer: coarse)').matches
+        : false;
+      return /Android|iPhone|iPad|iPod|Mobile|Tablet/i.test(ua) || (coarse && ('ontouchstart' in window));
+    } catch (e) {
+      return false;
+    }
+  }
 
   let active = false;
   let paused = false;
@@ -167,13 +182,9 @@ window.AntiCheatGuard = (function () {
       hiddenStartedAt = now;
       if (episodeCounted) return;
 
-      // Pada masa awal baru masuk ujian, tunggu hingga masa jeda startup selesai & pastikan tab memang masih tersembunyi
-      if (now >= startupVisibilityGraceUntil) {
-        recordExitViolation('Berpindah tab atau meminimalkan jendela browser ujian');
-        return;
-      }
+      // Abaikan kedipan singkat < 650ms akibat notif chat / overlay panggilan masuk
       if (pendingVisibilityTimer) return;
-      const delayMs = Math.max(300, startupVisibilityGraceUntil - now);
+      const delayMs = Math.max(VISIBILITY_CONFIRM_MS, startupVisibilityGraceUntil - now);
       pendingVisibilityTimer = setTimeout(() => {
         pendingVisibilityTimer = null;
         if (!active || paused || episodeCounted) return;
@@ -184,7 +195,7 @@ window.AntiCheatGuard = (function () {
     } else {
       const hiddenDuration = hiddenStartedAt > 0 ? (now - hiddenStartedAt) : 0;
       const wasAfterGrace = hiddenStartedAt >= startupVisibilityGraceUntil;
-      const neededFallbackTrigger = !episodeCounted && wasAfterGrace && hiddenDuration >= 200 && (now - lastExitTimestamp) > DEBOUNCE_MS;
+      const neededFallbackTrigger = !episodeCounted && wasAfterGrace && hiddenDuration >= VISIBILITY_CONFIRM_MS && (now - lastExitTimestamp) > DEBOUNCE_MS;
       clearPendingTimersOnly();
       hiddenStartedAt = 0;
       blurStartedAt = 0;
@@ -206,6 +217,11 @@ window.AntiCheatGuard = (function () {
       clearTimeout(returnSettleTimer);
       returnSettleTimer = null;
     }
+    // Pada HP/tablet, notif chat atau banner panggilan telepon masuk memicu window.blur tanpa menyembunyikan tab ujian (document.hidden tetap false)
+    if (isMobileOrTabletDevice() && !document.hidden) {
+      blurStartedAt = now;
+      return;
+    }
     inLeaveEpisode = true;
     blurStartedAt = now;
     if (episodeCounted || pendingBlurTimer) return;
@@ -218,7 +234,7 @@ window.AntiCheatGuard = (function () {
       if (!document.hidden && !stillFocused) {
         recordExitViolation('Keluar dari jendela web ujian (berpindah jendela/aplikasi)');
       }
-    }, 320);
+    }, DESKTOP_BLUR_TOLERANCE_MS);
   }
 
   function handleWindowFocus() {
@@ -226,7 +242,7 @@ window.AntiCheatGuard = (function () {
     const now = Date.now();
     const blurDuration = blurStartedAt > 0 ? (now - blurStartedAt) : 0;
     const wasAfterGrace = blurStartedAt >= startupGraceUntil && blurStartedAt >= ignoreBlurUntil;
-    const neededFallbackTrigger = !episodeCounted && wasAfterGrace && blurDuration >= 350 && (now - lastExitTimestamp) > DEBOUNCE_MS;
+    const neededFallbackTrigger = !isMobileOrTabletDevice() && !episodeCounted && wasAfterGrace && blurDuration >= DESKTOP_BLUR_TOLERANCE_MS && (now - lastExitTimestamp) > DEBOUNCE_MS;
     clearPendingTimersOnly();
     blurStartedAt = 0;
     if (neededFallbackTrigger) {
@@ -249,16 +265,24 @@ window.AntiCheatGuard = (function () {
       return;
     }
     if (!hasEnteredFullscreen || episodeCounted || inLeaveEpisode) return;
+    // Pada HP/tablet, popup notif chat atau panggilan masuk sering menghentikan fullscreen sementara tanpa keluar dari ujian
+    if (isMobileOrTabletDevice() && !document.hidden) {
+      hasEnteredFullscreen = false;
+      callbacks.onBlockedAction('Layar penuh terhenti sementara akibat notifikasi/panggilan. Tetap lanjutkan ujian di halaman ini.');
+      return;
+    }
     const now = Date.now();
     if (now < ignoreBlurUntil || now < startupGraceUntil) return;
     if (pendingFsTimer) return;
     pendingFsTimer = setTimeout(() => {
       pendingFsTimer = null;
       if (!active || paused || episodeCounted || inLeaveEpisode || document.hidden) return;
+      const focused = typeof document.hasFocus === 'function' ? document.hasFocus() : true;
+      if (!focused) return;
       if (hasEnteredFullscreen && !isFullscreen() && Date.now() >= ignoreBlurUntil && Date.now() >= startupGraceUntil) {
         recordExitViolation('Keluar dari mode layar penuh (Fullscreen) ujian');
       }
-    }, 450);
+    }, DESKTOP_FULLSCREEN_CONFIRM_MS);
   }
 
   function handleContextMenu(e) {
