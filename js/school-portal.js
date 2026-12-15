@@ -1162,12 +1162,328 @@ window.SchoolPortal = (function () {
   let livePollInterval = null;
   let liveFetching = false;
   let liveCache = [];
+  const RTC_ICE_SERVERS = [
+    { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }
+  ];
+  const MAX_CONCURRENT_WEBRTC_VIEWERS = 10;
+  const rtcViewerId = `guru-${Math.random().toString(36).slice(2, 10)}`;
+  const rtcPeers = new Map();
+  const liveCardMap = new Map();
+  let rtcTeacherSinceId = 0;
+  let rtcPollTimer = null;
+  let activeZoomSessionId = 0;
 
   function formatRemainingTime(sec) {
     const s = Math.max(0, Number(sec || 0));
     const m = Math.floor(s / 60);
     const rem = s % 60;
     return `${String(m).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+  }
+
+  function updateZoomModalMedia(sessionId) {
+    if (!activeZoomSessionId || activeZoomSessionId !== sessionId) return;
+    if (el.modalSubmDetail && el.modalSubmDetail.classList.contains('hidden')) {
+      activeZoomSessionId = 0;
+      return;
+    }
+    const item = (liveCache || []).find(x => Number(x.id) === sessionId);
+    const zoomVideo = document.getElementById('live-zoom-video');
+    const zoomImg = document.getElementById('live-zoom-fallback');
+    const zoomBadge = document.getElementById('live-zoom-mode-badge');
+    const zoomMeta = document.getElementById('live-zoom-meta');
+    const peer = rtcPeers.get(sessionId);
+    const hasLiveStream = Boolean(peer && peer.stream && peer.connected);
+
+    if (zoomVideo && hasLiveStream) {
+      if (zoomVideo.srcObject !== peer.stream) {
+        zoomVideo.srcObject = peer.stream;
+      }
+      zoomVideo.play().catch(() => {});
+      zoomVideo.classList.remove('hidden');
+      if (zoomImg) zoomImg.classList.add('hidden');
+    } else if (zoomImg && item && item.latestSnapshot) {
+      if (zoomImg.dataset.lastSrc !== item.latestSnapshot) {
+        zoomImg.src = item.latestSnapshot;
+        zoomImg.dataset.lastSrc = item.latestSnapshot;
+      }
+      zoomImg.classList.remove('hidden');
+      if (zoomVideo) zoomVideo.classList.add('hidden');
+    }
+
+    if (zoomBadge) {
+      zoomBadge.textContent = hasLiveStream ? '🔴 LIVE VIDEO REAL-TIME' : '📡 LIVE FRAME';
+      zoomBadge.classList.toggle('is-stream', hasLiveStream);
+    }
+
+    if (zoomMeta && item) {
+      zoomMeta.innerHTML = `
+        <strong>${escapeHtml(item.grade)} • ${escapeHtml(item.subjectName)}</strong><br/>
+        Soal #${Number(item.currentQuestion || 1)}/${Math.max(1, Number(item.totalQuestions || 0))} • Terjawab ${Number(item.answeredCount || 0)} • Sisa ${formatRemainingTime(item.remainingSeconds)}<br/>
+        Keluar Tab ${Number(item.exitCount || 0)}/${Number(item.maxExits || 3)} • Kamera ${Number(item.cameraViolations || 0)}x<br/>
+        Status: ${escapeHtml(item.cameraStatusText || item.lastEventText || '-')}
+      `;
+    }
+  }
+
+  function applyPeerVideoToCard(sessionId) {
+    const cardEntry = liveCardMap.get(sessionId);
+    const peer = rtcPeers.get(sessionId);
+    if (!cardEntry) {
+      updateZoomModalMedia(sessionId);
+      return;
+    }
+    const streamReady = Boolean(peer && peer.stream && peer.connected);
+    if (streamReady) {
+      if (cardEntry.videoEl.srcObject !== peer.stream) {
+        cardEntry.videoEl.srcObject = peer.stream;
+      }
+      cardEntry.videoEl.play().catch(() => {});
+      cardEntry.videoEl.classList.remove('hidden');
+      cardEntry.imgEl.classList.add('hidden');
+      cardEntry.placeholderEl.classList.add('hidden');
+      cardEntry.camModeTagEl.textContent = '🔴 LIVE';
+      cardEntry.camModeTagEl.classList.add('is-stream');
+      cardEntry.camModeTagEl.classList.remove('hidden');
+    } else {
+      cardEntry.videoEl.classList.add('hidden');
+      if (cardEntry.lastSnap) {
+        cardEntry.imgEl.classList.remove('hidden');
+        cardEntry.placeholderEl.classList.add('hidden');
+        cardEntry.camModeTagEl.textContent = (peer && !peer.failedAt) ? '⏳ HUBUNGKAN VIDEO' : '📡 LIVE';
+        cardEntry.camModeTagEl.classList.remove('is-stream');
+        cardEntry.camModeTagEl.classList.remove('hidden');
+      } else {
+        cardEntry.imgEl.classList.add('hidden');
+        cardEntry.placeholderEl.classList.remove('hidden');
+        cardEntry.camModeTagEl.classList.add('hidden');
+      }
+    }
+    updateZoomModalMedia(sessionId);
+  }
+
+  function sendTeacherRtcSignal(sessionId, signalType, payload) {
+    if (!guruNip || !schoolCode || !sessionId) return;
+    apiJson('/api/portal/rtc-teacher-signal', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        schoolCode,
+        guruName,
+        nip: guruNip,
+        viewerId: rtcViewerId,
+        sessionId,
+        signalType,
+        payload: payload || {}
+      })
+    }).catch(() => {});
+  }
+
+  function closeLiveRtcPeer(sessionId, notifyStudent) {
+    const peer = rtcPeers.get(sessionId);
+    if (!peer) return;
+    if (peer.connectTimeout) clearTimeout(peer.connectTimeout);
+    if (peer.disconnectTimer) clearTimeout(peer.disconnectTimer);
+    try { peer.pc.close(); } catch (e) {}
+    rtcPeers.delete(sessionId);
+    if (notifyStudent) sendTeacherRtcSignal(sessionId, 'bye', {});
+    applyPeerVideoToCard(sessionId);
+  }
+
+  function closeAllLiveRtc() {
+    if (rtcPollTimer) {
+      clearInterval(rtcPollTimer);
+      rtcPollTimer = null;
+    }
+    activeZoomSessionId = 0;
+    Array.from(rtcPeers.keys()).forEach(sid => closeLiveRtcPeer(sid, true));
+    liveCardMap.clear();
+    if (el.liveMonitorGrid) el.liveMonitorGrid.innerHTML = '';
+    rtcTeacherSinceId = 0;
+  }
+
+  function startTeacherRtcPoll() {
+    if (rtcPollTimer) return;
+    rtcPollTimer = setInterval(async () => {
+      if (!guruNip || !schoolCode || !el.paneLive || el.paneLive.classList.contains('hidden') || document.hidden) {
+        return;
+      }
+      const needsSignals = Array.from(rtcPeers.values()).some(p => !p.connected && !p.failedAt);
+      if (!needsSignals) {
+        clearInterval(rtcPollTimer);
+        rtcPollTimer = null;
+        return;
+      }
+      try {
+        const url = `/api/portal/rtc-teacher-poll?schoolCode=${encodeURIComponent(schoolCode)}&guruName=${encodeURIComponent(guruName)}&nip=${encodeURIComponent(guruNip)}&viewerId=${encodeURIComponent(rtcViewerId)}&sinceId=${encodeURIComponent(rtcTeacherSinceId)}`;
+        const data = await apiJson(url);
+        const signals = (data && data.signals) || [];
+        for (const sig of signals) {
+          if (!sig || !sig.id || sig.id <= rtcTeacherSinceId) continue;
+          rtcTeacherSinceId = sig.id;
+          const sid = Number(sig.sessionId || 0);
+          const peer = rtcPeers.get(sid);
+          if (!peer) continue;
+          if (sig.signalType === 'answer' && sig.payload && sig.payload.sdp) {
+            try {
+              await peer.pc.setRemoteDescription(new RTCSessionDescription(sig.payload));
+              peer.remoteDescSet = true;
+              for (const cand of peer.pendingIce) {
+                try { await peer.pc.addIceCandidate(new RTCIceCandidate(cand)); } catch (e) {}
+              }
+              peer.pendingIce = [];
+            } catch (e) {}
+          } else if (sig.signalType === 'ice' && sig.payload) {
+            if (peer.remoteDescSet) {
+              try { await peer.pc.addIceCandidate(new RTCIceCandidate(sig.payload)); } catch (e) {}
+            } else {
+              peer.pendingIce.push(sig.payload);
+            }
+          } else if (sig.signalType === 'bye') {
+            peer.failedAt = Date.now();
+            applyPeerVideoToCard(sid);
+          }
+        }
+      } catch (e) {}
+    }, 480);
+  }
+
+  async function startTeacherRtcPeer(sessionId) {
+    if (typeof RTCPeerConnection === 'undefined') return;
+    const prev = rtcPeers.get(sessionId);
+    if (prev) {
+      if (prev.connected) return;
+      if (!prev.failedAt && Date.now() - prev.startedAt < 9000) return;
+      if (prev.failedAt && Date.now() - prev.failedAt < 10000) return;
+      closeLiveRtcPeer(sessionId, false);
+    }
+
+    const pc = new RTCPeerConnection({ iceServers: RTC_ICE_SERVERS });
+    const entry = {
+      sessionId,
+      pc,
+      stream: null,
+      connected: false,
+      remoteDescSet: false,
+      pendingIce: [],
+      startedAt: Date.now(),
+      failedAt: 0,
+      connectTimeout: null,
+      disconnectTimer: null
+    };
+    rtcPeers.set(sessionId, entry);
+
+    try {
+      pc.addTransceiver('video', { direction: 'recvonly' });
+    } catch (e) {}
+
+    pc.ontrack = ev => {
+      if (rtcPeers.get(sessionId) !== entry) return;
+      entry.stream = (ev.streams && ev.streams[0]) ? ev.streams[0] : new MediaStream([ev.track]);
+      entry.connected = true;
+      entry.failedAt = 0;
+      if (entry.connectTimeout) {
+        clearTimeout(entry.connectTimeout);
+        entry.connectTimeout = null;
+      }
+      applyPeerVideoToCard(sessionId);
+    };
+
+    pc.onicecandidate = ev => {
+      if (ev.candidate && rtcPeers.get(sessionId) === entry) {
+        sendTeacherRtcSignal(sessionId, 'ice', ev.candidate.toJSON ? ev.candidate.toJSON() : ev.candidate);
+      }
+    };
+
+    pc.onconnectionstatechange = () => {
+      if (rtcPeers.get(sessionId) !== entry) return;
+      const st = pc.connectionState;
+      if (st === 'connected') {
+        entry.connected = true;
+        entry.failedAt = 0;
+        if (entry.connectTimeout) {
+          clearTimeout(entry.connectTimeout);
+          entry.connectTimeout = null;
+        }
+        if (entry.disconnectTimer) {
+          clearTimeout(entry.disconnectTimer);
+          entry.disconnectTimer = null;
+        }
+        applyPeerVideoToCard(sessionId);
+      } else if (st === 'failed' || st === 'closed') {
+        entry.connected = false;
+        entry.failedAt = Date.now();
+        applyPeerVideoToCard(sessionId);
+      } else if (st === 'disconnected') {
+        if (!entry.disconnectTimer) {
+          entry.disconnectTimer = setTimeout(() => {
+            if (rtcPeers.get(sessionId) === entry && entry.pc.connectionState !== 'connected') {
+              entry.connected = false;
+              entry.failedAt = Date.now();
+              applyPeerVideoToCard(sessionId);
+            }
+          }, 4500);
+        }
+      }
+    };
+
+    entry.connectTimeout = setTimeout(() => {
+      if (rtcPeers.get(sessionId) === entry && !entry.connected) {
+        entry.failedAt = Date.now();
+        applyPeerVideoToCard(sessionId);
+      }
+    }, 9500);
+
+    try {
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      sendTeacherRtcSignal(sessionId, 'offer', { type: offer.type, sdp: offer.sdp });
+      startTeacherRtcPoll();
+    } catch (e) {
+      entry.failedAt = Date.now();
+      applyPeerVideoToCard(sessionId);
+    }
+  }
+
+  function syncTeacherRtcPeers(list) {
+    if (typeof RTCPeerConnection === 'undefined') return;
+    if (!el.paneLive || el.paneLive.classList.contains('hidden')) return;
+    const cameraSessions = (list || []).filter(s => !s.cameraSimulated && s.cameraState !== 'off');
+    const targetIds = new Set();
+    if (activeZoomSessionId && cameraSessions.some(s => Number(s.id) === activeZoomSessionId)) {
+      targetIds.add(activeZoomSessionId);
+    }
+    for (const s of cameraSessions) {
+      if (targetIds.size >= MAX_CONCURRENT_WEBRTC_VIEWERS) break;
+      targetIds.add(Number(s.id));
+    }
+    Array.from(rtcPeers.keys()).forEach(sid => {
+      if (!targetIds.has(sid)) {
+        closeLiveRtcPeer(sid, true);
+      }
+    });
+    targetIds.forEach(sid => {
+      startTeacherRtcPeer(sid);
+    });
+  }
+
+  function openLiveZoomModal(sessionId) {
+    const item = (liveCache || []).find(x => Number(x.id) === sessionId);
+    if (!item) return;
+    activeZoomSessionId = sessionId;
+    startTeacherRtcPeer(sessionId);
+    el.submDetailTitle.textContent = `📹 Video Live Siswa: ${item.studentName} (${item.nisn})`;
+    el.submDetailBody.innerHTML = `
+      <div style="text-align:center;">
+        <div class="live-zoom-video-wrap">
+          <video id="live-zoom-video" class="hidden" autoplay playsinline muted></video>
+          <img id="live-zoom-fallback" class="hidden" alt="Kamera Siswa" />
+          <span id="live-zoom-mode-badge" class="live-cam-mode-badge">📡 LIVE FRAME</span>
+        </div>
+        <p id="live-zoom-meta" class="muted" style="margin-top:10px;"></p>
+      </div>
+    `;
+    el.modalSubmDetail.classList.remove('hidden');
+    updateZoomModalMedia(sessionId);
   }
 
   function populateLiveFilters(availableGrades, availableSubjects) {
@@ -1219,66 +1535,133 @@ window.SchoolPortal = (function () {
     if (el.guruLiveBadge) el.guruLiveBadge.textContent = String(st.totalActive || list.length);
 
     if (list.length === 0) {
+      Array.from(rtcPeers.keys()).forEach(sid => closeLiveRtcPeer(sid, false));
+      liveCardMap.clear();
       el.liveMonitorGrid.innerHTML = '<p class="muted" style="grid-column:1 / -1;">Belum ada siswa yang sedang mengerjakan ujian saat ini. Saat siswa mulai mengerjakan ujian sesuai jadwal Anda, pergerakan &amp; kamera siswa otomatis muncul di sini.</p>';
       return;
     }
 
-    el.liveMonitorGrid.innerHTML = '';
+    const emptyNotice = el.liveMonitorGrid.querySelector('p.muted');
+    if (emptyNotice) emptyNotice.remove();
+
+    const activeIds = new Set(list.map(s => Number(s.id)));
+    Array.from(liveCardMap.keys()).forEach(sid => {
+      if (!activeIds.has(sid)) {
+        const old = liveCardMap.get(sid);
+        if (old && old.card && old.card.parentNode === el.liveMonitorGrid) {
+          old.card.remove();
+        }
+        liveCardMap.delete(sid);
+        closeLiveRtcPeer(sid, false);
+      }
+    });
+
     list.forEach((s, idx) => {
+      const sid = Number(s.id);
       const isAlarm = s.status === 'ALARM';
       const isCamAlert = s.status === 'CAM_ALERT';
-      const card = document.createElement('div');
-      card.className = 'live-student-card' + (isAlarm ? ' is-alert' : isCamAlert ? ' is-cam-alert' : '');
-
       const pillCls = isAlarm ? 'alarm' : isCamAlert ? 'cam' : 'ok';
       const pillText = isAlarm
         ? '🚨 Keluar Tab / Alarm'
         : isCamAlert
           ? '⚠️ Gerakan Kamera'
           : (s.cameraSimulated ? '🖥️ Simulasi Kamera' : '🟢 Mengerjakan');
-
       const totalQ = Math.max(1, Number(s.totalQuestions || 0));
       const answered = Math.min(totalQ, Number(s.answeredCount || 0));
       const pct = Math.round((answered / totalQ) * 100);
-      const secText = s.secondsAgo <= 8 ? 'Baru saja' : `${s.secondsAgo} dtk lalu`;
+      const secText = s.secondsAgo <= 6 ? 'Real-time' : `${s.secondsAgo} dtk lalu`;
 
-      const camInner = s.latestSnapshot
-        ? `<img src="${escapeHtml(s.latestSnapshot)}" alt="Kamera Live ${escapeHtml(s.studentName)}" />`
-        : `<div class="live-cam-placeholder">${s.cameraSimulated ? '🖥️ Mode Simulasi Kamera Aktif' : '📷 Menunggu tangkapan kamera siswa...'}</div>`;
+      let entry = liveCardMap.get(sid);
+      if (!entry) {
+        const card = document.createElement('div');
+        card.className = 'live-student-card';
+        card.dataset.liveSessionId = String(sid);
+        card.innerHTML = `
+          <div class="live-card-head">
+            <div>
+              <div class="live-student-name"></div>
+              <div class="live-student-meta"></div>
+            </div>
+            <span class="live-status-pill"></span>
+          </div>
+          <div class="live-cam-box" data-live-zoom="${sid}" title="Klik untuk memperbesar video kamera langsung">
+            <img class="live-cam-fallback hidden" alt="Kamera Live" />
+            <video class="live-cam-video hidden" autoplay playsinline muted></video>
+            <div class="live-cam-placeholder"></div>
+            <span class="live-cam-mode-badge hidden"></span>
+            <div class="live-cam-overlay-tag">
+              <span class="live-cam-left"></span>
+              <span class="live-cam-right"></span>
+            </div>
+          </div>
+          <div class="live-progress-wrap">
+            <div class="live-progress-row">
+              <span class="live-prog-left"></span>
+              <span class="live-prog-timer"></span>
+            </div>
+            <div class="live-progress-bar">
+              <div class="live-progress-fill"></div>
+            </div>
+          </div>
+          <div class="live-meta-chips"></div>
+          <div class="live-event-line"></div>
+        `;
+        entry = {
+          card,
+          nameEl: card.querySelector('.live-student-name'),
+          metaEl: card.querySelector('.live-student-meta'),
+          pillEl: card.querySelector('.live-status-pill'),
+          videoEl: card.querySelector('.live-cam-video'),
+          imgEl: card.querySelector('.live-cam-fallback'),
+          placeholderEl: card.querySelector('.live-cam-placeholder'),
+          camModeTagEl: card.querySelector('.live-cam-mode-badge'),
+          camLeftEl: card.querySelector('.live-cam-left'),
+          camRightEl: card.querySelector('.live-cam-right'),
+          progLeftEl: card.querySelector('.live-prog-left'),
+          timerEl: card.querySelector('.live-prog-timer'),
+          progFillEl: card.querySelector('.live-progress-fill'),
+          chipsEl: card.querySelector('.live-meta-chips'),
+          eventEl: card.querySelector('.live-event-line'),
+          lastSnap: ''
+        };
+        liveCardMap.set(sid, entry);
+      }
 
-      card.innerHTML = `
-        <div class="live-card-head">
-          <div>
-            <div class="live-student-name">${escapeHtml(s.studentName)} <span style="font-weight:600;color:#78350f;">(${escapeHtml(s.nisn)})</span></div>
-            <div class="live-student-meta">${escapeHtml(s.grade)} • ${escapeHtml(s.subjectName)}</div>
-          </div>
-          <span class="live-status-pill ${pillCls}">${pillText}</span>
-        </div>
-        <div class="live-cam-box" data-live-zoom="${idx}" title="Klik untuk memperbesar tangkapan kamera">
-          ${camInner}
-          <div class="live-cam-overlay-tag">
-            <span>${escapeHtml(s.cameraStatusText || (s.cameraSimulated ? 'Simulasi' : 'Kamera Aktif'))}</span>
-            <span>🕒 ${escapeHtml(secText)}</span>
-          </div>
-        </div>
-        <div class="live-progress-wrap">
-          <div class="live-progress-row">
-            <span>Soal #${Number(s.currentQuestion || 1)} dari ${totalQ} • Terjawab ${answered}/${totalQ}</span>
-            <span>⏱️ ${formatRemainingTime(s.remainingSeconds)}</span>
-          </div>
-          <div class="live-progress-bar">
-            <div class="live-progress-fill" style="width:${pct}%"></div>
-          </div>
-        </div>
-        <div class="live-meta-chips">
-          <span class="live-meta-chip${Number(s.exitCount || 0) > 0 ? ' danger' : ''}">🚪 Keluar Tab: ${Number(s.exitCount || 0)}/${Number(s.maxExits || 3)}</span>
-          <span class="live-meta-chip${Number(s.cameraViolations || 0) > 0 ? ' danger' : ''}">📷 Kamera: ${Number(s.cameraViolations || 0)}x</span>
-          ${Number(s.flaggedCount || 0) > 0 ? `<span class="live-meta-chip">🚩 Ragu: ${Number(s.flaggedCount)}</span>` : ''}
-        </div>
-        <div class="live-event-line">${escapeHtml(s.lastEventText || 'Sedang mengerjakan ujian')}</div>
+      entry.card.className = 'live-student-card' + (isAlarm ? ' is-alert' : isCamAlert ? ' is-cam-alert' : '');
+      entry.nameEl.innerHTML = `${escapeHtml(s.studentName)} <span style="font-weight:600;color:#78350f;">(${escapeHtml(s.nisn)})</span>`;
+      entry.metaEl.textContent = `${s.grade} • ${s.subjectName}`;
+      entry.pillEl.className = `live-status-pill ${pillCls}`;
+      entry.pillEl.textContent = pillText;
+      entry.placeholderEl.textContent = s.cameraSimulated
+        ? '🖥️ Mode Simulasi Kamera Aktif'
+        : '📷 Menghubungkan video kamera siswa...';
+
+      if (s.latestSnapshot && s.latestSnapshot !== entry.lastSnap) {
+        entry.lastSnap = s.latestSnapshot;
+        entry.imgEl.src = s.latestSnapshot;
+      }
+
+      entry.camLeftEl.textContent = s.cameraStatusText || (s.cameraSimulated ? 'Simulasi' : 'Kamera Aktif');
+      entry.camRightEl.textContent = `🕒 ${secText}`;
+      entry.progLeftEl.textContent = `Soal #${Number(s.currentQuestion || 1)} dari ${totalQ} • Terjawab ${answered}/${totalQ}`;
+      entry.timerEl.textContent = `⏱️ ${formatRemainingTime(s.remainingSeconds)}`;
+      entry.progFillEl.style.width = `${pct}%`;
+
+      entry.chipsEl.innerHTML = `
+        <span class="live-meta-chip${Number(s.exitCount || 0) > 0 ? ' danger' : ''}">🚪 Keluar Tab: ${Number(s.exitCount || 0)}/${Number(s.maxExits || 3)}</span>
+        <span class="live-meta-chip${Number(s.cameraViolations || 0) > 0 ? ' danger' : ''}">📷 Kamera: ${Number(s.cameraViolations || 0)}x</span>
+        ${Number(s.flaggedCount || 0) > 0 ? `<span class="live-meta-chip">🚩 Ragu: ${Number(s.flaggedCount)}</span>` : ''}
       `;
-      el.liveMonitorGrid.appendChild(card);
+      entry.eventEl.textContent = s.lastEventText || 'Sedang mengerjakan ujian';
+
+      const currentChild = el.liveMonitorGrid.children[idx];
+      if (currentChild !== entry.card) {
+        el.liveMonitorGrid.insertBefore(entry.card, currentChild || null);
+      }
+      applyPeerVideoToCard(sid);
     });
+
+    syncTeacherRtcPeers(list);
   }
 
   async function loadLiveSessions(opts) {
@@ -1290,7 +1673,7 @@ window.SchoolPortal = (function () {
     const q = el.liveSearch ? el.liveSearch.value.trim() : '';
 
     if (!silent && el.liveMonitorGrid && liveCache.length === 0) {
-      el.liveMonitorGrid.innerHTML = '<p class="muted" style="grid-column:1 / -1;">Memuat pantauan ujian langsung...</p>';
+      el.liveMonitorGrid.innerHTML = '<p class="muted" style="grid-column:1 / -1;">Memuat pantauan video langsung...</p>';
     }
     liveFetching = true;
     try {
@@ -1300,7 +1683,10 @@ window.SchoolPortal = (function () {
       populateLiveFilters(data.availableGrades || [], data.availableSubjects || []);
       renderLiveMonitorGrid(data.stats);
       if (el.liveSyncStatus) {
-        el.liveSyncStatus.textContent = `🔴 Live Update (${new Date().toLocaleTimeString('id-ID')})`;
+        const connectedStreams = Array.from(rtcPeers.values()).filter(p => p.connected).length;
+        el.liveSyncStatus.textContent = connectedStreams > 0
+          ? `🔴 Live Video Real-Time Aktif (${connectedStreams} stream)`
+          : `🔴 Live Pantauan Aktif (${new Date().toLocaleTimeString('id-ID')})`;
       }
     } catch (err) {
       if (!silent && el.liveMonitorGrid) {
@@ -1312,19 +1698,22 @@ window.SchoolPortal = (function () {
   }
 
   function startLiveAutoSync() {
-    stopLiveAutoSync();
-    const jitter = Math.floor(Math.random() * 1200);
+    stopLiveAutoSync({ keepPeers: true });
+    const jitter = Math.floor(Math.random() * 400);
     livePollInterval = setInterval(() => {
       if (!el.paneLive || el.paneLive.classList.contains('hidden')) return;
       if (document.hidden) return;
       loadLiveSessions({ silent: true });
-    }, 5000 + jitter);
+    }, 1800 + jitter);
   }
 
-  function stopLiveAutoSync() {
+  function stopLiveAutoSync(opts) {
     if (livePollInterval) {
       clearInterval(livePollInterval);
       livePollInterval = null;
+    }
+    if (!opts || !opts.keepPeers) {
+      closeAllLiveRtc();
     }
   }
 
@@ -2727,20 +3116,8 @@ window.SchoolPortal = (function () {
     el.liveMonitorGrid.addEventListener('click', e => {
       const camBox = e.target.closest('[data-live-zoom]');
       if (!camBox) return;
-      const item = liveCache[Number(camBox.dataset.liveZoom)];
-      if (!item || !item.latestSnapshot) return;
-      el.submDetailTitle.textContent = `📷 Kamera Live: ${item.studentName} (${item.nisn})`;
-      el.submDetailBody.innerHTML = `
-        <div style="text-align:center;">
-          <img src="${escapeHtml(item.latestSnapshot)}" alt="Kamera Siswa" style="max-width:100%;width:420px;border-radius:12px;border:2px solid #d97706;" />
-          <p class="muted" style="margin-top:10px;">
-            <strong>${escapeHtml(item.grade)} • ${escapeHtml(item.subjectName)}</strong><br/>
-            Soal #${Number(item.currentQuestion || 1)}/${Number(item.totalQuestions || 0)} • Terjawab ${Number(item.answeredCount || 0)} • Keluar Tab ${Number(item.exitCount || 0)}/${Number(item.maxExits || 3)} • Kamera ${Number(item.cameraViolations || 0)}x<br/>
-            Status: ${escapeHtml(item.cameraStatusText || item.lastEventText || '-')}
-          </p>
-        </div>
-      `;
-      el.modalSubmDetail.classList.remove('hidden');
+      const sid = Number(camBox.dataset.liveZoom || 0);
+      if (sid > 0) openLiveZoomModal(sid);
     });
   }
 
@@ -2773,7 +3150,12 @@ window.SchoolPortal = (function () {
     }
   });
   el.btnExportCsv.addEventListener('click', exportRecapCsv);
-  el.btnCloseSubmDetail.addEventListener('click', () => el.modalSubmDetail.classList.add('hidden'));
+  el.btnCloseSubmDetail.addEventListener('click', () => {
+    activeZoomSessionId = 0;
+    const zv = document.getElementById('live-zoom-video');
+    if (zv) zv.srcObject = null;
+    el.modalSubmDetail.classList.add('hidden');
+  });
 
   el.proctorTableBody.addEventListener('click', async e => {
     const btn = e.target.closest('button[data-subm-action]');

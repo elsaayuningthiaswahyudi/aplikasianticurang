@@ -2858,10 +2858,51 @@ body.exam-lock-mode .cursor-light-glow {
   border: 1px solid rgba(180, 83, 9, 0.25);
 }
 
-.live-cam-box img {
+.live-cam-box img,
+.live-cam-box video {
   width: 100%;
   height: 100%;
   object-fit: cover;
+  display: block;
+}
+
+.live-cam-mode-badge {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  background: rgba(15, 23, 42, 0.8);
+  color: #f8fafc;
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  padding: 3px 8px;
+  border-radius: 999px;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.live-cam-mode-badge.is-stream {
+  background: rgba(185, 28, 28, 0.92);
+  color: #ffffff;
+  box-shadow: 0 2px 8px rgba(185, 28, 28, 0.45);
+}
+
+.live-zoom-video-wrap {
+  position: relative;
+  display: inline-block;
+  width: min(100%, 560px);
+  aspect-ratio: 4 / 3;
+  background: #0f172a;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 2px solid #d97706;
+}
+
+.live-zoom-video-wrap video,
+.live-zoom-video-wrap img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
   display: block;
 }
 

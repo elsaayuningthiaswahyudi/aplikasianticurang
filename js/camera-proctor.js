@@ -55,8 +55,9 @@ window.CameraProctor = (function () {
     }
     stream = await navigator.mediaDevices.getUserMedia({
       video: {
-        width: { ideal: 640 },
-        height: { ideal: 480 },
+        width: { ideal: 640, max: 1280 },
+        height: { ideal: 480, max: 720 },
+        frameRate: { ideal: 24, max: 30 },
         facingMode: 'user'
       },
       audio: false
@@ -162,20 +163,31 @@ window.CameraProctor = (function () {
     }
   }
 
+  function getLiveStream() {
+    if (simulationMode || !hasActiveCamera()) return null;
+    return stream;
+  }
+
   function captureLiveThumbnail() {
     if (simulationMode || !videoEl || videoEl.readyState < 2) {
       return null;
     }
     try {
+      const vw = Number(videoEl.videoWidth || 640);
+      const vh = Number(videoEl.videoHeight || 480);
+      const targetW = 400;
+      const targetH = Math.max(225, Math.round((vh / Math.max(1, vw)) * targetW));
       if (!liveThumbCanvas) {
         liveThumbCanvas = document.createElement('canvas');
-        liveThumbCanvas.width = 160;
-        liveThumbCanvas.height = 120;
         liveThumbCtx = liveThumbCanvas.getContext('2d');
       }
+      if (liveThumbCanvas.width !== targetW || liveThumbCanvas.height !== targetH) {
+        liveThumbCanvas.width = targetW;
+        liveThumbCanvas.height = targetH;
+      }
       if (!liveThumbCtx) return null;
-      liveThumbCtx.drawImage(videoEl, 0, 0, 160, 120);
-      return liveThumbCanvas.toDataURL('image/jpeg', 0.48);
+      liveThumbCtx.drawImage(videoEl, 0, 0, targetW, targetH);
+      return liveThumbCanvas.toDataURL('image/jpeg', 0.72);
     } catch (e) {
       return null;
     }
@@ -489,6 +501,7 @@ window.CameraProctor = (function () {
     enableSimulationMode,
     isSimulated,
     hasActiveCamera,
+    getLiveStream,
     stopStream,
     startMonitoring,
     stopMonitoring,

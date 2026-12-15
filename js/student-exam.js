@@ -18,8 +18,16 @@ window.StudentExam = (function () {
   let livePingInterval = null;
   let livePingInFlight = false;
   let lastLivePingAt = 0;
+  let lastThumbSentAt = 0;
   let lastLiveStatus = 'WORKING';
   let lastLiveEventText = '';
+  let studentRtcPeers = new Map();
+  let rtcSinceSignalId = 0;
+  let rtcFastPollTimer = null;
+  let rtcFastPollUntil = 0;
+  const RTC_ICE_SERVERS = [
+    { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }
+  ];
   let inlineAlertTimeout = null;
   let lastFailedPayload = null;
   let portalSubmitEndpoint = '/api/exam/submit';
@@ -331,12 +339,190 @@ window.StudentExam = (function () {
     }, 1000);
   }
 
+  function stopAllStudentRtc() {
+    if (rtcFastPollTimer) {
+      clearInterval(rtcFastPollTimer);
+      rtcFastPollTimer = null;
+    }
+    rtcFastPollUntil = 0;
+    studentRtcPeers.forEach(entry => {
+      try { if (entry.disconnectTimer) clearTimeout(entry.disconnectTimer); } catch (e) {}
+      try { entry.pc.close(); } catch (e) {}
+    });
+    studentRtcPeers.clear();
+    rtcSinceSignalId = 0;
+    lastThumbSentAt = 0;
+  }
+
+  function hasConnectedRtcViewer() {
+    for (const entry of studentRtcPeers.values()) {
+      const st = entry.pc && entry.pc.connectionState;
+      const ice = entry.pc && entry.pc.iceConnectionState;
+      if (st === 'connected' || ice === 'connected' || ice === 'completed') return true;
+    }
+    return false;
+  }
+
+  function closeStudentRtcPeer(viewerId) {
+    const entry = studentRtcPeers.get(viewerId);
+    if (!entry) return;
+    try { if (entry.disconnectTimer) clearTimeout(entry.disconnectTimer); } catch (e) {}
+    try { entry.pc.close(); } catch (e) {}
+    studentRtcPeers.delete(viewerId);
+  }
+
+  async function sendStudentRtcSignal(viewerId, signalType, payload) {
+    if (!activeExam || !currentStudent || !viewerId) return;
+    if (activeExam.submitEndpoint !== '/api/portal/student-exam-submit' || !activeExam.schoolCode || !activeExam.scheduleId) return;
+    try {
+      await fetch('/api/portal/rtc-student-signal', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          schoolCode: activeExam.schoolCode,
+          scheduleId: activeExam.scheduleId,
+          studentName: currentStudent.name,
+          nisn: currentStudent.nisn,
+          viewerId,
+          signalType,
+          payload: payload || {}
+        })
+      });
+    } catch (e) {}
+  }
+
+  function startRtcFastPoll(durationMs) {
+    rtcFastPollUntil = Math.max(rtcFastPollUntil, Date.now() + (durationMs || 10000));
+    if (rtcFastPollTimer) return;
+    rtcFastPollTimer = setInterval(async () => {
+      if (!activeExam || !currentStudent || Date.now() > rtcFastPollUntil || studentRtcPeers.size === 0) {
+        clearInterval(rtcFastPollTimer);
+        rtcFastPollTimer = null;
+        return;
+      }
+      const allConnected = Array.from(studentRtcPeers.values()).every(entry => {
+        const st = entry.pc && entry.pc.connectionState;
+        return st === 'connected' || st === 'failed' || st === 'closed';
+      });
+      if (allConnected && Date.now() + 5000 < rtcFastPollUntil) {
+        rtcFastPollUntil = Date.now() + 2500;
+      }
+      try {
+        const url = `/api/portal/rtc-student-poll?schoolCode=${encodeURIComponent(activeExam.schoolCode)}&scheduleId=${encodeURIComponent(activeExam.scheduleId)}&studentName=${encodeURIComponent(currentStudent.name)}&nisn=${encodeURIComponent(currentStudent.nisn)}&sinceId=${encodeURIComponent(rtcSinceSignalId)}`;
+        const res = await fetch(url);
+        if (!res.ok) return;
+        const data = await res.json();
+        if (data && Array.isArray(data.signals) && data.signals.length > 0) {
+          handleIncomingRtcSignals(data.signals);
+        }
+      } catch (e) {}
+    }, 450);
+  }
+
+  async function acceptTeacherRtcOffer(viewerId, offerPayload) {
+    if (typeof RTCPeerConnection === 'undefined') return;
+    const liveStream = window.CameraProctor && typeof window.CameraProctor.getLiveStream === 'function'
+      ? window.CameraProctor.getLiveStream()
+      : null;
+    if (!liveStream) return;
+    const videoTracks = liveStream.getVideoTracks();
+    if (!videoTracks || videoTracks.length === 0) return;
+
+    closeStudentRtcPeer(viewerId);
+    const pc = new RTCPeerConnection({ iceServers: RTC_ICE_SERVERS });
+    const entry = {
+      viewerId,
+      pc,
+      remoteDescSet: false,
+      pendingIce: [],
+      disconnectTimer: null
+    };
+    studentRtcPeers.set(viewerId, entry);
+
+    const sender = pc.addTrack(videoTracks[0], liveStream);
+    try {
+      if (sender && typeof sender.getParameters === 'function' && typeof sender.setParameters === 'function') {
+        const params = sender.getParameters() || {};
+        if (!params.encodings || params.encodings.length === 0) params.encodings = [{}];
+        params.encodings[0].maxBitrate = 480000;
+        params.encodings[0].maxFramerate = 25;
+        params.degradationPreference = 'maintain-framerate';
+        sender.setParameters(params).catch(() => {});
+      }
+    } catch (e) {}
+
+    pc.onicecandidate = ev => {
+      if (ev.candidate && studentRtcPeers.get(viewerId) === entry) {
+        sendStudentRtcSignal(viewerId, 'ice', ev.candidate.toJSON ? ev.candidate.toJSON() : ev.candidate);
+      }
+    };
+
+    pc.onconnectionstatechange = () => {
+      if (studentRtcPeers.get(viewerId) !== entry) return;
+      const st = pc.connectionState;
+      if (st === 'failed' || st === 'closed') {
+        closeStudentRtcPeer(viewerId);
+      } else if (st === 'disconnected') {
+        if (!entry.disconnectTimer) {
+          entry.disconnectTimer = setTimeout(() => {
+            if (studentRtcPeers.get(viewerId) === entry && entry.pc.connectionState !== 'connected') {
+              closeStudentRtcPeer(viewerId);
+            }
+          }, 5000);
+        }
+      } else if (st === 'connected' && entry.disconnectTimer) {
+        clearTimeout(entry.disconnectTimer);
+        entry.disconnectTimer = null;
+      }
+    };
+
+    try {
+      await pc.setRemoteDescription(new RTCSessionDescription(offerPayload));
+      entry.remoteDescSet = true;
+      for (const cand of entry.pendingIce) {
+        try { await pc.addIceCandidate(new RTCIceCandidate(cand)); } catch (e) {}
+      }
+      entry.pendingIce = [];
+      const answer = await pc.createAnswer();
+      await pc.setLocalDescription(answer);
+      await sendStudentRtcSignal(viewerId, 'answer', { type: answer.type, sdp: answer.sdp });
+      startRtcFastPoll(12000);
+    } catch (e) {
+      closeStudentRtcPeer(viewerId);
+    }
+  }
+
+  async function handleIncomingRtcSignals(signals) {
+    for (const sig of signals) {
+      if (!sig || !sig.id) continue;
+      if (sig.id <= rtcSinceSignalId) continue;
+      rtcSinceSignalId = sig.id;
+      const viewerId = String(sig.viewerId || '').trim();
+      if (!viewerId) continue;
+      if (sig.signalType === 'offer' && sig.payload && sig.payload.sdp) {
+        acceptTeacherRtcOffer(viewerId, sig.payload);
+      } else if (sig.signalType === 'ice' && sig.payload) {
+        const entry = studentRtcPeers.get(viewerId);
+        if (entry) {
+          if (entry.remoteDescSet) {
+            try { await entry.pc.addIceCandidate(new RTCIceCandidate(sig.payload)); } catch (e) {}
+          } else {
+            entry.pendingIce.push(sig.payload);
+          }
+        }
+      } else if (sig.signalType === 'bye') {
+        closeStudentRtcPeer(viewerId);
+      }
+    }
+  }
+
   function stopLiveHeartbeat() {
     if (livePingInterval) {
-      clearInterval(livePingInterval);
+      clearTimeout(livePingInterval);
       livePingInterval = null;
     }
     livePingInFlight = false;
+    stopAllStudentRtc();
   }
 
   async function sendLiveHeartbeat(opts) {
@@ -347,7 +533,7 @@ window.StudentExam = (function () {
     const o = opts || {};
     const now = Date.now();
     if (!o.force && livePingInFlight) return;
-    if (!o.force && now - lastLivePingAt < 2500) return;
+    if (!o.force && now - lastLivePingAt < 1200) return;
 
     lastLivePingAt = now;
     if (o.status) lastLiveStatus = o.status;
@@ -359,9 +545,14 @@ window.StudentExam = (function () {
     const camInfo = (window.CameraProctor && typeof window.CameraProctor.getLastStatus === 'function')
       ? window.CameraProctor.getLastStatus()
       : { state: 'ok', text: 'Kamera Aktif' };
-    const thumb = (o.includeThumb && window.CameraProctor && typeof window.CameraProctor.captureLiveThumbnail === 'function')
+    const rtcLive = hasConnectedRtcViewer();
+    const shouldCaptureThumb = Boolean(
+      o.includeThumb && (!rtcLive || o.force || (now - lastThumbSentAt >= 12000))
+    );
+    const thumb = (shouldCaptureThumb && window.CameraProctor && typeof window.CameraProctor.captureLiveThumbnail === 'function')
       ? window.CameraProctor.captureLiveThumbnail()
       : null;
+    if (thumb) lastThumbSentAt = now;
 
     const pingPayload = {
       schoolCode: activeExam.schoolCode,
@@ -382,17 +573,24 @@ window.StudentExam = (function () {
       cameraState: camSim ? 'sim' : (camInfo.state || 'ok'),
       cameraStatusText: camSim ? 'Mode Simulasi Kamera' : (camInfo.text || 'Kamera Aktif'),
       lastEventText: lastLiveEventText || `Mengerjakan soal #${(activeExam.currentIndex || 0) + 1} (${answeredCount}/${(activeExam.questions || []).length} terjawab)`,
-      latestSnapshot: thumb || ''
+      latestSnapshot: thumb || '',
+      sinceSignalId: rtcSinceSignalId
     };
 
     livePingInFlight = true;
     try {
-      await fetch('/api/portal/student-live-ping', {
+      const res = await fetch('/api/portal/student-live-ping', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(pingPayload),
         keepalive: Boolean(o.keepalive)
       });
+      if (res && res.ok && !o.keepalive) {
+        const data = await res.json().catch(() => null);
+        if (data && Array.isArray(data.rtcSignals) && data.rtcSignals.length > 0) {
+          handleIncomingRtcSignals(data.rtcSignals);
+        }
+      }
     } catch (e) {
     } finally {
       livePingInFlight = false;
@@ -403,17 +601,24 @@ window.StudentExam = (function () {
     stopLiveHeartbeat();
     lastLiveStatus = 'WORKING';
     lastLiveEventText = 'Baru masuk ruang ujian';
-    livePingInterval = setInterval(() => {
-      if (!activeExam || !currentStudent) {
-        stopLiveHeartbeat();
-        return;
-      }
-      if (typeof document !== 'undefined' && document.hidden) return;
-      sendLiveHeartbeat({
-        status: lastLiveStatus === 'ALARM' ? 'ALARM' : 'WORKING',
-        includeThumb: true
-      });
-    }, 7500);
+    const scheduleNext = () => {
+      if (!activeExam || !currentStudent) return;
+      const delay = hasConnectedRtcViewer() ? 2600 : 1500;
+      livePingInterval = setTimeout(async () => {
+        if (!activeExam || !currentStudent) {
+          stopLiveHeartbeat();
+          return;
+        }
+        if (typeof document === 'undefined' || !document.hidden) {
+          await sendLiveHeartbeat({
+            status: lastLiveStatus === 'ALARM' ? 'ALARM' : 'WORKING',
+            includeThumb: true
+          });
+        }
+        scheduleNext();
+      }, delay);
+    };
+    scheduleNext();
   }
 
   function startExamTimer() {

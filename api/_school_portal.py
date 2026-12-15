@@ -245,6 +245,21 @@ def init_portal_tables_sqlite(conn):
         """
     )
     conn.execute("CREATE INDEX IF NOT EXISTS idx_portal_live_school ON portal_live_sessions (school_id, updated_at)")
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS portal_rtc_signals (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            school_id INTEGER NOT NULL,
+            session_id INTEGER NOT NULL,
+            viewer_id TEXT NOT NULL,
+            sender_role TEXT NOT NULL,
+            signal_type TEXT NOT NULL,
+            payload TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        )
+        """
+    )
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_portal_rtc_lookup ON portal_rtc_signals (school_id, session_id, sender_role, id)")
 
 
 def init_portal_tables_pg(cur):
@@ -399,6 +414,21 @@ def init_portal_tables_pg(cur):
         """
     )
     cur.execute("CREATE INDEX IF NOT EXISTS idx_portal_live_school ON portal_live_sessions (school_id, updated_at)")
+    cur.execute(
+        """
+        CREATE TABLE IF NOT EXISTS portal_rtc_signals (
+            id SERIAL PRIMARY KEY,
+            school_id INTEGER NOT NULL REFERENCES subscriptions(id) ON DELETE CASCADE,
+            session_id INTEGER NOT NULL,
+            viewer_id TEXT NOT NULL,
+            sender_role TEXT NOT NULL,
+            signal_type TEXT NOT NULL,
+            payload TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        )
+        """
+    )
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_portal_rtc_lookup ON portal_rtc_signals (school_id, session_id, sender_role, id)")
 
 
 def _format_teacher(row) -> dict:
@@ -761,6 +791,77 @@ def _submission_matches_guru_schedule(row_subm, guru_sched_by_id: dict, nip: str
     r_grade = str(row_subm["grade"] or "").strip()
     s_grade = str(sched["grade"] or "").strip()
     return _norm_key(s_grade) == _norm_key(r_grade) or _schedule_matches_student_grade(s_grade, r_grade)
+
+
+def _prune_stale_rtc_signals(conn, mode: str, sid: int):
+    cutoff_iso = (_utc_now() - datetime.timedelta(seconds=90)).replace(microsecond=0).isoformat()
+    conn.execute(
+        _sql(mode, "DELETE FROM portal_rtc_signals WHERE school_id = ? AND created_at < ?"),
+        (sid, cutoff_iso),
+    )
+
+
+def _insert_rtc_signal(conn, mode: str, sid: int, session_id: int, viewer_id: str, sender_role: str, signal_type: str, payload_obj) -> int:
+    payload_str = json.dumps(payload_obj, ensure_ascii=False)
+    if len(payload_str) > 65000:
+        raise ValueError("Payload WebRTC terlalu besar.")
+    now_str = _utc_iso()
+    sql = _sql(
+        mode,
+        """
+        INSERT INTO portal_rtc_signals (school_id, session_id, viewer_id, sender_role, signal_type, payload, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+        """,
+    )
+    params = (sid, session_id, viewer_id, sender_role, signal_type, payload_str, now_str)
+    if mode == "postgres":
+        row = conn.execute(sql + " RETURNING id", params).fetchone()
+        return int(row["id"])
+    cur = conn.cursor()
+    cur.execute(sql, params)
+    return int(cur.lastrowid)
+
+
+def _fetch_rtc_signals(conn, mode: str, sid: int, sender_role: str, since_id: int, session_id: int = 0, viewer_id: str = "") -> list:
+    sql = "SELECT id, session_id, viewer_id, signal_type, payload FROM portal_rtc_signals WHERE school_id = ? AND sender_role = ? AND id > ?"
+    params = [sid, sender_role, max(0, since_id)]
+    if session_id > 0:
+        sql += " AND session_id = ?"
+        params.append(session_id)
+    if viewer_id:
+        sql += " AND viewer_id = ?"
+        params.append(viewer_id)
+    sql += " ORDER BY id ASC LIMIT 80"
+    rows = conn.execute(_sql(mode, sql), tuple(params)).fetchall()
+    out = []
+    for r in rows:
+        try:
+            pl = json.loads(r["payload"] or "{}")
+        except Exception:
+            pl = {}
+        out.append({
+            "id": int(r["id"]),
+            "sessionId": int(r["session_id"]),
+            "viewerId": r["viewer_id"],
+            "signalType": r["signal_type"],
+            "payload": pl,
+        })
+    return out
+
+
+def _resolve_guru_owned_live_session(conn, mode: str, sid: int, guru_name: str, nip: str, matched_teachers: list, session_id: int):
+    live_row = conn.execute(
+        _sql(mode, "SELECT * FROM portal_live_sessions WHERE id = ? AND school_id = ?"),
+        (session_id, sid),
+    ).fetchone()
+    if not live_row:
+        return None
+    allowed_subjects = {_norm_key(t["subject_name"]) for t in matched_teachers}
+    guru_schedules = _get_guru_schedules(conn, mode, sid, guru_name, nip, matched_teachers)
+    guru_sched_by_id = {int(s["id"]): s for s in guru_schedules}
+    if not _submission_matches_guru_schedule(live_row, guru_sched_by_id, nip, guru_name, allowed_subjects):
+        return None
+    return live_row
 
 
 def _check_schedule_window(sched_row, client_date: str, client_time: str) -> tuple:
@@ -1344,6 +1445,7 @@ def handle_portal_get(route: str, qs: dict, headers, deps: dict):
                     "maxExits": int(r["max_exits"] or 3),
                     "cameraViolations": int(r["camera_violations"] or 0),
                     "cameraSimulated": bool(r["camera_simulated"]),
+                    "hasCamera": bool(not r["camera_simulated"] and r["camera_state"] != "off"),
                     "cameraState": r["camera_state"] or "ok",
                     "cameraStatusText": r["camera_status_text"] or "",
                     "lastEventText": r["last_event_text"] or "",
@@ -1377,6 +1479,50 @@ def handle_portal_get(route: str, qs: dict, headers, deps: dict):
                 },
                 None,
             )
+
+        if route == "portal/rtc-teacher-poll":
+            school_code = (qs.get("schoolCode") or [""])[0].strip()
+            guru_name = (qs.get("guruName") or [""])[0].strip()
+            nip = (qs.get("nip") or [""])[0].strip()
+            viewer_id = (qs.get("viewerId") or [""])[0].strip()[:64]
+            try:
+                since_id = int((qs.get("sinceId") or ["0"])[0])
+            except ValueError:
+                since_id = 0
+            sid, _, _, err_msg = _resolve_school_for_guru(
+                conn, mode, school_code, guru_name, nip
+            )
+            if err_msg:
+                return 401, {"error": err_msg}, None
+            if not viewer_id:
+                return 400, {"error": "viewerId wajib diisi."}, None
+            signals = _fetch_rtc_signals(conn, mode, sid, "student", since_id, viewer_id=viewer_id)
+            return 200, {"signals": signals}, None
+
+        if route == "portal/rtc-student-poll":
+            school_code = (qs.get("schoolCode") or [""])[0].strip()
+            student_name = (qs.get("studentName") or [""])[0].strip()
+            nisn = (qs.get("nisn") or [""])[0].strip()
+            try:
+                schedule_id = int((qs.get("scheduleId") or ["0"])[0])
+                since_id = int((qs.get("sinceId") or ["0"])[0])
+            except ValueError:
+                schedule_id, since_id = 0, 0
+            sub_row = _get_school_by_code(conn, mode, school_code)
+            if not sub_row or schedule_id <= 0 or not student_name or not nisn:
+                return 400, {"error": "Parameter poll RTC siswa tidak valid."}, None
+            sid = sub_row["id"]
+            live_row = conn.execute(
+                _sql(
+                    mode,
+                    "SELECT id FROM portal_live_sessions WHERE school_id = ? AND schedule_id = ? AND student_name_key = ? AND nisn_key = ?",
+                ),
+                (sid, schedule_id, _norm_key(student_name), _norm_key(nisn)),
+            ).fetchone()
+            if not live_row:
+                return 200, {"signals": [], "sessionId": 0}, None
+            signals = _fetch_rtc_signals(conn, mode, sid, "teacher", since_id, session_id=int(live_row["id"]))
+            return 200, {"signals": signals, "sessionId": int(live_row["id"])}, None
 
         if route == "portal/submission-detail":
             school_code = (qs.get("schoolCode") or [""])[0].strip()
@@ -1534,8 +1680,12 @@ def handle_portal_post(route: str, headers, body: dict, deps: dict):
             cam_txt = str(body.get("cameraStatusText") or "").strip()[:120]
             ev_txt = str(body.get("lastEventText") or "").strip()[:180]
             snap_val = str(body.get("latestSnapshot") or "").strip()
-            if not snap_val.startswith("data:image/") or len(snap_val) > 160000:
+            if not snap_val.startswith("data:image/") or len(snap_val) > 240000:
                 snap_val = ""
+            try:
+                since_sig_id = int(body.get("sinceSignalId") or 0)
+            except (TypeError, ValueError):
+                since_sig_id = 0
             now_str = _utc_iso()
 
             existing = conn.execute(
@@ -1547,6 +1697,7 @@ def handle_portal_post(route: str, headers, body: dict, deps: dict):
             ).fetchone()
 
             if existing:
+                live_session_id = int(existing["id"])
                 final_snap = snap_val if snap_val else (existing["latest_snapshot"] or "")
                 conn.execute(
                     _sql(
@@ -1582,53 +1733,119 @@ def handle_portal_post(route: str, headers, body: dict, deps: dict):
                         ev_txt,
                         final_snap,
                         now_str,
-                        existing["id"],
+                        live_session_id,
                     ),
                 )
             else:
-                conn.execute(
-                    _sql(
-                        mode,
-                        """
-                        INSERT INTO portal_live_sessions (
-                            school_id, schedule_id, teacher_nip, subject_name, grade,
-                            student_name, student_name_key, nisn, nisn_key,
-                            status, current_question, answered_count, flagged_count,
-                            total_questions, remaining_seconds, exit_count, max_exits,
-                            camera_violations, camera_simulated, camera_state,
-                            camera_status_text, last_event_text, latest_snapshot, updated_at
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                        """,
-                    ),
-                    (
-                        sid,
-                        schedule_id,
-                        sched["teacher_nip"] or "",
-                        sched["subject_name"],
-                        subm_grade,
-                        student_name,
-                        sn_key,
-                        nisn,
-                        ni_key,
-                        status_val,
-                        cur_q,
-                        ans_cnt,
-                        flg_cnt,
-                        tot_q,
-                        rem_sec,
-                        ex_cnt,
-                        max_ex,
-                        cam_viol,
-                        cam_sim,
-                        cam_state,
-                        cam_txt,
-                        ev_txt,
-                        snap_val,
-                        now_str,
-                    ),
+                ins_live_sql = _sql(
+                    mode,
+                    """
+                    INSERT INTO portal_live_sessions (
+                        school_id, schedule_id, teacher_nip, subject_name, grade,
+                        student_name, student_name_key, nisn, nisn_key,
+                        status, current_question, answered_count, flagged_count,
+                        total_questions, remaining_seconds, exit_count, max_exits,
+                        camera_violations, camera_simulated, camera_state,
+                        camera_status_text, last_event_text, latest_snapshot, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
                 )
+                ins_live_params = (
+                    sid,
+                    schedule_id,
+                    sched["teacher_nip"] or "",
+                    sched["subject_name"],
+                    subm_grade,
+                    student_name,
+                    sn_key,
+                    nisn,
+                    ni_key,
+                    status_val,
+                    cur_q,
+                    ans_cnt,
+                    flg_cnt,
+                    tot_q,
+                    rem_sec,
+                    ex_cnt,
+                    max_ex,
+                    cam_viol,
+                    cam_sim,
+                    cam_state,
+                    cam_txt,
+                    ev_txt,
+                    snap_val,
+                    now_str,
+                )
+                if mode == "postgres":
+                    row_live = conn.execute(ins_live_sql + " RETURNING id", ins_live_params).fetchone()
+                    live_session_id = int(row_live["id"])
+                else:
+                    cur_live = conn.cursor()
+                    cur_live.execute(ins_live_sql, ins_live_params)
+                    live_session_id = int(cur_live.lastrowid)
             conn.commit()
-            return 200, {"ok": True, "updatedAt": now_str}, None
+            rtc_signals = _fetch_rtc_signals(conn, mode, sid, "teacher", since_sig_id, session_id=live_session_id)
+            return 200, {"ok": True, "updatedAt": now_str, "sessionId": live_session_id, "rtcSignals": rtc_signals}, None
+
+        # ---- WEBRTC LIVE STREAM SIGNALING (GURU & SISWA) ----
+        if route == "portal/rtc-teacher-signal":
+            school_code = str(body.get("schoolCode") or "").strip()
+            guru_name = str(body.get("guruName") or "").strip()
+            nip = str(body.get("nip") or "").strip()
+            viewer_id = str(body.get("viewerId") or "").strip()[:64]
+            signal_type = str(body.get("signalType") or "").strip().lower()[:16]
+            try:
+                session_id = int(body.get("sessionId") or 0)
+            except (TypeError, ValueError):
+                session_id = 0
+            sid, _, matched_teachers, err_msg = _resolve_school_for_guru(
+                conn, mode, school_code, guru_name, nip
+            )
+            if err_msg:
+                return 401, {"error": err_msg}, None
+            if session_id <= 0 or not viewer_id or signal_type not in ("offer", "ice", "bye"):
+                return 400, {"error": "Data signaling WebRTC guru tidak valid."}, None
+            live_row = _resolve_guru_owned_live_session(conn, mode, sid, guru_name, nip, matched_teachers, session_id)
+            if not live_row:
+                return 404, {"error": "Sesi live siswa tidak ditemukan."}, None
+            _prune_stale_rtc_signals(conn, mode, sid)
+            if signal_type in ("offer", "bye"):
+                conn.execute(
+                    _sql(mode, "DELETE FROM portal_rtc_signals WHERE school_id = ? AND session_id = ? AND viewer_id = ?"),
+                    (sid, session_id, viewer_id),
+                )
+            sig_id = _insert_rtc_signal(conn, mode, sid, session_id, viewer_id, "teacher", signal_type, body.get("payload") or {})
+            conn.commit()
+            return 200, {"ok": True, "id": sig_id}, None
+
+        if route == "portal/rtc-student-signal":
+            school_code = str(body.get("schoolCode") or "").strip()
+            student_name = str(body.get("studentName") or "").strip()
+            nisn = str(body.get("nisn") or "").strip()
+            viewer_id = str(body.get("viewerId") or "").strip()[:64]
+            signal_type = str(body.get("signalType") or "").strip().lower()[:16]
+            try:
+                schedule_id = int(body.get("scheduleId") or 0)
+            except (TypeError, ValueError):
+                schedule_id = 0
+            sub_row = _get_school_by_code(conn, mode, school_code)
+            if not sub_row or schedule_id <= 0 or not student_name or not nisn or not viewer_id or signal_type not in ("answer", "ice", "bye"):
+                return 400, {"error": "Data signaling WebRTC siswa tidak valid."}, None
+            sid = sub_row["id"]
+            live_row = conn.execute(
+                _sql(
+                    mode,
+                    "SELECT id FROM portal_live_sessions WHERE school_id = ? AND schedule_id = ? AND student_name_key = ? AND nisn_key = ?",
+                ),
+                (sid, schedule_id, _norm_key(student_name), _norm_key(nisn)),
+            ).fetchone()
+            if not live_row:
+                return 404, {"error": "Sesi live siswa belum aktif."}, None
+            session_id = int(live_row["id"])
+            _prune_stale_rtc_signals(conn, mode, sid)
+            sig_id = _insert_rtc_signal(conn, mode, sid, session_id, viewer_id, "student", signal_type, body.get("payload") or {})
+            conn.commit()
+            return 200, {"ok": True, "id": sig_id, "sessionId": session_id}, None
 
         # ---- SUBMIT JAWABAN SISWA DARI PORTAL SISWA ----
         if route == "portal/student-exam-submit":
@@ -1782,7 +1999,19 @@ def handle_portal_post(route: str, headers, body: dict, deps: dict):
                 cur = conn.cursor()
                 cur.execute(insert_sql, params)
                 subm_id = cur.lastrowid
-            # Hapus sesi live aktif karena siswa sudah selesai & masuk ke Rekapitulasi
+            # Hapus sesi live aktif & sinyal WebRTC karena siswa sudah selesai & masuk ke Rekapitulasi
+            live_rows_to_del = conn.execute(
+                _sql(
+                    mode,
+                    "SELECT id FROM portal_live_sessions WHERE school_id = ? AND schedule_id = ? AND student_name_key = ? AND nisn_key = ?",
+                ),
+                (sid, schedule_id, _norm_key(student_name), _norm_key(nisn)),
+            ).fetchall()
+            for lr in live_rows_to_del:
+                conn.execute(
+                    _sql(mode, "DELETE FROM portal_rtc_signals WHERE school_id = ? AND session_id = ?"),
+                    (sid, int(lr["id"])),
+                )
             conn.execute(
                 _sql(
                     mode,
