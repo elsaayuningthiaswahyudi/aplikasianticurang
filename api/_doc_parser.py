@@ -12,6 +12,7 @@ import html.parser
 import io
 import json
 import os
+import posixpath
 import re
 import xml.etree.ElementTree as ET
 import zipfile
@@ -28,6 +29,46 @@ MIME_BY_EXT = {
 }
 
 OPT_INDEX = {"A": 0, "B": 1, "C": 2, "D": 3, "E": 4}
+
+
+def _detect_format(file_name: str, raw_bytes: bytes) -> str:
+    ext = os.path.splitext(file_name or "")[1].lower()
+    head = raw_bytes[:512].lstrip()
+    head_low = head.lower()
+
+    if ext == ".pdf" or head.startswith(b"%PDF-"):
+        return ".pdf"
+    if ext == ".docx":
+        return ".docx"
+    if ext == ".doc":
+        if head.startswith(b"PK\x03\x04"):
+            return ".docx"
+        if b"<html" in head_low or b"<!doctype" in head_low or b"mime-version:" in head_low:
+            return ".html"
+        if head.startswith(b"{\\rtf"):
+            return ".rtf"
+        return ".doc"
+    if ext == ".rtf" or head.startswith(b"{\\rtf"):
+        return ".rtf"
+    if ext in (".html", ".htm"):
+        return ".html"
+    if ext == ".json":
+        return ".json"
+    if ext == ".csv":
+        return ".csv"
+    if ext in (".txt", ".md"):
+        return ext
+
+    # Auto-detect by magic bytes when filename from mobile picker lacks extension
+    if head.startswith(b"PK\x03\x04"):
+        return ".docx"
+    if head.startswith(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"):
+        return ".doc"
+    if head_low.startswith(b"<!doctype") or head_low.startswith(b"<html"):
+        return ".html"
+    if head.startswith(b"{") or head.startswith(b"["):
+        return ".json"
+    return ext or ".txt"
 
 
 def _split_inline_options(line: str) -> list:
@@ -53,8 +94,12 @@ def _parse_blocks_to_questions(blocks: list) -> tuple:
     in_key_section = False
     cur = None
 
+    pending_q_num = None
+    pending_opt_mark = False
+
     def flush_current():
-        nonlocal cur
+        nonlocal cur, pending_opt_mark
+        pending_opt_mark = False
         if cur is None:
             return
         if cur["q"] and len(cur["options"]) >= 2:
@@ -89,6 +134,7 @@ def _parse_blocks_to_questions(blocks: list) -> tuple:
         # Cek apakah memasuki bagian Kunci Jawaban di akhir dokumen
         if re.match(r"^(?:kunci\s+jawaban|daftar\s+kunci|jawaban\s+benar)\s*[:\-]?\s*$", raw_text, re.I):
             flush_current()
+            pending_q_num = None
             in_key_section = True
             continue
 
@@ -100,16 +146,51 @@ def _parse_blocks_to_questions(blocks: list) -> tuple:
             continue
 
         for line in _split_inline_options(raw_text):
+            # Jika baris sebelumnya berupa nomor soal berdiri sendiri ("1." atau "No. 1")
+            if pending_q_num is not None:
+                if not re.match(r"^(?:[A-Ea-e][.)]|\([A-Ea-e]\))\s*", line):
+                    flush_current()
+                    cur = {
+                        "num": pending_q_num,
+                        "q": line,
+                        "options": [],
+                        "answer": -1,
+                        "images": list(pending_images),
+                    }
+                    pending_images.clear()
+                    pending_q_num = None
+                    continue
+                pending_q_num = None
+
+            # Jika baris sebelumnya berupa huruf opsi berdiri sendiri ("A." / "B)")
+            if pending_opt_mark and cur is not None:
+                pending_opt_mark = False
+                opt_text = line
+                is_marked_correct = False
+                if re.search(r"(?:\s*\*|\s*\(benar\)|\s*\[benar\])$", opt_text, re.I):
+                    is_marked_correct = True
+                    opt_text = re.sub(r"(?:\s*\*|\s*\(benar\)|\s*\[benar\])$", "", opt_text, flags=re.I).strip()
+                idx_pos = len(cur["options"])
+                cur["options"].append(opt_text)
+                if is_marked_correct:
+                    cur["answer"] = idx_pos
+                continue
+
             # 1. Baris Kunci Jawaban untuk soal aktif
             key_match = re.match(r"^(?:kunci(?:\s+jawaban)?|jawaban|kj)\s*[:=\-]\s*([A-Ea-e])\b", line, re.I)
             if key_match and cur is not None:
-                cur["answer"] = OPT_INDEX[key_match.group(1).upper()]
+                cur["answer"] = OPT_INDEX[key_match[1].upper()]
+                continue
+
+            # Nomor soal berdiri sendiri pada tabel Word / PDF ("1." atau "1)" atau "No. 1")
+            bare_q = re.match(r"^(?:(?:no|soal)\.?\s*)?(\d+)\s*[.):\-]\s*$", line, re.I)
+            if bare_q and len(line) <= 12:
+                pending_q_num = int(bare_q.group(1))
                 continue
 
             # 2. Baris Nomor Soal Baru: "1. ...", "1) ...", "No. 1 ...", "Soal 1: ..."
             q_match = re.match(r"^(?:(?:no|soal)\.?\s*)?(\d+)\s*[.):\-]\s+(.+)$", line, re.I)
             if q_match and not re.match(r"^[A-Ea-e][.)]\s+", line):
-                # Cek apakah ini sebenarnya pasangan kunci jawaban singkat di akhir dokumen ("1. B")
                 q_body = q_match.group(2).strip()
                 if len(q_body) == 1 and q_body.upper() in OPT_INDEX and cur is None and len(questions) > 0:
                     bottom_keys[int(q_match.group(1))] = OPT_INDEX[q_body.upper()]
@@ -125,11 +206,16 @@ def _parse_blocks_to_questions(blocks: list) -> tuple:
                 pending_images.clear()
                 continue
 
+            # Huruf opsi berdiri sendiri pada tabel ("A." / "B)")
+            bare_opt = re.match(r"^(?:([A-Ea-e])[.)]|\(([A-Ea-e])\))\s*$", line)
+            if bare_opt and cur is not None:
+                pending_opt_mark = True
+                continue
+
             # 3. Baris Pilihan Jawaban (A/B/C/D/E)
             opt_match = re.match(r"^(\*?)\s*(?:([A-Ea-e])[.)]|\(([A-Ea-e])\))\s+(.+)$", line)
             if opt_match and cur is not None:
                 star_prefix = bool(opt_match.group(1))
-                letter = (opt_match.group(2) or opt_match.group(3)).upper()
                 opt_text = opt_match.group(4).strip()
                 is_marked_correct = star_prefix
                 if re.search(r"(?:\s*\*|\s*\(benar\)|\s*\[benar\])$", opt_text, re.I):
@@ -145,7 +231,6 @@ def _parse_blocks_to_questions(blocks: list) -> tuple:
             if cur is not None and len(cur["options"]) == 0:
                 cur["q"] = (cur["q"] + "\n" + line).strip()
             elif cur is not None and len(cur["options"]) > 0:
-                # Lanjutan teks opsi terakhir jika terputus baris
                 cur["options"][-1] = (cur["options"][-1] + " " + line).strip()
 
     flush_current()
@@ -184,16 +269,18 @@ def _extract_docx_blocks(raw_bytes: bytes) -> tuple:
 
         # Baca pemetaan relasi rId -> file media
         rels_map = {}
+        name_lookup = {n.lower(): n for n in zf.namelist()}
         rels_path = "word/_rels/document.xml.rels"
         if rels_path in zf.namelist():
             rels_root = ET.fromstring(zf.read(rels_path))
             for rel in rels_root:
                 rid = rel.attrib.get("Id")
-                target = rel.attrib.get("Target", "")
+                target = rel.attrib.get("Target", "").replace("\\", "/")
                 if rid and target:
-                    norm_target = target.lstrip("/")
-                    if not norm_target.startswith("word/"):
-                        norm_target = "word/" + norm_target
+                    if target.startswith("/"):
+                        norm_target = target.lstrip("/")
+                    else:
+                        norm_target = posixpath.normpath(posixpath.join("word", target))
                     rels_map[rid] = norm_target
 
         media_cache = {}
@@ -205,15 +292,16 @@ def _extract_docx_blocks(raw_bytes: bytes) -> tuple:
             if rid in media_cache:
                 return media_cache[rid]
             media_path = rels_map[rid]
-            if media_path not in zf.namelist():
+            real_path = media_path if media_path in zf.namelist() else name_lookup.get(media_path.lower())
+            if not real_path:
                 return None
-            ext = os.path.splitext(media_path)[1].lower()
+            ext = os.path.splitext(real_path)[1].lower()
             mime = MIME_BY_EXT.get(ext)
             if not mime:
                 unsupported_img_count += 1
                 media_cache[rid] = None
                 return None
-            img_bytes = zf.read(media_path)
+            img_bytes = zf.read(real_path)
             b64 = base64.b64encode(img_bytes).decode("ascii")
             data_url = f"data:{mime};base64,{b64}"
             media_cache[rid] = data_url
@@ -327,52 +415,266 @@ class _HTMLBlockExtractor(html.parser.HTMLParser):
         self._flush_text()
 
 
+def _iter_pdf_streams(raw_bytes: bytes):
+    """Memindai pasangan (dict_bytes, stream_bytes) PDF dengan dukungan dict bersarang <<...>>."""
+    pos = 0
+    total = len(raw_bytes)
+    while pos < total:
+        idx = raw_bytes.find(b"stream", pos)
+        if idx < 0:
+            break
+        after_kw = idx + 6
+        if after_kw < total and raw_bytes[after_kw:after_kw + 2] == b"\r\n":
+            data_start = after_kw + 2
+        elif after_kw < total and raw_bytes[after_kw:after_kw + 1] in (b"\n", b"\r"):
+            data_start = after_kw + 1
+        else:
+            pos = idx + 6
+            continue
+
+        # Pastikan sebelum keyword 'stream' memang akhir kamus '>>'
+        prefix_window = raw_bytes[max(0, idx - 64):idx].rstrip()
+        if not prefix_window.endswith(b">>"):
+            pos = data_start
+            continue
+
+        # Ambil header dictionary di sekitar stream
+        dict_start = raw_bytes.rfind(b"obj", max(0, idx - 2048), idx)
+        header_b = raw_bytes[(dict_start + 3 if dict_start >= 0 else max(0, idx - 1024)):idx]
+
+        end_idx = raw_bytes.find(b"endstream", data_start)
+        if end_idx < 0:
+            break
+        stream_b = raw_bytes[data_start:end_idx]
+        if stream_b.endswith(b"\r\n"):
+            stream_b = stream_b[:-2]
+        elif stream_b.endswith((b"\n", b"\r")):
+            stream_b = stream_b[:-1]
+
+        yield header_b, stream_b
+        pos = end_idx + 9
+
+
+def _parse_tounicode_cmap(text_cmap: str, cmap_dict: dict):
+    """Mengekstrak pemetaan hex glyph -> Unicode dari stream ToUnicode PDF."""
+    for blk in re.findall(r"beginbfchar(.*?)endbfchar", text_cmap, re.S):
+        for src_hex, dst_hex in re.findall(r"<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>", blk):
+            try:
+                cmap_dict[src_hex.upper()] = bytes.fromhex(dst_hex).decode("utf-16-be", errors="ignore")
+            except Exception:
+                pass
+    for blk in re.findall(r"beginbfrange(.*?)endbfrange", text_cmap, re.S):
+        for line in blk.splitlines():
+            m_arr = re.match(r"^\s*<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>\s*\[(.+)\]", line)
+            if m_arr:
+                start_code = int(m_arr.group(1), 16)
+                end_code = int(m_arr.group(2), 16)
+                w = len(m_arr.group(1))
+                vals = re.findall(r"<([0-9A-Fa-f]+)>", m_arr.group(3))
+                for offset, d_hex in enumerate(vals):
+                    if start_code + offset > end_code:
+                        break
+                    try:
+                        cmap_dict[f"{start_code + offset:0{w}X}"] = bytes.fromhex(d_hex).decode("utf-16-be", errors="ignore")
+                    except Exception:
+                        pass
+                continue
+            m_rng = re.match(r"^\s*<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>", line)
+            if m_rng:
+                start_code = int(m_rng.group(1), 16)
+                end_code = int(m_rng.group(2), 16)
+                dst_code = int(m_rng.group(3), 16)
+                w = len(m_rng.group(1))
+                dw = len(m_rng.group(3))
+                if end_code - start_code <= 512:
+                    for offset in range(end_code - start_code + 1):
+                        cur_hex = f"{start_code + offset:0{w}X}"
+                        d_hex = f"{dst_code + offset:0{dw}X}"
+                        try:
+                            cmap_dict[cur_hex] = bytes.fromhex(d_hex).decode("utf-16-be", errors="ignore")
+                        except Exception:
+                            pass
+
+
+def _decode_pdf_literal(p: str) -> str:
+    p = p.replace("\\r\\n", "\n").replace("\\n", "\n").replace("\\r", "\n").replace("\\t", " ")
+    p = p.replace("\\(", "(").replace("\\)", ")").replace("\\\\", "\\")
+    p = re.sub(r"\\([0-7]{1,3})", lambda m: chr(int(m.group(1), 8)), p)
+    return p
+
+
+def _decode_pdf_hex(hex_str: str, cmap: dict) -> str:
+    clean = re.sub(r"\s+", "", hex_str or "").upper()
+    if not clean:
+        return ""
+    if clean.startswith("FEFF") and len(clean) >= 8 and len(clean) % 4 == 0:
+        try:
+            return bytes.fromhex(clean[4:]).decode("utf-16-be", errors="ignore")
+        except Exception:
+            pass
+    if cmap and len(clean) % 4 == 0:
+        out4 = []
+        hits4 = 0
+        for i in range(0, len(clean), 4):
+            code = clean[i:i + 4]
+            if code in cmap:
+                out4.append(cmap[code])
+                hits4 += 1
+            else:
+                v = int(code, 16)
+                if 32 <= v <= 126:
+                    out4.append(chr(v))
+        if hits4 > 0:
+            return "".join(out4)
+    if cmap and len(clean) % 2 == 0:
+        out2 = []
+        hits2 = 0
+        for i in range(0, len(clean), 2):
+            code = clean[i:i + 2]
+            if code in cmap:
+                out2.append(cmap[code])
+                hits2 += 1
+            else:
+                v = int(code, 16)
+                if 32 <= v <= 126:
+                    out2.append(chr(v))
+        if hits2 > 0:
+            return "".join(out2)
+    try:
+        raw = bytes.fromhex(clean)
+        txt = raw.decode("latin-1", errors="ignore")
+        if sum(1 for c in txt if 32 <= ord(c) <= 126) >= max(1, len(txt) // 2):
+            return txt
+    except Exception:
+        pass
+    return ""
+
+
 def _extract_pdf_blocks(raw_bytes: bytes) -> tuple:
     """
     Ekstraktor PDF murni stdlib Python:
-    - Mendekompresi stream FlateDecode untuk membaca operator teks Tj/TJ.
-    - Mengekstrak gambar JPEG tertanam (/DCTDecode) bila ada.
+    - Mendekompresi stream FlateDecode + memetakan ToUnicode CMap (PDF Word/Google Docs/WPS).
+    - Membaca operator teks Tj/TJ (literal & hex) serta perpindahan baris Tm/Td/TD/T*.
+    - Mengekstrak gambar JPEG tertanam (/DCTDecode).
     """
     blocks = []
     warnings = []
-    streams = re.findall(rb"<<(.*?)>>\s*stream\r?\n(.*?)\r?\nendstream", raw_bytes, re.S)
+    cmap = {}
+    content_streams = []
+    image_blocks = []
 
-    for header_b, stream_b in streams:
-        # Ekstrak gambar JPEG tertanam langsung
+    for header_b, stream_b in _iter_pdf_streams(raw_bytes):
         if b"/Subtype /Image" in header_b or b"/Subtype/Image" in header_b:
-            if b"/DCTDecode" in header_b:
+            if b"/DCTDecode" in header_b and len(image_blocks) < 60:
                 b64 = base64.b64encode(stream_b).decode("ascii")
-                blocks.append({"type": "image", "dataUrl": f"data:image/jpeg;base64,{b64}"})
+                image_blocks.append({"type": "image", "dataUrl": f"data:image/jpeg;base64,{b64}"})
             continue
 
         content = stream_b
-        if b"/FlateDecode" in header_b:
+        if b"/FlateDecode" in header_b or b"/Fl" in header_b:
             try:
                 content = zlib.decompress(stream_b)
             except Exception:
-                continue
+                try:
+                    content = zlib.decompress(stream_b, -zlib.MAX_WBITS)
+                except Exception:
+                    continue
 
-        # Ekstrak literal string dalam kurung di blok teks BT..ET
-        if b"BT" in content or b"Tj" in content or b"TJ" in content:
-            try:
-                text_str = content.decode("latin-1", errors="ignore")
-            except Exception:
-                continue
-            for tm in re.findall(r"BT(.*?)ET", text_str, re.S):
-                # Ambil string (...) sebelum Tj atau di dalam [...] TJ
-                parts = re.findall(r"\(([^()\\]*(?:\\.[^()\\]*)*)\)", tm)
-                cleaned = []
-                for p in parts:
-                    p_dec = p.replace("\\(", "(").replace("\\)", ")").replace("\\\\", "\\")
-                    cleaned.append(p_dec)
-                line = "".join(cleaned).strip()
-                if line and len(line) >= 2:
-                    blocks.append({"type": "text", "text": line})
+        if b"beginbfchar" in content or b"beginbfrange" in content:
+            _parse_tounicode_cmap(content.decode("latin-1", errors="ignore"), cmap)
+        elif b"BT" in content or b"Tj" in content or b"TJ" in content:
+            content_streams.append(content.decode("latin-1", errors="ignore"))
+
+    for text_str in content_streams:
+        for tm in re.findall(r"BT(.*?)ET", text_str, re.S):
+            line_buf = []
+            tokens = re.findall(
+                r"\(([^()\\]*(?:\\.[^()\\]*)*)\)|<([0-9A-Fa-f\s]+)>|(T\*|Td|TD|Tm|'|\"|-?\d+(?:\.\d+)?)",
+                tm,
+            )
+            num_stack = []
+            for lit_s, hex_s, op_s in tokens:
+                if lit_s != "":
+                    line_buf.append(_decode_pdf_literal(lit_s))
+                    num_stack.clear()
+                elif hex_s != "":
+                    decoded_h = _decode_pdf_hex(hex_s, cmap)
+                    if decoded_h:
+                        line_buf.append(decoded_h)
+                    num_stack.clear()
+                elif op_s in ("T*", "Td", "TD", "Tm", "'", '"'):
+                    dy = 0.0
+                    if op_s in ("Td", "TD") and len(num_stack) >= 2:
+                        try:
+                            dy = abs(float(num_stack[-1]))
+                        except Exception:
+                            dy = 1.0
+                    elif op_s == "Tm":
+                        dy = 1.0
+                    elif op_s in ("T*", "'", '"'):
+                        dy = 1.0
+                    num_stack.clear()
+                    if dy > 0.5 or op_s in ("T*", "Tm", "'", '"'):
+                        joined = "".join(line_buf).strip()
+                        if joined:
+                            blocks.append({"type": "text", "text": joined})
+                        line_buf = []
+                    elif line_buf and not line_buf[-1].endswith(" "):
+                        line_buf.append(" ")
+                else:
+                    num_stack.append(op_s)
+                    if len(num_stack) > 8:
+                        num_stack.pop(0)
+            tail = "".join(line_buf).strip()
+            if tail:
+                blocks.append({"type": "text", "text": tail})
+
+    blocks.extend(image_blocks)
 
     if not blocks:
         warnings.append(
-            "PDF ini memakai font terenkode/gambar scan yang belum dapat dibaca otomatis tanpa converter. Disarankan ekspor dokumen ke Word (.docx) atau .txt/.html agar teks & gambar terbaca sempurna."
+            "PDF ini berisi gambar scan atau font khusus tanpa teks. Disarankan salin teks soal ke Impor Banyak Soal atau gunakan Word (.docx) / Teks (.txt) agar terbaca sempurna."
         )
+    return blocks, warnings
+
+
+def _extract_rtf_blocks(raw_bytes: bytes) -> list:
+    txt = raw_bytes.decode("latin-1", errors="ignore")
+    txt = re.sub(r"\{\\\*[^{}]*\}", "", txt)
+    txt = re.sub(r"\{\\(?:fonttbl|colortbl|stylesheet|info|pict|object)[^{}]*(?:\{[^{}]*\}[^{}]*)*\}", "", txt, flags=re.I)
+    txt = txt.replace("\\par", "\n").replace("\\line", "\n").replace("\\tab", " ")
+    txt = re.sub(r"\\'([0-9a-fA-F]{2})", lambda m: bytes.fromhex(m.group(1)).decode("cp1252", errors="ignore"), txt)
+    txt = re.sub(r"\\[a-zA-Z]+-?\d*\s?", "", txt)
+    txt = txt.replace("{", "").replace("}", "")
+    return [{"type": "text", "text": ln.strip()} for ln in txt.splitlines() if ln.strip()]
+
+
+def _extract_legacy_doc_blocks(raw_bytes: bytes) -> tuple:
+    """Ekstraktor teks dasar untuk file Word .doc lama (OLE2 biner)."""
+    lines = []
+    # Ekstrak potongan teks UTF-16LE (standar internal Microsoft Word .doc)
+    utf16_chunks = re.findall(rb"(?:[\x20-\x7e\n\r\t]\x00){4,}", raw_bytes)
+    for ch in utf16_chunks:
+        try:
+            decoded = ch.decode("utf-16-le", errors="ignore")
+            for ln in re.split(r"[\r\n\x07\x0b\x0c]+", decoded):
+                s = ln.strip()
+                if len(s) >= 2:
+                    lines.append(s)
+        except Exception:
+            pass
+    if len(lines) < 3:
+        ascii_chunks = re.findall(rb"[\x20-\x7e\r\n]{6,}", raw_bytes)
+        for ch in ascii_chunks:
+            decoded = ch.decode("cp1252", errors="ignore")
+            for ln in re.split(r"[\r\n]+", decoded):
+                s = ln.strip()
+                if len(s) >= 2 and not re.match(r"^(?:Microsoft|Root Entry|WordDocument|CompObj|\d+Table)$", s, re.I):
+                    lines.append(s)
+    blocks = [{"type": "text", "text": ln} for ln in lines]
+    warnings = []
+    if not blocks:
+        warnings.append("File .doc lama terenkripsi/tidak mengandung teks terbaca. Simpan ulang sebagai .docx, .pdf, atau .txt lalu unggah kembali.")
     return blocks, warnings
 
 
@@ -422,12 +724,25 @@ def parse_document_file(file_name: str, file_base64: str) -> dict:
     except Exception as exc:
         raise ValueError(f"File base64 tidak valid: {exc}")
 
-    ext = os.path.splitext(file_name)[1].lower()
+    ext = _detect_format(file_name, raw_bytes)
     warnings = []
 
     if ext == ".docx":
         blocks, doc_warnings = _extract_docx_blocks(raw_bytes)
         warnings.extend(doc_warnings)
+        questions, parse_warnings = _parse_blocks_to_questions(blocks)
+        warnings.extend(parse_warnings)
+        return {"questions": questions, "warnings": warnings}
+
+    if ext == ".doc":
+        blocks, doc_warnings = _extract_legacy_doc_blocks(raw_bytes)
+        warnings.extend(doc_warnings)
+        questions, parse_warnings = _parse_blocks_to_questions(blocks)
+        warnings.extend(parse_warnings)
+        return {"questions": questions, "warnings": warnings}
+
+    if ext == ".rtf":
+        blocks = _extract_rtf_blocks(raw_bytes)
         questions, parse_warnings = _parse_blocks_to_questions(blocks)
         warnings.extend(parse_warnings)
         return {"questions": questions, "warnings": warnings}

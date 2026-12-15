@@ -164,6 +164,8 @@ window.SchoolPortal = (function () {
     tQSummaryTitle: document.getElementById('t-q-summary-title'),
     tQCountLabel: document.getElementById('t-q-count-label'),
     tQuestionsList: document.getElementById('t-questions-list'),
+    btnTQuickSaveAll: document.getElementById('btn-t-quick-save-all'),
+    tQuickSaveStatus: document.getElementById('t-quick-save-status'),
 
     btnPgSaveAll: document.getElementById('btn-pg-save-all'),
     pgSaveStatus: document.getElementById('pg-save-status'),
@@ -990,9 +992,17 @@ window.SchoolPortal = (function () {
     }
 
     el.btnPgSaveAll.disabled = true;
+    if (el.btnTQuickSaveAll) el.btnTQuickSaveAll.disabled = true;
     const origText = el.btnPgSaveAll.textContent;
-    el.pgSaveStatus.textContent = '⏳ Menyimpan soal ke server sekolah...';
-    el.pgSaveStatus.style.color = '#64748b';
+    const setSaveMsg = (msg, color) => {
+      el.pgSaveStatus.textContent = msg;
+      el.pgSaveStatus.style.color = color;
+      if (el.tQuickSaveStatus) {
+        el.tQuickSaveStatus.textContent = msg;
+        el.tQuickSaveStatus.style.color = color;
+      }
+    };
+    setSaveMsg('⏳ Menyimpan soal ke server sekolah...', '#64748b');
     try {
       const fullPayload = JSON.stringify({
         schoolCode,
@@ -1030,7 +1040,9 @@ window.SchoolPortal = (function () {
         if (curChunk.length > 0) chunks.push(curChunk);
 
         for (let i = 0; i < chunks.length; i++) {
-          el.btnPgSaveAll.textContent = `⏳ Mengunggah (${i + 1}/${chunks.length})...`;
+          const progLabel = `⏳ Mengunggah (${i + 1}/${chunks.length})...`;
+          el.btnPgSaveAll.textContent = progLabel;
+          if (el.btnTQuickSaveAll) el.btnTQuickSaveAll.textContent = progLabel;
           await apiJson('/api/portal/guru-questions-save', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -1049,19 +1061,21 @@ window.SchoolPortal = (function () {
       }
 
       hasUnsavedChanges = false;
-      el.pgSaveStatus.textContent = `✅ ${currentQuestions.length} soal untuk ${subjectName} (${grade}) berhasil disimpan ke server sekolah!`;
-      el.pgSaveStatus.style.color = '#059669';
+      setSaveMsg(`✅ ${currentQuestions.length} soal untuk ${subjectName} (${grade}) berhasil disimpan ke server sekolah!`, '#059669');
 
       if (isGuruOnlyMode) await loadGuruBootstrap();
       else await loadOperatorData();
       renderGuruQuestionsList();
     } catch (err) {
-      el.pgSaveStatus.textContent = '❌ ' + err.message;
-      el.pgSaveStatus.style.color = '#dc2626';
+      setSaveMsg('❌ ' + err.message, '#dc2626');
       alert(err.message);
     } finally {
       el.btnPgSaveAll.disabled = false;
       el.btnPgSaveAll.textContent = origText;
+      if (el.btnTQuickSaveAll) {
+        el.btnTQuickSaveAll.disabled = false;
+        el.btnTQuickSaveAll.textContent = origText;
+      }
     }
   }
 
@@ -1360,7 +1374,7 @@ window.SchoolPortal = (function () {
     }
   }
 
-  function switchGuruSection(sectionKey) {
+  function switchGuruSection(sectionKey, shouldScroll = false) {
     const valid = ['subject', 'questions', 'publish'];
     const target = valid.includes(sectionKey) ? sectionKey : 'subject';
     if (el.guruNavItems) {
@@ -1372,6 +1386,12 @@ window.SchoolPortal = (function () {
       el.guruSectionPanels.forEach(panel => {
         panel.classList.toggle('hidden', panel.id !== `guru-section-${target}`);
       });
+    }
+    if (shouldScroll && window.innerWidth <= 940) {
+      const targetPanel = document.getElementById(`guru-section-${target}`);
+      if (targetPanel && typeof targetPanel.scrollIntoView === 'function') {
+        targetPanel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
     }
   }
 
@@ -1574,7 +1594,7 @@ window.SchoolPortal = (function () {
 
   if (el.guruNavItems) {
     el.guruNavItems.forEach(btn => {
-      btn.addEventListener('click', () => switchGuruSection(btn.dataset.guruSection));
+      btn.addEventListener('click', () => switchGuruSection(btn.dataset.guruSection, true));
     });
   }
 
@@ -1592,7 +1612,7 @@ window.SchoolPortal = (function () {
   if (el.guruGuideJumpButtons) {
     el.guruGuideJumpButtons.forEach(btn => {
       btn.addEventListener('click', () => {
-        switchGuruSection(btn.dataset.guruGuideJump);
+        switchGuruSection(btn.dataset.guruGuideJump, true);
       });
     });
   }
@@ -2194,11 +2214,11 @@ window.SchoolPortal = (function () {
   el.btnTRunFileImport.addEventListener('click', async () => {
     const file = el.tFileInput.files && el.tFileInput.files[0];
     if (!file) {
-      alert('Pilih file dokumen soal terlebih dahulu (.docx, .txt, .html, .csv, .json, atau .pdf).');
+      alert('Pilih file dokumen soal terlebih dahulu (.docx, .doc, .pdf, .txt, .html, .csv, .json, atau .rtf).');
       return;
     }
     el.btnTRunFileImport.disabled = true;
-    el.tFileFeedback.textContent = '⏳ Membaca isi file & mengekstrak gambar (jika ada)...';
+    el.tFileFeedback.textContent = '⏳ Membaca isi file & mengekstrak teks/gambar...';
     el.tFileFeedback.style.color = '#64748b';
     try {
       let res = null;
@@ -2206,30 +2226,40 @@ window.SchoolPortal = (function () {
         try {
           res = await window.DocClientParser.parseFile(file);
         } catch (clientErr) {
-          if (file.size > 2.5 * 1024 * 1024) throw clientErr;
+          if (file.size > 3.1 * 1024 * 1024) throw clientErr;
           res = null;
         }
       }
-      if (!res) {
-        if (file.size > 2.5 * 1024 * 1024) {
-          throw new Error('Ukuran file melebihi 2,5 MB untuk pemrosesan server. Gunakan format .docx atau .html.');
+      if (!res || ((res.questions || []).length === 0 && file.size <= 3.1 * 1024 * 1024)) {
+        if (file.size > 3.1 * 1024 * 1024 && !res) {
+          throw new Error('Ukuran file terlalu besar untuk diproses server (> 3 MB). Gunakan browser modern atau perkecil file.');
         }
-        const dataUrl = await readFileAsDataUrl(file);
-        res = await apiJson('/api/portal/guru-parse-file', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            schoolCode,
-            guruName,
-            nip: guruNip,
-            fileName: file.name,
-            fileBase64: dataUrl
-          })
-        });
+        if (file.size <= 3.1 * 1024 * 1024) {
+          let uploadName = String(file.name || 'dokumen').trim() || 'dokumen';
+          if (!uploadName.includes('.') && window.DocClientParser && window.DocClientParser.inferExtensionFromMime) {
+            const inf = window.DocClientParser.inferExtensionFromMime(file.type);
+            if (inf) uploadName += inf;
+          }
+          const dataUrl = await readFileAsDataUrl(file);
+          const serverRes = await apiJson('/api/portal/guru-parse-file', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              schoolCode,
+              guruName,
+              nip: guruNip,
+              fileName: uploadName,
+              fileBase64: dataUrl
+            })
+          });
+          if (!res || (serverRes.questions && serverRes.questions.length > 0)) {
+            res = serverRes;
+          }
+        }
       }
-      const parsed = res.questions || [];
+      const parsed = (res && res.questions) || [];
       if (parsed.length === 0) {
-        el.tFileFeedback.textContent = (res.warnings || []).join(' ') || 'Tidak ditemukan soal valid di file.';
+        el.tFileFeedback.textContent = (res && res.warnings ? res.warnings.join(' ') : '') || 'Tidak ditemukan soal valid di file.';
         el.tFileFeedback.style.color = '#d97706';
         return;
       }
@@ -2301,6 +2331,9 @@ window.SchoolPortal = (function () {
   });
 
   el.btnPgSaveAll.addEventListener('click', saveGuruQuestionsToServer);
+  if (el.btnTQuickSaveAll) {
+    el.btnTQuickSaveAll.addEventListener('click', saveGuruQuestionsToServer);
+  }
 
   if (el.btnPgGenToken) {
     el.btnPgGenToken.addEventListener('click', () => {

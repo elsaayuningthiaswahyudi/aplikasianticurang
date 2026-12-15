@@ -15,8 +15,8 @@
   <link
     href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
     rel="stylesheet" />
-  <link rel="preload" href="css/styles.css?v=20261215-4" as="style" />
-  <link rel="stylesheet" href="css/styles.css?v=20261215-4" />
+  <link rel="preload" href="css/styles.css?v=20261215-5" as="style" />
+  <link rel="stylesheet" href="css/styles.css?v=20261215-5" />
 </head>
 
 <body>
@@ -804,16 +804,15 @@
 
                   <!-- Form Unggah File Dokumen Soal -->
                   <div id="t-file-import-box" class="adm-subpanel hidden">
-                    <h4>📄 Tambah Soal dari File Dokumen (Word / Teks / HTML / CSV / JSON / PDF)</h4>
+                    <h4>📄 Tambah Soal dari File Dokumen (Word .docx/.doc / PDF / Teks / HTML / CSV / JSON / RTF)</h4>
                     <p class="muted" style="margin-bottom:10px;">
                       Unggah file dokumen berisi daftar soal bernomor (<code>1. ...</code>), pilihan <code>A. B. C. D.</code>,
                       dan baris <code>Kunci: B</code> (atau daftar kunci di bagian bawah dokumen). <strong>Jika ada gambar di
                         dalam file Word (.docx) atau HTML, gambar otomatis dimunculkan di soal dan ikut tersimpan.</strong>
                     </p>
                     <div class="file-upload-drop">
-                      <input id="t-file-input" type="file" accept=".docx,.txt,.md,.csv,.json,.html,.htm,.pdf" />
-                      <div class="muted" style="margin-top:6px;"><small>Format disarankan: Microsoft Word (<code>.docx</code>)
-                          atau Web Page (<code>.html</code>) untuk dukungan teks + gambar paling akurat.</small></div>
+                      <input id="t-file-input" type="file" />
+                      <div class="muted" style="margin-top:6px;"><small>Mendukung file dari HP maupun laptop: Word (<code>.docx</code> / <code>.doc</code>), <code>.pdf</code>, Web Page (<code>.html</code>), Teks (<code>.txt</code>), <code>.csv</code>, <code>.json</code>, dan <code>.rtf</code>.</small></div>
                     </div>
                     <div class="adm-form-footer" style="margin-top:10px;">
                       <label class="checkbox-label">
@@ -905,6 +904,12 @@ Kunci: C"></textarea>
                     <span id="t-q-count-label">Total: <strong>0 Soal</strong></span>
                   </div>
                   <div id="t-questions-list" class="adm-questions-list"></div>
+                  <div class="guru-q-footer-bar">
+                    <button id="btn-t-quick-save-all" type="button" class="btn btn-success">
+                      💾 Simpan Soal ke Server Sekolah
+                    </button>
+                    <p id="t-quick-save-status" class="cam-feedback" style="margin:0;"></p>
+                  </div>
                 </div>
               </div>
 
@@ -1579,16 +1584,16 @@ Kunci: C"></textarea>
     <span class="cursor-light-core"></span>
   </div>
 
-  <script defer src="js/subjects.js?v=20261215-4"></script>
-  <script defer src="js/alarm.js?v=20261215-4"></script>
-  <script defer src="js/camera-proctor.js?v=20261215-4"></script>
-  <script defer src="js/anti-cheat.js?v=20261215-4"></script>
-  <script defer src="js/billing.js?v=20261215-4"></script>
-  <script defer src="js/doc-client-parser.js?v=20261215-4"></script>
-  <script defer src="js/school-portal.js?v=20261215-4"></script>
-  <script defer src="js/student-portal.js?v=20261215-4"></script>
-  <script defer src="js/student-exam.js?v=20261215-4"></script>
-  <script defer src="js/main.js?v=20261215-4"></script>
+  <script defer src="js/subjects.js?v=20261215-5"></script>
+  <script defer src="js/alarm.js?v=20261215-5"></script>
+  <script defer src="js/camera-proctor.js?v=20261215-5"></script>
+  <script defer src="js/anti-cheat.js?v=20261215-5"></script>
+  <script defer src="js/billing.js?v=20261215-5"></script>
+  <script defer src="js/doc-client-parser.js?v=20261215-5"></script>
+  <script defer src="js/school-portal.js?v=20261215-5"></script>
+  <script defer src="js/student-portal.js?v=20261215-5"></script>
+  <script defer src="js/student-exam.js?v=20261215-5"></script>
+  <script defer src="js/main.js?v=20261215-5"></script>
 </body>
 
 </html>

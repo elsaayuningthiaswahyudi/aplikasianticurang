@@ -22,6 +22,63 @@ window.DocClientParser = (function () {
     return idx >= 0 ? String(name).slice(idx).toLowerCase() : '';
   }
 
+  function normZipPath(baseDir, relTarget) {
+    const cleanTarget = String(relTarget || '').replace(/\\/g, '/');
+    if (cleanTarget.startsWith('/')) return cleanTarget.replace(/^\/+/, '');
+    const parts = (baseDir ? baseDir.split('/') : []).concat(cleanTarget.split('/'));
+    const stack = [];
+    for (const seg of parts) {
+      if (!seg || seg === '.') continue;
+      if (seg === '..') stack.pop();
+      else stack.push(seg);
+    }
+    return stack.join('/');
+  }
+
+  function inferExtensionFromMime(mime) {
+    const m = String(mime || '').toLowerCase().split(';')[0].trim();
+    if (m === 'application/pdf') return '.pdf';
+    if (m === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') return '.docx';
+    if (m === 'application/msword') return '.doc';
+    if (m === 'application/rtf' || m === 'text/rtf') return '.rtf';
+    if (m === 'text/html' || m === 'application/xhtml+xml') return '.html';
+    if (m === 'text/csv' || m === 'application/vnd.ms-excel') return '.csv';
+    if (m === 'application/json') return '.json';
+    if (m === 'text/plain' || m === 'text/markdown') return '.txt';
+    return '';
+  }
+
+  function detectFormatFromBytes(fileName, fileType, arrayBuffer) {
+    let ext = getExt(fileName);
+    if (!ext) ext = inferExtensionFromMime(fileType);
+
+    const bytes = new Uint8Array(arrayBuffer);
+    let headStart = 0;
+    while (headStart < bytes.length && headStart < 64 && bytes[headStart] <= 32) headStart++;
+    const headLatin1 = new TextDecoder('latin1').decode(bytes.subarray(headStart, Math.min(bytes.length, headStart + 512)));
+    const headLow = headLatin1.toLowerCase();
+
+    if (ext === '.pdf' || headLatin1.startsWith('%PDF-')) return '.pdf';
+    if (ext === '.docx') return '.docx';
+    if (ext === '.doc') {
+      if (bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04) return '.docx';
+      if (headLow.includes('<html') || headLow.includes('<!doctype') || headLow.includes('mime-version:')) return '.html';
+      if (headLatin1.startsWith('{\\rtf')) return '.rtf';
+      return '.doc';
+    }
+    if (ext === '.rtf' || headLatin1.startsWith('{\\rtf')) return '.rtf';
+    if (ext === '.html' || ext === '.htm') return '.html';
+    if (ext === '.json') return '.json';
+    if (ext === '.csv') return '.csv';
+    if (ext === '.txt' || ext === '.md') return ext;
+
+    if (bytes.length >= 4 && bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04) return '.docx';
+    if (bytes.length >= 8 && bytes[0] === 0xd0 && bytes[1] === 0xcf && bytes[2] === 0x11 && bytes[3] === 0xe0) return '.doc';
+    if (headLow.startsWith('<!doctype') || headLow.startsWith('<html')) return '.html';
+    if (headLatin1.startsWith('{') || headLatin1.startsWith('[')) return '.json';
+    return ext || '.txt';
+  }
+
   function bytesToBase64(bytes) {
     let binary = '';
     const chunk = 0x8000;
@@ -102,6 +159,7 @@ window.DocClientParser = (function () {
     const cdOffset = view.getUint32(eocdOff + 16, true);
     const decoder = new TextDecoder('utf-8');
     const entries = {};
+    const entryByLower = {};
 
     let ptr = cdOffset;
     for (let idx = 0; idx < totalEntries && ptr + 46 <= bytes.length; idx++) {
@@ -116,16 +174,13 @@ window.DocClientParser = (function () {
       const fileName = decoder.decode(bytes.subarray(ptr + 46, ptr + 46 + nameLen));
       ptr += 46 + nameLen + extraLen + commentLen;
 
-      entries[fileName] = {
-        fileName,
-        method,
-        compSize,
-        localHeaderOff
-      };
+      const info = { fileName, method, compSize, localHeaderOff };
+      entries[fileName] = info;
+      entryByLower[fileName.toLowerCase()] = info;
     }
 
     async function getBytes(name) {
-      const entry = entries[name];
+      const entry = entries[name] || entryByLower[String(name || '').toLowerCase()];
       if (!entry) return null;
       const off = entry.localHeaderOff;
       if (view.getUint32(off, true) !== 0x04034b50) {
@@ -169,8 +224,11 @@ window.DocClientParser = (function () {
     const bottomKeys = {};
     let inKeySection = false;
     let cur = null;
+    let pendingQNum = null;
+    let pendingOptMark = false;
 
     function flushCurrent() {
+      pendingOptMark = false;
       if (!cur) return;
       if (cur.q && cur.options.length >= 2) {
         questions.push(cur);
@@ -201,6 +259,7 @@ window.DocClientParser = (function () {
 
       if (/^(?:kunci\s+jawaban|daftar\s+kunci|jawaban\s+benar)\s*[:\-]?\s*$/i.test(rawText)) {
         flushCurrent();
+        pendingQNum = null;
         inKeySection = true;
         continue;
       }
@@ -215,9 +274,46 @@ window.DocClientParser = (function () {
       }
 
       for (const line of splitInlineOptions(rawText)) {
+        if (pendingQNum !== null) {
+          if (!/^(?:[A-Ea-e][.)]|\([A-Ea-e]\))\s*/.test(line)) {
+            flushCurrent();
+            cur = {
+              num: pendingQNum,
+              q: line,
+              options: [],
+              answer: -1,
+              images: pendingImages.slice()
+            };
+            pendingImages = [];
+            pendingQNum = null;
+            continue;
+          }
+          pendingQNum = null;
+        }
+
+        if (pendingOptMark && cur) {
+          pendingOptMark = false;
+          let optText = line;
+          let isMarked = false;
+          if (/(?:\s*\*|\s*\(benar\)|\s*\[benar\])$/i.test(optText)) {
+            isMarked = true;
+            optText = optText.replace(/(?:\s*\*|\s*\(benar\)|\s*\[benar\])$/i, '').trim();
+          }
+          const idxPos = cur.options.length;
+          cur.options.push(optText);
+          if (isMarked) cur.answer = idxPos;
+          continue;
+        }
+
         const keyMatch = line.match(/^(?:kunci(?:\s+jawaban)?|jawaban|kj)\s*[:=\-]\s*([A-Ea-e])\b/i);
         if (keyMatch && cur) {
           cur.answer = OPT_INDEX[keyMatch[1].toUpperCase()];
+          continue;
+        }
+
+        const bareQ = line.match(/^(?:(?:no|soal)\.?\s*)?(\d+)\s*[.):\-]\s*$/i);
+        if (bareQ && line.length <= 12) {
+          pendingQNum = Number(bareQ[1]);
           continue;
         }
 
@@ -237,6 +333,12 @@ window.DocClientParser = (function () {
             images: pendingImages.slice()
           };
           pendingImages = [];
+          continue;
+        }
+
+        const bareOpt = line.match(/^(?:([A-Ea-e])[.)]|\(([A-Ea-e])\))\s*$/);
+        if (bareOpt && cur) {
+          pendingOptMark = true;
           continue;
         }
 
@@ -311,9 +413,7 @@ window.DocClientParser = (function () {
           const rid = node.getAttribute('Id');
           const target = node.getAttribute('Target') || '';
           if (rid && target) {
-            let norm = target.replace(/^\/+/, '');
-            if (!norm.startsWith('word/')) norm = 'word/' + norm;
-            relsMap[rid] = norm;
+            relsMap[rid] = normZipPath('word', target);
           }
         }
       }
@@ -526,28 +626,332 @@ window.DocClientParser = (function () {
     return { questions, warnings: [] };
   }
 
+  async function inflatePdfStream(compressedBytes) {
+    if (typeof DecompressionStream === 'undefined') {
+      throw new Error('Browser tidak mendukung DecompressionStream untuk membaca PDF besar secara lokal.');
+    }
+    try {
+      const ds = new DecompressionStream('deflate');
+      const stream = new Blob([compressedBytes]).stream().pipeThrough(ds);
+      return new Uint8Array(await new Response(stream).arrayBuffer());
+    } catch (e) {
+      const dsRaw = new DecompressionStream('deflate-raw');
+      const streamRaw = new Blob([compressedBytes]).stream().pipeThrough(dsRaw);
+      return new Uint8Array(await new Response(streamRaw).arrayBuffer());
+    }
+  }
+
+  function decodeUtf16BeBytes(bytes) {
+    let out = '';
+    for (let i = 0; i + 1 < bytes.length; i += 2) {
+      const code = (bytes[i] << 8) | bytes[i + 1];
+      if (code > 0) out += String.fromCharCode(code);
+    }
+    return out;
+  }
+
+  function hexToUtf16Be(hexStr) {
+    const clean = String(hexStr || '').replace(/\s+/g, '');
+    const arr = new Uint8Array(Math.floor(clean.length / 2));
+    for (let i = 0; i < arr.length; i++) {
+      arr[i] = parseInt(clean.slice(i * 2, i * 2 + 2), 16) || 0;
+    }
+    return decodeUtf16BeBytes(arr);
+  }
+
+  function parseToUnicodeCmap(cmapText, cmapObj) {
+    const bfcharBlocks = cmapText.match(/beginbfchar([\s\S]*?)endbfchar/g) || [];
+    for (const blk of bfcharBlocks) {
+      const re = /<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>/g;
+      let m;
+      while ((m = re.exec(blk)) !== null) {
+        cmapObj[m[1].toUpperCase()] = hexToUtf16Be(m[2]);
+      }
+    }
+    const bfrangeBlocks = cmapText.match(/beginbfrange([\s\S]*?)endbfrange/g) || [];
+    for (const blk of bfrangeBlocks) {
+      for (const line of blk.split(/\r?\n/)) {
+        const mArr = line.match(/^\s*<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>\s*\[(.+)\]/);
+        if (mArr) {
+          const start = parseInt(mArr[1], 16);
+          const end = parseInt(mArr[2], 16);
+          const w = mArr[1].length;
+          const vals = mArr[3].match(/<([0-9A-Fa-f]+)>/g) || [];
+          for (let off = 0; off < vals.length && start + off <= end; off++) {
+            const key = (start + off).toString(16).toUpperCase().padStart(w, '0');
+            cmapObj[key] = hexToUtf16Be(vals[off].slice(1, -1));
+          }
+          continue;
+        }
+        const mRng = line.match(/^\s*<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>/);
+        if (mRng) {
+          const start = parseInt(mRng[1], 16);
+          const end = parseInt(mRng[2], 16);
+          const dstStart = parseInt(mRng[3], 16);
+          const w = mRng[1].length;
+          const dw = mRng[3].length;
+          if (end - start <= 512) {
+            for (let off = 0; off <= end - start; off++) {
+              const key = (start + off).toString(16).toUpperCase().padStart(w, '0');
+              const dHex = (dstStart + off).toString(16).toUpperCase().padStart(dw, '0');
+              cmapObj[key] = hexToUtf16Be(dHex);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  function decodePdfLiteral(lit) {
+    return String(lit || '')
+      .replace(/\\r\\n|\\n|\\r/g, '\n')
+      .replace(/\\t/g, ' ')
+      .replace(/\\\(/g, '(')
+      .replace(/\\\)/g, ')')
+      .replace(/\\\\/g, '\\')
+      .replace(/\\([0-7]{1,3})/g, (_, oct) => String.fromCharCode(parseInt(oct, 8)));
+  }
+
+  function decodePdfHex(hexStr, cmap) {
+    const clean = String(hexStr || '').replace(/\s+/g, '').toUpperCase();
+    if (!clean) return '';
+    if (clean.startsWith('FEFF') && clean.length >= 8 && clean.length % 4 === 0) {
+      return hexToUtf16Be(clean.slice(4));
+    }
+    if (clean.length % 4 === 0) {
+      let out4 = '';
+      let hits4 = 0;
+      for (let i = 0; i < clean.length; i += 4) {
+        const code = clean.slice(i, i + 4);
+        if (cmap[code] !== undefined) {
+          out4 += cmap[code];
+          hits4++;
+        } else {
+          const v = parseInt(code, 16);
+          if (v >= 32 && v <= 126) out4 += String.fromCharCode(v);
+        }
+      }
+      if (hits4 > 0) return out4;
+    }
+    if (clean.length % 2 === 0) {
+      let out2 = '';
+      let hits2 = 0;
+      for (let i = 0; i < clean.length; i += 2) {
+        const code = clean.slice(i, i + 2);
+        if (cmap[code] !== undefined) {
+          out2 += cmap[code];
+          hits2++;
+        } else {
+          const v = parseInt(code, 16);
+          if (v >= 32 && v <= 126) out2 += String.fromCharCode(v);
+        }
+      }
+      if (hits2 > 0) return out2;
+      let asciiFallback = '';
+      let printable = 0;
+      for (let i = 0; i < clean.length; i += 2) {
+        const v = parseInt(clean.slice(i, i + 2), 16);
+        asciiFallback += String.fromCharCode(v);
+        if (v >= 32 && v <= 126) printable++;
+      }
+      if (printable >= Math.max(1, Math.floor(asciiFallback.length / 2))) return asciiFallback;
+    }
+    return '';
+  }
+
+  async function parsePdfArrayBuffer(arrayBuffer) {
+    const bytes = new Uint8Array(arrayBuffer);
+    const latin1 = new TextDecoder('latin1').decode(bytes);
+    const cmap = {};
+    const contentStreams = [];
+    const imageBlocks = [];
+    const blocks = [];
+
+    let pos = 0;
+    const total = bytes.length;
+    while (pos < total) {
+      const idx = latin1.indexOf('stream', pos);
+      if (idx < 0) break;
+      let dataStart = idx + 6;
+      if (bytes[dataStart] === 13 && bytes[dataStart + 1] === 10) dataStart += 2;
+      else if (bytes[dataStart] === 10 || bytes[dataStart] === 13) dataStart += 1;
+      else {
+        pos = idx + 6;
+        continue;
+      }
+      const prefixWindow = latin1.slice(Math.max(0, idx - 64), idx).trimEnd();
+      if (!prefixWindow.endsWith('>>')) {
+        pos = dataStart;
+        continue;
+      }
+      const objIdx = latin1.lastIndexOf('obj', idx);
+      const headerStr = latin1.slice(objIdx >= Math.max(0, idx - 2048) ? objIdx + 3 : Math.max(0, idx - 1024), idx);
+      const endIdx = latin1.indexOf('endstream', dataStart);
+      if (endIdx < 0) break;
+      let dataEnd = endIdx;
+      if (dataEnd >= 2 && bytes[dataEnd - 2] === 13 && bytes[dataEnd - 1] === 10) dataEnd -= 2;
+      else if (dataEnd >= 1 && (bytes[dataEnd - 1] === 10 || bytes[dataEnd - 1] === 13)) dataEnd -= 1;
+      pos = endIdx + 9;
+
+      const slice = bytes.subarray(dataStart, dataEnd);
+      if (/\/Subtype\s*\/Image/.test(headerStr)) {
+        if (headerStr.includes('/DCTDecode') && imageBlocks.length < 60) {
+          const rawUrl = `data:image/jpeg;base64,${bytesToBase64(slice)}`;
+          imageBlocks.push({ type: 'image', dataUrl: await compressImageDataUrl(rawUrl) });
+        }
+        continue;
+      }
+
+      let streamStr = '';
+      if (/\/FlateDecode|\/Fl\b/.test(headerStr)) {
+        try {
+          const decBytes = await inflatePdfStream(slice);
+          streamStr = new TextDecoder('latin1').decode(decBytes);
+        } catch (err) {
+          if (typeof DecompressionStream === 'undefined') throw err;
+          continue;
+        }
+      } else {
+        streamStr = new TextDecoder('latin1').decode(slice);
+      }
+
+      if (streamStr.includes('beginbfchar') || streamStr.includes('beginbfrange')) {
+        parseToUnicodeCmap(streamStr, cmap);
+      } else if (streamStr.includes('BT') || streamStr.includes('Tj') || streamStr.includes('TJ')) {
+        contentStreams.push(streamStr);
+      }
+    }
+
+    for (const textStr of contentStreams) {
+      const btBlocks = textStr.match(/BT([\s\S]*?)ET/g) || [];
+      for (const bt of btBlocks) {
+        let lineBuf = [];
+        const tokRe = /\(([^()\\]*(?:\\.[^()\\]*)*)\)|<([0-9A-Fa-f\s]+)>|(T\*|Td|TD|Tm|'|"|-?\d+(?:\.\d+)?)/g;
+        const numStack = [];
+        let tm;
+        while ((tm = tokRe.exec(bt)) !== null) {
+          if (tm[1] !== undefined) {
+            lineBuf.push(decodePdfLiteral(tm[1]));
+            numStack.length = 0;
+          } else if (tm[2] !== undefined) {
+            const dh = decodePdfHex(tm[2], cmap);
+            if (dh) lineBuf.push(dh);
+            numStack.length = 0;
+          } else if (tm[3]) {
+            const op = tm[3];
+            if (op === 'T*' || op === 'Td' || op === 'TD' || op === 'Tm' || op === "'" || op === '"') {
+              let dy = 0;
+              if ((op === 'Td' || op === 'TD') && numStack.length >= 2) {
+                dy = Math.abs(parseFloat(numStack[numStack.length - 1]) || 0);
+              } else {
+                dy = 1;
+              }
+              numStack.length = 0;
+              if (dy > 0.5 || op === 'T*' || op === 'Tm' || op === "'" || op === '"') {
+                const joined = lineBuf.join('').trim();
+                if (joined) blocks.push({ type: 'text', text: joined });
+                lineBuf = [];
+              } else if (lineBuf.length > 0 && !lineBuf[lineBuf.length - 1].endsWith(' ')) {
+                lineBuf.push(' ');
+              }
+            } else {
+              numStack.push(op);
+              if (numStack.length > 8) numStack.shift();
+            }
+          }
+        }
+        const tail = lineBuf.join('').trim();
+        if (tail) blocks.push({ type: 'text', text: tail });
+      }
+    }
+
+    blocks.push(...imageBlocks);
+    const parsed = parseBlocksToQuestions(blocks);
+    const warnings = parsed.warnings || [];
+    if (blocks.length === 0) {
+      warnings.unshift(
+        'PDF ini berupa gambar scan atau memakai font khusus tanpa teks. Disarankan salin teks soal ke Impor Banyak Soal atau gunakan Word (.docx) / Teks (.txt).'
+      );
+    }
+    return { questions: parsed.questions, warnings };
+  }
+
+  function parseRtfText(rawStr) {
+    let txt = String(rawStr || '').replace(/\{\\\*[^{}]*\}/g, '');
+    txt = txt.replace(/\{\\(?:fonttbl|colortbl|stylesheet|info|pict|object)[^{}]*(?:\{[^{}]*\}[^{}]*)*\}/gi, '');
+    txt = txt.replace(/\\par\b|\\line\b/g, '\n').replace(/\\tab\b/g, ' ');
+    txt = txt.replace(/\\'([0-9a-fA-F]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
+    txt = txt.replace(/\\[a-zA-Z]+-?\d*\s?/g, '').replace(/[{}]/g, '');
+    const blocks = txt.split(/\r?\n/).map(l => l.trim()).filter(Boolean).map(text => ({ type: 'text', text }));
+    return parseBlocksToQuestions(blocks);
+  }
+
+  function parseLegacyDocBuffer(arrayBuffer) {
+    const bytes = new Uint8Array(arrayBuffer);
+    const latin1 = new TextDecoder('latin1').decode(bytes);
+    const lines = [];
+    const u16Re = /(?:[\x20-\x7e\n\r\t]\x00){4,}/g;
+    let m;
+    while ((m = u16Re.exec(latin1)) !== null) {
+      let decoded = '';
+      for (let i = 0; i + 1 < m[0].length; i += 2) {
+        decoded += String.fromCharCode(m[0].charCodeAt(i));
+      }
+      for (const ln of decoded.split(/[\r\n\x07\x0b\x0c]+/)) {
+        const s = ln.trim();
+        if (s.length >= 2) lines.push(s);
+      }
+    }
+    if (lines.length < 3) {
+      const ascRe = /[\x20-\x7e\r\n]{6,}/g;
+      while ((m = ascRe.exec(latin1)) !== null) {
+        for (const ln of m[0].split(/[\r\n]+/)) {
+          const s = ln.trim();
+          if (s.length >= 2 && !/^(?:Microsoft|Root Entry|WordDocument|CompObj|\d+Table)$/i.test(s)) {
+            lines.push(s);
+          }
+        }
+      }
+    }
+    const blocks = lines.map(text => ({ type: 'text', text }));
+    const parsed = parseBlocksToQuestions(blocks);
+    const warnings = parsed.warnings || [];
+    if (blocks.length === 0) {
+      warnings.unshift('File .doc lama terenkripsi/tidak mengandung teks terbaca. Simpan ulang sebagai .docx, .pdf, atau .txt lalu unggah kembali.');
+    }
+    return { questions: parsed.questions, warnings };
+  }
+
   async function parseFile(file) {
-    const ext = getExt(file.name);
+    const buf = await file.arrayBuffer();
+    const ext = detectFormatFromBytes(file.name, file.type, buf);
+    const textDecoder = new TextDecoder('utf-8');
+
     if (ext === '.docx') {
-      const buf = await file.arrayBuffer();
       return await parseDocxArrayBuffer(buf);
     }
+    if (ext === '.pdf') {
+      return await parsePdfArrayBuffer(buf);
+    }
+    if (ext === '.doc') {
+      return parseLegacyDocBuffer(buf);
+    }
+    if (ext === '.rtf') {
+      return parseRtfText(new TextDecoder('latin1').decode(buf));
+    }
     if (ext === '.html' || ext === '.htm') {
-      const txt = await file.text();
-      return await parseHtmlText(txt);
+      return await parseHtmlText(textDecoder.decode(buf));
     }
     if (ext === '.txt' || ext === '.md') {
-      const txt = await file.text();
+      const txt = textDecoder.decode(buf);
       const blocks = txt.split(/\r?\n/).map(l => l.trim()).filter(Boolean).map(text => ({ type: 'text', text }));
       return parseBlocksToQuestions(blocks);
     }
     if (ext === '.csv') {
-      const txt = await file.text();
-      return parseCsvText(txt);
+      return parseCsvText(textDecoder.decode(buf));
     }
     if (ext === '.json') {
-      const txt = await file.text();
-      const data = JSON.parse(txt);
+      const data = JSON.parse(textDecoder.decode(buf));
       const arr = Array.isArray(data) ? data : (data.questions || []);
       const questions = [];
       for (const item of arr) {
@@ -565,11 +969,12 @@ window.DocClientParser = (function () {
       }
       return { questions, warnings: [] };
     }
-    return null; // Biarkan caller tangani .pdf atau format lain
+    return null;
   }
 
   return {
     parseFile,
-    compressImageDataUrl
+    compressImageDataUrl,
+    inferExtensionFromMime
   };
 })();
