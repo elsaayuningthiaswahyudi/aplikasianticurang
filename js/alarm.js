@@ -471,7 +471,7 @@ window.AlarmSystem = (function () {
     if (isAutoSubmit) {
       return `Peringatan! Pelanggaran ke ${count}. Batas keluar ujian telah habis. Ujian dihentikan dan jawaban Anda otomatis disubmit.`;
     }
-    if (maxVal > 0 && count >= maxVal) {
+    if (maxVal > 1 && count >= maxVal - 1) {
       return `Peringatan terakhir! Anda keluar dari halaman ujian. Ini adalah pelanggaran ke ${count} dari maksimal ${maxVal} kali. Jika keluar satu kali lagi, jawaban langsung tersubmit otomatis.`;
     }
     return `Peringatan! Anda keluar dari halaman ujian. Ini adalah pelanggaran ke ${count} dari maksimal ${maxVal} kali. Segera kembali ke layar penuh ujian.`;

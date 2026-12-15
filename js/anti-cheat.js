@@ -3,8 +3,8 @@
  * Aturan:
  * - Setiap keluar dari web ujian (pindah tab, minimize, pindah window/app, keluar fullscreen):
  *   -> Alarm berbunyi!
- * - Batas keluar maksimal: 3 kali (pelanggaran 1/3, 2/3, 3/3).
- * - Melebihi 3x keluar (pelanggaran ke-4):
+ * - Batas pelanggaran mengikuti pengaturan operator (default: 3 kali).
+ * - Saat jumlah pelanggaran mencapai batas operator (mis. 1/1, 2/2, atau 3/3):
  *   -> Jawaban LANGSUNG TERSUBMIT otomatis!
  */
 window.AntiCheatGuard = (function () {
@@ -23,6 +23,7 @@ window.AntiCheatGuard = (function () {
   let pendingFsTimer = null;
   let hiddenStartedAt = 0;
   let blurStartedAt = 0;
+  let violationRecordedDuringLeave = false;
   let callbacks = {
     onExitViolation: function () {},
     onAutoSubmit: function () {},
@@ -32,6 +33,7 @@ window.AntiCheatGuard = (function () {
   function clearPendingChecks() {
     hiddenStartedAt = 0;
     blurStartedAt = 0;
+    violationRecordedDuringLeave = false;
     if (pendingVisibilityTimer) {
       clearTimeout(pendingVisibilityTimer);
       pendingVisibilityTimer = null;
@@ -90,10 +92,13 @@ window.AntiCheatGuard = (function () {
       return;
     }
     lastExitTimestamp = now;
+    violationRecordedDuringLeave = true;
     exitCount += 1;
 
-    if (exitCount > MAX_ALLOWED_EXITS) {
-      // Melebihi batas keluar -> bunyikan alarm + suara peringatan ke-X & langsung auto-submit!
+    if (exitCount >= MAX_ALLOWED_EXITS) {
+      // Mencapai batas pelanggaran yang ditentukan operator -> hentikan deteksi lanjutan, bunyikan alarm + suara peringatan ke-X & langsung auto-submit!
+      active = false;
+      clearPendingChecks();
       window.AlarmSystem.playAutoSubmitAlert(exitCount, MAX_ALLOWED_EXITS);
       callbacks.onAutoSubmit({
         exitCount,
@@ -102,7 +107,7 @@ window.AntiCheatGuard = (function () {
         timestamp: new Date().toISOString()
       });
     } else {
-      // Keluar 1..MAX -> alarm + suara peringatan ke-X terus berbunyi sampai siswa kembali & menutup peringatan!
+      // Masih di bawah batas operator -> alarm + suara peringatan ke-X terus berbunyi sampai siswa kembali & menutup peringatan!
       window.AlarmSystem.startExitAlert(exitCount, MAX_ALLOWED_EXITS);
       callbacks.onExitViolation({
         exitCount,
@@ -136,7 +141,7 @@ window.AntiCheatGuard = (function () {
     } else {
       const hiddenDuration = hiddenStartedAt > 0 ? (now - hiddenStartedAt) : 0;
       const wasAfterGrace = hiddenStartedAt >= startupGraceUntil && hiddenStartedAt >= ignoreBlurUntil;
-      const neededFallbackTrigger = wasAfterGrace && hiddenDuration >= 200 && (now - lastExitTimestamp) > DEBOUNCE_MS;
+      const neededFallbackTrigger = !violationRecordedDuringLeave && wasAfterGrace && hiddenDuration >= 200 && (now - lastExitTimestamp) > DEBOUNCE_MS;
       clearPendingChecks();
       if (neededFallbackTrigger) {
         recordExitViolation('Berpindah tab atau meminimalkan jendela browser ujian');
@@ -170,7 +175,7 @@ window.AntiCheatGuard = (function () {
     const now = Date.now();
     const blurDuration = blurStartedAt > 0 ? (now - blurStartedAt) : 0;
     const wasAfterGrace = blurStartedAt >= startupGraceUntil && blurStartedAt >= ignoreBlurUntil;
-    const neededFallbackTrigger = wasAfterGrace && blurDuration >= 350 && (now - lastExitTimestamp) > DEBOUNCE_MS;
+    const neededFallbackTrigger = !violationRecordedDuringLeave && wasAfterGrace && blurDuration >= 350 && (now - lastExitTimestamp) > DEBOUNCE_MS;
     clearPendingChecks();
     if (neededFallbackTrigger) {
       recordExitViolation('Keluar dari jendela web ujian (berpindah jendela/aplikasi)');

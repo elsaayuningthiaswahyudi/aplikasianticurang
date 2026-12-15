@@ -15,8 +15,8 @@
   <link
     href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
     rel="stylesheet" />
-  <link rel="preload" href="css/styles.css?v=20261215-9" as="style" />
-  <link rel="stylesheet" href="css/styles.css?v=20261215-9" />
+  <link rel="preload" href="css/styles.css?v=20261215-10" as="style" />
+  <link rel="stylesheet" href="css/styles.css?v=20261215-10" />
 </head>
 
 <body>
@@ -546,7 +546,7 @@
                       <input id="op-s-duration" type="number" min="5" max="240" value="60" />
                     </div>
                     <div class="form-group">
-                      <label for="op-s-max-exits">Batas Keluar Tab (Auto-Submit jika melebihi)</label>
+                      <label for="op-s-max-exits">Batas Keluar Tab (Auto-Submit saat mencapai batas)</label>
                       <input id="op-s-max-exits" type="number" min="1" max="10" value="3" />
                     </div>
                   </div>
@@ -1050,7 +1050,7 @@ Kunci: C"></textarea>
             </li>
             <li><span>🚨</span>
               <div><strong>Alarm &amp; Batas Keluar:</strong> Berpindah tab, minimize, atau keluar fullscreen
-                membunyikan alarm dan otomatis submit jika melebihi batas.</div>
+                membunyikan alarm dan otomatis submit jika mencapai batas pelanggaran.</div>
             </li>
           </ul>
         </div>
@@ -1354,7 +1354,8 @@ Kunci: C"></textarea>
                 minimize, atau keluar layar penuh, <strong>alarm sirine dan suara peringatan pelanggaran ke-X langsung
                   berbunyi keras</strong>.</li>
               <li><strong>Batas Maksimal <span id="pre-max-exits">3</span>x Keluar:</strong> Anda hanya diberi batas
-                <strong id="pre-max-exits-2">3</strong> kali peringatan keluar. Melebihi batas keluar, seluruh jawaban
+                <strong id="pre-max-exits-2">3</strong> kali pelanggaran keluar. Saat mencapai batas keluar ke-<span
+                  style="white-space:nowrap;">maksimal</span>, seluruh jawaban
                 <strong>langsung tersubmit otomatis!</strong>
               </li>
             </ol>
@@ -1588,16 +1589,16 @@ Kunci: C"></textarea>
     <span class="cursor-light-core"></span>
   </div>
 
-  <script defer src="js/subjects.js?v=20261215-9"></script>
-  <script defer src="js/alarm.js?v=20261215-9"></script>
-  <script defer src="js/camera-proctor.js?v=20261215-9"></script>
-  <script defer src="js/anti-cheat.js?v=20261215-9"></script>
-  <script defer src="js/billing.js?v=20261215-9"></script>
-  <script defer src="js/doc-client-parser.js?v=20261215-9"></script>
-  <script defer src="js/school-portal.js?v=20261215-9"></script>
-  <script defer src="js/student-portal.js?v=20261215-9"></script>
-  <script defer src="js/student-exam.js?v=20261215-9"></script>
-  <script defer src="js/main.js?v=20261215-9"></script>
+  <script defer src="js/subjects.js?v=20261215-10"></script>
+  <script defer src="js/alarm.js?v=20261215-10"></script>
+  <script defer src="js/camera-proctor.js?v=20261215-10"></script>
+  <script defer src="js/anti-cheat.js?v=20261215-10"></script>
+  <script defer src="js/billing.js?v=20261215-10"></script>
+  <script defer src="js/doc-client-parser.js?v=20261215-10"></script>
+  <script defer src="js/school-portal.js?v=20261215-10"></script>
+  <script defer src="js/student-portal.js?v=20261215-10"></script>
+  <script defer src="js/student-exam.js?v=20261215-10"></script>
+  <script defer src="js/main.js?v=20261215-10"></script>
 </body>
 
 </html>

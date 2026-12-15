@@ -423,12 +423,12 @@ window.StudentExam = (function () {
     if (alarmVoiceBadge) {
       alarmVoiceBadge.textContent = `🔊 Suara Peringatan Aktif: Pelanggaran ke-${info.exitCount} dari ${info.maxAllowed}`;
     }
-    if (info.exitCount === info.maxAllowed) {
+    if (info.maxAllowed > 1 && info.exitCount === info.maxAllowed - 1) {
       el.alarmWarningNote.innerHTML =
-        `<strong>PERINGATAN TERAKHIR!</strong> Ini adalah pelanggaran ke-${info.maxAllowed}. Jika Anda keluar 1 kali lagi, <strong>seluruh jawaban langsung tersubmit otomatis!</strong>`;
+        `<strong>PERINGATAN TERAKHIR!</strong> Ini adalah pelanggaran ke-${info.exitCount} dari batas ${info.maxAllowed}x. Jika Anda keluar 1 kali lagi (${info.maxAllowed}/${info.maxAllowed}), <strong>seluruh jawaban langsung tersubmit otomatis!</strong>`;
     } else {
-      const sisa = info.maxAllowed - info.exitCount;
-      el.alarmWarningNote.textContent = `Sisa toleransi keluar tinggal ${sisa} kali. Melebihi ${info.maxAllowed} kali keluar, ujian langsung tersubmit otomatis!`;
+      const sisa = Math.max(0, info.maxAllowed - info.exitCount);
+      el.alarmWarningNote.textContent = `Sisa toleransi keluar tinggal ${sisa} kali. Pada pelanggaran ke-${info.maxAllowed}, ujian langsung tersubmit otomatis!`;
     }
     el.overlayAlarm.classList.remove('hidden');
   }
@@ -438,9 +438,9 @@ window.StudentExam = (function () {
     activeExam.exitCount = info.exitCount;
     saveActiveExamLocal();
     const autoSnap = window.CameraProctor ? window.CameraProctor.captureSnapshot() : null;
-    addExamLog('danger', `AUTO-SUBMIT! Pelanggaran keluar ke-${info.exitCount} (melebihi batas ${info.maxAllowed}x): ${info.reason}`, autoSnap);
+    addExamLog('danger', `AUTO-SUBMIT! Pelanggaran keluar ke-${info.exitCount} (mencapai batas ${info.maxAllowed}x): ${info.reason}`, autoSnap);
     el.overlayAlarm.classList.add('hidden');
-    finalizeExamSubmit('AUTO_EXIT_LIMIT', `Pelanggaran keluar ke-${info.exitCount} (melebihi batas ${info.maxAllowed}x keluar dari web ujian). Jawaban disubmit otomatis!`);
+    finalizeExamSubmit('AUTO_EXIT_LIMIT', `Pelanggaran keluar ke-${info.exitCount} (mencapai batas ${info.maxAllowed}x yang ditentukan operator). Jawaban disubmit otomatis!`);
   }
 
   function renderQuestion() {
@@ -595,7 +595,7 @@ window.StudentExam = (function () {
       correctCount: '-',
       totalQuestions: activeExam.questions.length,
       submitMode,
-      submitLabel: submitMode === 'AUTO_EXIT_LIMIT' ? 'AUTO-SUBMIT (Melebihi Batas Keluar)' : submitMode === 'TIMEOUT' ? 'Auto-Submit (Waktu Habis)' : 'Submit Normal oleh Siswa',
+      submitLabel: submitMode === 'AUTO_EXIT_LIMIT' ? 'AUTO-SUBMIT (Mencapai Batas Keluar)' : submitMode === 'TIMEOUT' ? 'Auto-Submit (Waktu Habis)' : 'Submit Normal oleh Siswa',
       reasonText,
       exitCount: activeExam.exitCount,
       maxExits: activeExam.maxExits,
