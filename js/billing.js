@@ -102,10 +102,10 @@
     });
     if (Array.isArray(accounts) && accounts.length > 0) {
       accounts.forEach(a => {
-        const label = [a.bankName, a.accountNumber].filter(Boolean).join(' — ');
+        const bankLabel = String(a.bankName || 'Bank').trim() || 'Bank';
         opts.push({
           value: `Transfer ${a.bankName || 'Bank'} (${a.accountNumber || ''})`.trim(),
-          label: `Transfer ${label}`
+          label: `Transfer ${bankLabel}`
         });
       });
     } else {
