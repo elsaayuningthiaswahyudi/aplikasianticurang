@@ -649,6 +649,54 @@ def _get_school_by_code(conn, mode: str, school_code: str):
     ).fetchone()
 
 
+def _get_guru_schedules(conn, mode: str, sid: int, guru_name: str, nip: str, matched_teachers: list) -> list:
+    """Mengambil jadwal ujian di Atur Jadwal Ujian milik guru yang sedang login."""
+    s_rows = conn.execute(
+        _sql(mode, "SELECT * FROM portal_schedules WHERE school_id = ? ORDER BY exam_date ASC, start_time ASC, id ASC"),
+        (sid,),
+    ).fetchall()
+    nip_low = _norm_key(nip)
+    name_low = _norm_key(guru_name)
+    subj_keys = {_norm_key(t["subject_name"]) for t in matched_teachers}
+    out = []
+    for s in s_rows:
+        s_nip = _norm_key(s["teacher_nip"])
+        s_name = _norm_key(s["teacher_name"])
+        if s_nip:
+            if s_nip == nip_low and (not s_name or s_name == name_low):
+                out.append(s)
+        elif s_name:
+            if s_name == name_low and _norm_key(s["subject_name"]) in subj_keys:
+                out.append(s)
+        elif _norm_key(s["subject_name"]) in subj_keys:
+            out.append(s)
+    return out
+
+
+def _submission_matches_guru_schedule(row_subm, guru_sched_by_id: dict, nip: str, guru_name: str, allowed_subjects: set) -> bool:
+    """Memastikan hasil siswa benar milik guru ini DAN kelasnya sesuai jadwal dari Portal Operator."""
+    if not guru_sched_by_id:
+        return False
+    r_nip = _norm_key(row_subm["teacher_nip"])
+    if r_nip:
+        if r_nip != _norm_key(nip):
+            return False
+    elif _norm_key(row_subm["subject_name"]) not in allowed_subjects:
+        return False
+
+    try:
+        sched_id = int(row_subm["schedule_id"] or 0)
+    except (TypeError, ValueError):
+        sched_id = 0
+    sched = guru_sched_by_id.get(sched_id)
+    if sched is None:
+        return False
+
+    r_grade = str(row_subm["grade"] or "").strip()
+    s_grade = str(sched["grade"] or "").strip()
+    return _norm_key(s_grade) == _norm_key(r_grade) or _schedule_matches_student_grade(s_grade, r_grade)
+
+
 def _check_schedule_window(sched_row, client_date: str, client_time: str) -> tuple:
     if not bool(sched_row["is_active"]):
         return "closed", "Ujian ini sedang dinonaktifkan oleh Operator Sekolah."
@@ -890,20 +938,10 @@ def handle_portal_get(route: str, qs: dict, headers, deps: dict):
             tokens_map = _get_tokens_map(conn, mode, sid, teacher_nip=nip)
             q_by_sched = _get_question_counts_by_schedule(conn, mode, sid)
             tokens_by_sched = _get_tokens_by_schedule(conn, mode, sid)
-            s_rows = conn.execute(
-                _sql(mode, "SELECT * FROM portal_schedules WHERE school_id = ? ORDER BY exam_date ASC, start_time ASC, id ASC"),
-                (sid,),
-            ).fetchall()
-            nip_low = _norm_key(nip)
-            name_low = _norm_key(guru_name)
+            matched_sched_rows = _get_guru_schedules(conn, mode, sid, guru_name, nip, matched_teachers)
             guru_schedules = [
                 _format_schedule(s, include_token=True, q_by_sched=q_by_sched, tokens_by_sched=tokens_by_sched)
-                for s in s_rows
-                if (_norm_key(s["teacher_nip"]) == nip_low and _norm_key(s["teacher_name"]) == name_low)
-                or (not _norm_key(s["teacher_nip"]) and any(
-                    _norm_key(s["subject_name"]) == _norm_key(t["subject_name"])
-                    for t in matched_teachers
-                ))
+                for s in matched_sched_rows
             ]
 
             return (
@@ -998,6 +1036,8 @@ def handle_portal_get(route: str, qs: dict, headers, deps: dict):
             subj_f = (qs.get("subjectName") or ["all"])[0].strip()
             q_search = (qs.get("q") or [""])[0].strip().lower()
             allowed_subjects = {_norm_key(t["subject_name"]) for t in matched_teachers}
+            guru_schedules = _get_guru_schedules(conn, mode, sid, guru_name, nip, matched_teachers)
+            guru_sched_by_id = {int(s["id"]): s for s in guru_schedules}
 
             rows = conn.execute(
                 _sql(
@@ -1019,11 +1059,11 @@ def handle_portal_get(route: str, qs: dict, headers, deps: dict):
                 _sql(
                     mode,
                     """
-                    SELECT id, teacher_nip, subject_name, grade, student_name, snapshots_json
+                    SELECT id, schedule_id, teacher_nip, subject_name, grade, student_name, snapshots_json
                     FROM portal_submissions
                     WHERE school_id = ? AND snapshots_json IS NOT NULL AND snapshots_json <> '[]' AND snapshots_json <> ''
                     ORDER BY submitted_at DESC, id DESC
-                    LIMIT 40
+                    LIMIT 60
                     """,
                 ),
                 (sid,),
@@ -1033,26 +1073,18 @@ def handle_portal_get(route: str, qs: dict, headers, deps: dict):
             recent_snapshots = []
             avail_grades_map = {}
             avail_subjects_map = {}
-            for cls_row in _get_school_classes(conn, mode, sid):
-                gn = str(cls_row.get("gradeName") or "").strip()
-                if gn:
-                    avail_grades_map.setdefault(_norm_key(gn), gn)
-            for mt in matched_teachers:
-                sn = str(mt["subject_name"] or "").strip()
-                if sn:
-                    avail_subjects_map.setdefault(_norm_key(sn), sn)
-                try:
-                    t_cls = json.loads(mt["classes_json"] or "[]")
-                except Exception:
-                    t_cls = []
-                for c in t_cls:
-                    cs = str(c or "").strip()
-                    if cs:
-                        avail_grades_map.setdefault(_norm_key(cs), cs)
+            for gs in guru_schedules:
+                gs_subj = str(gs["subject_name"] or "").strip()
+                if gs_subj:
+                    avail_subjects_map.setdefault(_norm_key(gs_subj), gs_subj)
+                for tok in str(gs["grade"] or "").split(","):
+                    tc = tok.strip()
+                    if tc and not _is_all_grades(tc):
+                        avail_grades_map.setdefault(_norm_key(tc), tc)
 
             for r in rows:
-                # Filter khusus hasil ujian milik guru ini
-                if _norm_key(r["teacher_nip"]) != _norm_key(nip) and _norm_key(r["subject_name"]) not in allowed_subjects:
+                # Hanya masukkan hasil siswa milik guru ini yang kelas & jadwalnya terdaftar di Atur Jadwal Ujian Operator
+                if not _submission_matches_guru_schedule(r, guru_sched_by_id, nip, guru_name, allowed_subjects):
                     continue
                 rg = str(r["grade"] or "").strip()
                 rs = str(r["subject_name"] or "").strip()
@@ -1060,7 +1092,7 @@ def handle_portal_get(route: str, qs: dict, headers, deps: dict):
                     avail_grades_map.setdefault(_norm_key(rg), rg)
                 if rs:
                     avail_subjects_map.setdefault(_norm_key(rs), rs)
-                if grade_f != "all" and _norm_key(r["grade"]) != _norm_key(grade_f):
+                if grade_f != "all" and _norm_key(r["grade"]) != _norm_key(grade_f) and not _schedule_matches_student_grade(grade_f, r["grade"]):
                     continue
                 if subj_f != "all" and _norm_key(r["subject_name"]) != _norm_key(subj_f):
                     continue
@@ -1108,9 +1140,9 @@ def handle_portal_get(route: str, qs: dict, headers, deps: dict):
             for sr in snap_rows:
                 if len(recent_snapshots) >= 24:
                     break
-                if _norm_key(sr["teacher_nip"]) != _norm_key(nip) and _norm_key(sr["subject_name"]) not in allowed_subjects:
+                if not _submission_matches_guru_schedule(sr, guru_sched_by_id, nip, guru_name, allowed_subjects):
                     continue
-                if grade_f != "all" and _norm_key(sr["grade"]) != _norm_key(grade_f):
+                if grade_f != "all" and _norm_key(sr["grade"]) != _norm_key(grade_f) and not _schedule_matches_student_grade(grade_f, sr["grade"]):
                     continue
                 if subj_f != "all" and _norm_key(sr["subject_name"]) != _norm_key(subj_f):
                     continue
@@ -1378,6 +1410,7 @@ def handle_portal_post(route: str, headers, body: dict, deps: dict):
             clean_snaps = snapshots[:15]
             now_str = _utc_iso()
             max_exits = int(sched["max_exits"] or 3)
+            subm_grade = str(body.get("grade") or "").strip() or sched["grade"]
 
             insert_sql = _sql(
                 mode,
@@ -1396,7 +1429,7 @@ def handle_portal_post(route: str, headers, body: dict, deps: dict):
                 sched["teacher_name"],
                 sched["teacher_nip"] or "",
                 sched["subject_name"],
-                sched["grade"],
+                subm_grade,
                 student_name,
                 nisn,
                 score,
@@ -1432,7 +1465,7 @@ def handle_portal_post(route: str, headers, body: dict, deps: dict):
                         "scheduleId": schedule_id,
                         "teacherName": sched["teacher_name"],
                         "subjectName": sched["subject_name"],
-                        "grade": sched["grade"],
+                        "grade": subm_grade,
                         "studentName": student_name,
                         "nisn": nisn,
                         "score": score,

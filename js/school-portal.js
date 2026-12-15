@@ -1167,13 +1167,16 @@ window.SchoolPortal = (function () {
   }
 
   function populateRecapFilters(availableGrades, availableSubjects) {
+    const isGuruScoped = Boolean(guruNip);
     if (el.recapGradeFilter) {
       const prevGrade = el.recapGradeFilter.value || 'all';
       const gradeMap = new Map();
-      (classesList || []).forEach(c => {
-        const g = String(c.gradeName || c || '').trim();
-        if (g) gradeMap.set(normKey(g), g);
-      });
+      if (!isGuruScoped) {
+        (classesList || []).forEach(c => {
+          const g = String(c.gradeName || c || '').trim();
+          if (g) gradeMap.set(normKey(g), g);
+        });
+      }
       (availableGrades || []).forEach(g => {
         const clean = String(g || '').trim();
         if (clean) gradeMap.set(normKey(clean), clean);
@@ -1193,12 +1196,14 @@ window.SchoolPortal = (function () {
     if (el.recapSubjectFilter) {
       const prevSubj = el.recapSubjectFilter.value || 'all';
       const subjMap = new Map();
-      (window.SAS_SUBJECTS || []).forEach(s => {
-        if (s && s.name) subjMap.set(normKey(s.name), s.name);
-      });
-      (teachersList || []).forEach(t => {
-        if (t && t.subjectName) subjMap.set(normKey(t.subjectName), t.subjectName);
-      });
+      if (!isGuruScoped) {
+        (window.SAS_SUBJECTS || []).forEach(s => {
+          if (s && s.name) subjMap.set(normKey(s.name), s.name);
+        });
+        (teachersList || []).forEach(t => {
+          if (t && t.subjectName) subjMap.set(normKey(t.subjectName), t.subjectName);
+        });
+      }
       (availableSubjects || []).forEach(s => {
         const clean = String(s || '').trim();
         if (clean) subjMap.set(normKey(clean), clean);
