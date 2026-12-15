@@ -21,6 +21,8 @@ window.AntiCheatGuard = (function () {
   let pendingVisibilityTimer = null;
   let pendingBlurTimer = null;
   let pendingFsTimer = null;
+  let hiddenStartedAt = 0;
+  let blurStartedAt = 0;
   let callbacks = {
     onExitViolation: function () {},
     onAutoSubmit: function () {},
@@ -28,6 +30,8 @@ window.AntiCheatGuard = (function () {
   };
 
   function clearPendingChecks() {
+    hiddenStartedAt = 0;
+    blurStartedAt = 0;
     if (pendingVisibilityTimer) {
       clearTimeout(pendingVisibilityTimer);
       pendingVisibilityTimer = null;
@@ -111,10 +115,17 @@ window.AntiCheatGuard = (function () {
 
   function handleVisibilityChange() {
     if (!active || paused) return;
+    const now = Date.now();
     if (document.hidden || document.visibilityState === 'hidden') {
+      hiddenStartedAt = now;
+      // Jika masa jeda awal masuk ujian sudah selesai, picu SEGERA secara sinkron saat pindah tab
+      // agar browser tidak menunda/mematikan timer di tab background dan alarm langsung berbunyi!
+      if (now >= startupGraceUntil && now >= ignoreBlurUntil) {
+        recordExitViolation('Berpindah tab atau meminimalkan jendela browser ujian');
+        return;
+      }
       if (pendingVisibilityTimer) return;
-      // Beri jeda konfirmasi 450ms (atau sisa masa transisi masuk ujian) agar kedipan animasi fullscreen/izin kamera tidak dianggap curang
-      const delayMs = Math.max(450, startupGraceUntil - Date.now(), ignoreBlurUntil - Date.now());
+      const delayMs = Math.max(450, startupGraceUntil - now, ignoreBlurUntil - now);
       pendingVisibilityTimer = setTimeout(() => {
         pendingVisibilityTimer = null;
         if (!active || paused) return;
@@ -123,9 +134,15 @@ window.AntiCheatGuard = (function () {
         }
       }, delayMs);
     } else {
+      const hiddenDuration = hiddenStartedAt > 0 ? (now - hiddenStartedAt) : 0;
+      const wasAfterGrace = hiddenStartedAt >= startupGraceUntil && hiddenStartedAt >= ignoreBlurUntil;
+      const neededFallbackTrigger = wasAfterGrace && hiddenDuration >= 200 && (now - lastExitTimestamp) > DEBOUNCE_MS;
       clearPendingChecks();
+      if (neededFallbackTrigger) {
+        recordExitViolation('Berpindah tab atau meminimalkan jendela browser ujian');
+      }
       if (window.AlarmSystem && window.AlarmSystem.isPlaying()) {
-        window.AlarmSystem.replayAlertVoiceIfActive();
+        window.AlarmSystem.replayAlertVoiceIfActive({ force: true });
       }
     }
   }
@@ -134,8 +151,8 @@ window.AntiCheatGuard = (function () {
     if (!active || paused) return;
     const now = Date.now();
     if (now < ignoreBlurUntil || now < startupGraceUntil) return;
+    blurStartedAt = now;
     if (pendingBlurTimer) return;
-    // Tunggu sebentar agar transisi fokus UI internal / pop-up sistem singkat tidak memicu pelanggaran palsu
     pendingBlurTimer = setTimeout(() => {
       pendingBlurTimer = null;
       if (!active || paused) return;
@@ -145,14 +162,21 @@ window.AntiCheatGuard = (function () {
       if (!document.hidden && !stillFocused) {
         recordExitViolation('Keluar dari jendela web ujian (berpindah jendela/aplikasi)');
       }
-    }, 500);
+    }, 300);
   }
 
   function handleWindowFocus() {
     if (!active || paused) return;
+    const now = Date.now();
+    const blurDuration = blurStartedAt > 0 ? (now - blurStartedAt) : 0;
+    const wasAfterGrace = blurStartedAt >= startupGraceUntil && blurStartedAt >= ignoreBlurUntil;
+    const neededFallbackTrigger = wasAfterGrace && blurDuration >= 350 && (now - lastExitTimestamp) > DEBOUNCE_MS;
     clearPendingChecks();
+    if (neededFallbackTrigger) {
+      recordExitViolation('Keluar dari jendela web ujian (berpindah jendela/aplikasi)');
+    }
     if (window.AlarmSystem && window.AlarmSystem.isPlaying()) {
-      window.AlarmSystem.replayAlertVoiceIfActive();
+      window.AlarmSystem.replayAlertVoiceIfActive({ force: true });
     }
   }
 

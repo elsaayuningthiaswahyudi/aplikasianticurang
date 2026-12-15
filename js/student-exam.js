@@ -269,7 +269,11 @@ window.StudentExam = (function () {
 
   async function beginExam() {
     if (!activeExam || !currentStudent) return;
-    window.AlarmSystem.unlock();
+    if (window.AlarmSystem && window.AlarmSystem.setExamKeepalive) {
+      window.AlarmSystem.setExamKeepalive(true, activeExam.maxExits || 3);
+    } else {
+      window.AlarmSystem.unlock();
+    }
     el.modalPreexam.classList.add('hidden');
     switchView('exam');
 
@@ -550,6 +554,9 @@ window.StudentExam = (function () {
       }
     }
 
+    if (window.AlarmSystem && window.AlarmSystem.setExamKeepalive) {
+      window.AlarmSystem.setExamKeepalive(false);
+    }
     if (submitMode === 'AUTO_EXIT_LIMIT') {
       window.AntiCheatGuard.stop({ keepAlarm: true });
     } else {
@@ -983,6 +990,9 @@ window.StudentExam = (function () {
     if (timerInterval) {
       clearInterval(timerInterval);
       timerInterval = null;
+    }
+    if (window.AlarmSystem && window.AlarmSystem.setExamKeepalive) {
+      window.AlarmSystem.setExamKeepalive(false);
     }
     try { window.AntiCheatGuard.stop(); } catch (e) {}
     try { window.CameraProctor.stopMonitoring(); } catch (e) {}
