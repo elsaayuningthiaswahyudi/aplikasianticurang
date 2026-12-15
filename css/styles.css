@@ -2610,6 +2610,20 @@ body:has(#view-paywall.active) {
   100% { transform: translateX(120%); opacity: 0; }
 }
 
+.cursor-light-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 9999;
+  overflow: hidden;
+  opacity: 0;
+  transition: opacity 0.28s ease;
+}
+
+.cursor-light-layer.active {
+  opacity: 1;
+}
+
 .cursor-light-glow {
   position: fixed;
   top: 0;
@@ -2617,9 +2631,8 @@ body:has(#view-paywall.active) {
   width: 0;
   height: 0;
   pointer-events: none;
-  z-index: 9999;
   opacity: 0;
-  transition: opacity 0.28s ease;
+  transition: opacity 0.25s ease;
   will-change: transform, opacity;
 }
 
@@ -2628,58 +2641,103 @@ body:has(#view-paywall.active) {
 }
 
 .cursor-light-glow.moving .cursor-light-aura {
-  transform: translate(-50%, -50%) scale(1.02);
-  opacity: 0.72;
+  transform: translate(-50%, -50%) scale(1);
+  opacity: 0.36;
 }
 
 .cursor-light-glow.moving .cursor-light-core {
   transform: translate(-50%, -50%) scale(1.04);
-  opacity: 0.75;
+  opacity: 0.44;
 }
 
 .cursor-light-aura {
   position: absolute;
   top: 0;
   left: 0;
-  width: 68px;
-  height: 68px;
+  width: 44px;
+  height: 44px;
   border-radius: 999px;
-  transform: translate(-50%, -50%) scale(0.85);
+  transform: translate(-50%, -50%) scale(0.86);
   background: radial-gradient(
     circle,
-    rgba(253, 224, 71, 0.22) 0%,
-    rgba(245, 158, 11, 0.08) 42%,
-    transparent 72%
+    rgba(253, 224, 71, 0.16) 0%,
+    rgba(245, 158, 11, 0.06) 46%,
+    transparent 74%
   );
   filter: blur(2px);
-  opacity: 0.25;
-  transition: transform 0.2s ease-out, opacity 0.32s ease;
+  opacity: 0.16;
+  transition: transform 0.22s ease-out, opacity 0.32s ease;
 }
 
 .cursor-light-core {
   position: absolute;
   top: 0;
   left: 0;
-  width: 14px;
-  height: 14px;
+  width: 10px;
+  height: 10px;
   border-radius: 999px;
-  transform: translate(-50%, -50%) scale(0.85);
+  transform: translate(-50%, -50%) scale(0.88);
   background: radial-gradient(
     circle,
-    rgba(255, 255, 255, 0.48) 0%,
-    rgba(253, 224, 71, 0.26) 45%,
-    transparent 76%
+    rgba(255, 251, 235, 0.42) 0%,
+    rgba(253, 224, 71, 0.22) 48%,
+    transparent 78%
   );
-  filter: blur(1px);
-  opacity: 0.3;
-  transition: transform 0.15s ease-out, opacity 0.28s ease;
+  filter: blur(0.8px);
+  opacity: 0.22;
+  transition: transform 0.16s ease-out, opacity 0.28s ease;
 }
 
+.cursor-light-streak {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 38px;
+  height: 7px;
+  border-radius: 999px;
+  transform-origin: 100% 50%;
+  background: linear-gradient(
+    to right,
+    rgba(245, 158, 11, 0) 0%,
+    rgba(245, 158, 11, 0.12) 45%,
+    rgba(253, 224, 71, 0.28) 88%,
+    rgba(255, 251, 235, 0.34) 100%
+  );
+  filter: blur(1.4px);
+  opacity: 0;
+  will-change: transform, opacity;
+}
+
+.cursor-light-tail-dot {
+  position: fixed;
+  top: 0;
+  left: 0;
+  border-radius: 999px;
+  background: radial-gradient(
+    circle,
+    rgba(253, 224, 71, 0.34) 0%,
+    rgba(245, 158, 11, 0.14) 55%,
+    transparent 80%
+  );
+  filter: blur(1.2px);
+  opacity: 0;
+  will-change: transform, opacity;
+}
+
+.cursor-light-tail-dot[data-tail="0"] { width: 12px; height: 12px; }
+.cursor-light-tail-dot[data-tail="1"] { width: 10px; height: 10px; }
+.cursor-light-tail-dot[data-tail="2"] { width: 8.5px; height: 8.5px; }
+.cursor-light-tail-dot[data-tail="3"] { width: 7px; height: 7px; }
+.cursor-light-tail-dot[data-tail="4"] { width: 5.5px; height: 5.5px; }
+.cursor-light-tail-dot[data-tail="5"] { width: 4px; height: 4px; }
+
+body.exam-lock-mode .cursor-light-layer,
 body.exam-lock-mode .cursor-light-glow {
   display: none !important;
 }
 
 @media (hover: none), (pointer: coarse) {
+  .cursor-light-layer,
   .cursor-light-glow,
   .lampung-hero-cursor-spot {
     display: none !important;
@@ -2728,6 +2786,7 @@ body.exam-lock-mode .cursor-light-glow {
     animation: none !important;
   }
 
+  .cursor-light-layer,
   .cursor-light-glow {
     display: none !important;
   }

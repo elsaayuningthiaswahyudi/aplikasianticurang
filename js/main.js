@@ -59,8 +59,13 @@
       }
     });
   }
-  // Efek cahaya kursor mengikuti gerakan penunjuk & spotlight interaktif di banner hero
+  // Efek cahaya lembut + ekor cahaya mengikuti arah gerakan kursor & spotlight interaktif di banner hero
+  const cursorLayer = document.getElementById('cursor-light-layer');
   const cursorGlow = document.getElementById('cursor-light-glow');
+  const cursorStreak = document.getElementById('cursor-light-streak');
+  const tailDots = cursorLayer
+    ? Array.from(cursorLayer.querySelectorAll('.cursor-light-tail-dot')).sort((a, b) => Number(a.dataset.tail) - Number(b.dataset.tail))
+    : [];
   const heroArt = document.getElementById('lampung-hero-art');
   const canHoverFine = typeof window.matchMedia === 'function'
     ? window.matchMedia('(hover: hover) and (pointer: fine)').matches
@@ -74,45 +79,104 @@
     let targetY = -300;
     let curX = -300;
     let curY = -300;
+    let lastAngle = 0;
+    let streakFade = 0;
     let rafId = null;
     let idleTimer = null;
+    const tailStates = tailDots.map(() => ({ x: -300, y: -300 }));
+    const tailBaseOpacities = [0.28, 0.22, 0.17, 0.13, 0.09, 0.055];
+    const tailRadii = [6, 5, 4.25, 3.5, 2.75, 2];
+
+    function hideCursorLight() {
+      if (cursorLayer) cursorLayer.classList.remove('active');
+      cursorGlow.classList.remove('active', 'moving');
+      if (cursorStreak) cursorStreak.style.opacity = '0';
+      tailDots.forEach(dot => {
+        dot.style.opacity = '0';
+      });
+    }
 
     function tickCursorGlow() {
-      curX += (targetX - curX) * 0.24;
-      curY += (targetY - curY) * 0.24;
+      const dx = targetX - curX;
+      const dy = targetY - curY;
+      curX += dx * 0.36;
+      curY += dy * 0.36;
+      const speed = Math.hypot(dx, dy);
+
       cursorGlow.style.transform = `translate3d(${curX.toFixed(1)}px, ${curY.toFixed(1)}px, 0)`;
-      if (Math.abs(targetX - curX) > 0.35 || Math.abs(targetY - curY) > 0.35) {
+
+      if (speed > 0.6) {
+        lastAngle = Math.atan2(dy, dx);
+        streakFade = Math.min(1, streakFade + 0.32);
+      } else {
+        streakFade = Math.max(0, streakFade - 0.12);
+      }
+
+      if (cursorStreak) {
+        const stretch = Math.min(1.55, 0.42 + speed * 0.032);
+        const deg = (lastAngle * 180) / Math.PI;
+        cursorStreak.style.transform = `translate3d(${(curX - 38).toFixed(1)}px, ${(curY - 3.5).toFixed(1)}px, 0) rotate(${deg.toFixed(1)}deg) scaleX(${stretch.toFixed(2)})`;
+        cursorStreak.style.opacity = (streakFade * 0.42).toFixed(3);
+      }
+
+      let maxTailDist = 0;
+      let prevX = curX;
+      let prevY = curY;
+      for (let i = 0; i < tailStates.length; i++) {
+        const st = tailStates[i];
+        const pull = 0.34 - i * 0.025;
+        st.x += (prevX - st.x) * pull;
+        st.y += (prevY - st.y) * pull;
+        const dist = Math.hypot(prevX - st.x, prevY - st.y);
+        if (dist > maxTailDist) maxTailDist = dist;
+        const dotEl = tailDots[i];
+        const r = tailRadii[i] || 3;
+        dotEl.style.transform = `translate3d(${(st.x - r).toFixed(1)}px, ${(st.y - r).toFixed(1)}px, 0)`;
+        const moveBoost = Math.min(1, dist / 6 + streakFade * 0.55);
+        dotEl.style.opacity = (tailBaseOpacities[i] * moveBoost).toFixed(3);
+        prevX = st.x;
+        prevY = st.y;
+      }
+
+      if (speed > 0.25 || maxTailDist > 0.35 || streakFade > 0.02) {
         rafId = requestAnimationFrame(tickCursorGlow);
       } else {
         rafId = null;
+        if (cursorStreak) cursorStreak.style.opacity = '0';
+        tailDots.forEach(dot => {
+          dot.style.opacity = '0';
+        });
       }
     }
 
     document.addEventListener('pointermove', e => {
       if (e.pointerType && e.pointerType !== 'mouse' && e.pointerType !== 'pen') return;
       if (document.body.classList.contains('exam-lock-mode')) {
-        cursorGlow.classList.remove('active', 'moving');
+        hideCursorLight();
         return;
       }
       if (curX < -100) {
         curX = e.clientX;
         curY = e.clientY;
+        tailStates.forEach(st => {
+          st.x = e.clientX;
+          st.y = e.clientY;
+        });
       }
       targetX = e.clientX;
       targetY = e.clientY;
+      if (cursorLayer) cursorLayer.classList.add('active');
       cursorGlow.classList.add('active', 'moving');
       if (idleTimer) clearTimeout(idleTimer);
       idleTimer = setTimeout(() => {
         cursorGlow.classList.remove('moving');
-      }, 260);
+      }, 240);
       if (!rafId) {
         rafId = requestAnimationFrame(tickCursorGlow);
       }
     }, { passive: true });
 
-    document.addEventListener('mouseleave', () => {
-      cursorGlow.classList.remove('active', 'moving');
-    });
+    document.addEventListener('mouseleave', hideCursorLight);
   }
 
   if (heroArt && canHoverFine && !reduceMotion) {
