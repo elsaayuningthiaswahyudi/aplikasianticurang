@@ -12,6 +12,9 @@ window.CameraProctor = (function () {
   let overlayCtx = null;
   let procCanvas = null;
   let procCtx = null;
+  let snapCanvas = null;
+  let snapCtx = null;
+  let simOverlayDrawn = false;
   let loopTimer = null;
   let isMonitoring = false;
   let simulationMode = false;
@@ -112,13 +115,14 @@ window.CameraProctor = (function () {
     absenceStreak = 0;
     motionStreak = 0;
     latestFaceBoxes = [];
+    simOverlayDrawn = false;
     isMonitoring = true;
 
     if (!simulationMode && videoEl && stream) {
       attachStream(videoEl);
     }
 
-    loopTimer = setInterval(analyzeFrame, 240);
+    loopTimer = setInterval(analyzeFrame, 320);
   }
 
   function stopMonitoring() {
@@ -137,12 +141,15 @@ window.CameraProctor = (function () {
       return null;
     }
     try {
-      const snapCanvas = document.createElement('canvas');
-      snapCanvas.width = 240;
-      snapCanvas.height = 180;
-      const sCtx = snapCanvas.getContext('2d');
-      sCtx.drawImage(videoEl, 0, 0, 240, 180);
-      return snapCanvas.toDataURL('image/jpeg', 0.65);
+      if (!snapCanvas) {
+        snapCanvas = document.createElement('canvas');
+        snapCanvas.width = 240;
+        snapCanvas.height = 180;
+        snapCtx = snapCanvas.getContext('2d');
+      }
+      if (!snapCtx) return null;
+      snapCtx.drawImage(videoEl, 0, 0, 240, 180);
+      return snapCanvas.toDataURL('image/jpeg', 0.62);
     } catch (e) {
       return null;
     }
@@ -245,10 +252,14 @@ window.CameraProctor = (function () {
 
   function analyzeFrame() {
     if (!isMonitoring) return;
+    if (typeof document !== 'undefined' && document.hidden) return;
 
     if (simulationMode) {
-      drawOverlay('ok', [], '');
-      onStatusCallback({ state: 'ok', text: 'Simulasi Kamera Aktif' });
+      if (!simOverlayDrawn) {
+        simOverlayDrawn = true;
+        drawOverlay('ok', [], '');
+        onStatusCallback({ state: 'ok', text: 'Simulasi Kamera Aktif' });
+      }
       return;
     }
 

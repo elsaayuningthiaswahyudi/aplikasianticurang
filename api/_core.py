@@ -174,8 +174,24 @@ class _ReusablePGConn:
         try:
             _PG_TLS.last_used = time.monotonic()
             return self._raw.execute(*args, **kwargs)
-        except Exception:
-            if getattr(self._raw, "closed", False):
+        except Exception as exc:
+            err_msg = str(exc).lower()
+            is_conn_err = (
+                getattr(self._raw, "closed", False)
+                or "closed" in err_msg
+                or "ssl" in err_msg
+                or "eof" in err_msg
+                or "broken pipe" in err_msg
+                or "connection" in err_msg
+                or "timeout" in err_msg
+                or "server closed" in err_msg
+                or exc.__class__.__name__ in ("OperationalError", "InterfaceError")
+            )
+            if is_conn_err:
+                try:
+                    self._raw.close()
+                except Exception:
+                    pass
                 _PG_TLS.conn = None
             raise
 
@@ -264,9 +280,10 @@ def get_storage_mode():
 
 def get_sqlite_db():
     os.makedirs(DATA_DIR, exist_ok=True)
-    conn = sqlite3.connect(DB_PATH, timeout=10.0)
+    conn = sqlite3.connect(DB_PATH, timeout=15.0)
     conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA busy_timeout=15000")
+    conn.execute("PRAGMA synchronous=NORMAL")
     return conn
 
 
@@ -304,7 +321,9 @@ def init_sqlite_db():
     global _SQLITE_INITIALIZED_PATH
     if _SQLITE_INITIALIZED_PATH == DB_PATH:
         return
+    os.makedirs(DATA_DIR, exist_ok=True)
     conn = get_sqlite_db()
+    conn.execute("PRAGMA journal_mode=WAL")
     cur = conn.cursor()
     cur.executescript(
         """
@@ -379,9 +398,10 @@ def init_pg_db():
         try:
             chk = conn.execute(
                 "SELECT to_regclass('public.portal_exam_tokens') IS NOT NULL AS ready, "
+                "to_regclass('public.idx_portal_submissions_nisn') IS NOT NULL AS has_nisn_idx, "
                 "EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'portal_schedules' AND column_name = 'exam_title') AS has_title"
             ).fetchone()
-            if chk and chk.get("ready") and chk.get("has_title"):
+            if chk and chk.get("ready") and chk.get("has_title") and chk.get("has_nisn_idx"):
                 conn.commit()
                 _PG_INITIALIZED = True
                 return
@@ -636,8 +656,39 @@ def _ephemeral_error():
     )
 
 
+def _reset_pg_conn():
+    raw = getattr(_PG_TLS, "conn", None)
+    _PG_TLS.conn = None
+    if raw is not None:
+        try:
+            raw.close()
+        except Exception:
+            pass
+
+
+def _is_transient_pg_error(exc: Exception) -> bool:
+    name = exc.__class__.__name__
+    msg = str(exc).lower()
+    return name in ("OperationalError", "InterfaceError") or any(
+        k in msg for k in ("closed", "eof", "ssl", "connection", "broken pipe", "timeout", "terminating connection")
+    )
+
+
 def handle_api_get(route: str, qs: dict, headers):
     mode = get_storage_mode()
+    if mode == "postgres":
+        for attempt in (0, 1):
+            try:
+                return _handle_api_get_inner(route, qs, headers, mode)
+            except Exception as exc:
+                if attempt == 0 and _is_transient_pg_error(exc):
+                    _reset_pg_conn()
+                    continue
+                raise
+    return _handle_api_get_inner(route, qs, headers, mode)
+
+
+def _handle_api_get_inner(route: str, qs: dict, headers, mode: str):
     secure = is_https_request(headers)
 
     if route == "billing/info":
@@ -820,6 +871,7 @@ def handle_api_get(route: str, qs: dict, headers):
         return handle_exam_get(route, qs, deps)
 
     if route.startswith("portal/"):
+        init_db()
         deps = {
             "get_storage_mode": get_storage_mode,
             "get_active_subscription": _get_active_subscription,
@@ -1072,6 +1124,7 @@ def handle_api_post(route: str, headers, body: dict):
         return handle_exam_post(route, body, deps)
 
     if route.startswith("portal/"):
+        init_db()
         deps = {
             "get_storage_mode": get_storage_mode,
             "get_active_subscription": _get_active_subscription,

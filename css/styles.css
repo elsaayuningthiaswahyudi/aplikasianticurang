@@ -1059,8 +1059,18 @@ body.exam-lock-mode #global-footer {
 .modal-backdrop {
   position: absolute;
   inset: 0;
-  background: rgba(15, 23, 42, 0.68);
+  background: rgba(15, 23, 42, 0.72);
   backdrop-filter: blur(4px);
+}
+
+body.exam-lock-mode .modal-backdrop {
+  backdrop-filter: none;
+}
+
+@media (hover: none) and (pointer: coarse) {
+  .modal-backdrop {
+    backdrop-filter: none;
+  }
 }
 
 .modal-dialog {

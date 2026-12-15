@@ -522,14 +522,41 @@ window.StudentExam = (function () {
     const endpoint = payload._endpoint || portalSubmitEndpoint || '/api/exam/submit';
     const cleanPayload = Object.assign({}, payload);
     delete cleanPayload._endpoint;
-    const res = await fetch(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(cleanPayload)
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || 'Gagal mengirim jawaban ke server.');
-    return data.report;
+    const bodyStr = JSON.stringify(cleanPayload);
+    let lastErr = null;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timer = ctrl ? setTimeout(() => ctrl.abort(), 25000) : null;
+      try {
+        const reqOpts = {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: bodyStr
+        };
+        if (ctrl) reqOpts.signal = ctrl.signal;
+        const res = await fetch(endpoint, reqOpts);
+        if (timer) clearTimeout(timer);
+        if (attempt < 2 && (res.status === 502 || res.status === 503 || res.status === 504)) {
+          await new Promise(r => setTimeout(r, 450 + attempt * 500 + Math.floor(Math.random() * 300)));
+          continue;
+        }
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || 'Gagal mengirim jawaban ke server.');
+        return data.report;
+      } catch (err) {
+        if (timer) clearTimeout(timer);
+        lastErr = err && err.name === 'AbortError'
+          ? new Error('Pengiriman jawaban timeout. Gunakan tombol Kirim Ulang jika perlu.')
+          : err;
+        const isNetErr = !err || err.name === 'AbortError' || err.name === 'TypeError' || /fetch|network|timeout/i.test(String(err.message || ''));
+        if (attempt < 2 && isNetErr) {
+          await new Promise(r => setTimeout(r, 450 + attempt * 500 + Math.floor(Math.random() * 300)));
+          continue;
+        }
+        throw lastErr;
+      }
+    }
+    throw lastErr || new Error('Gagal mengirim jawaban ke server.');
   }
 
   async function finalizeExamSubmit(submitMode, reasonText) {

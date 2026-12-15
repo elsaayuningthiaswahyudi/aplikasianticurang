@@ -210,6 +210,8 @@ def init_portal_tables_sqlite(conn):
     conn.execute("DROP INDEX IF EXISTS idx_portal_tokens_unique")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_portal_tokens_lookup ON portal_exam_tokens (school_id, schedule_id, grade_key, subject_key)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_portal_questions_sched ON portal_questions (school_id, schedule_id, sort_order, id)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_portal_submissions_nisn ON portal_submissions (school_id, schedule_id, nisn)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_portal_submissions_student ON portal_submissions (school_id, nisn)")
 
 
 def init_portal_tables_pg(cur):
@@ -329,6 +331,8 @@ def init_portal_tables_pg(cur):
     cur.execute("DROP INDEX IF EXISTS idx_portal_tokens_unique")
     cur.execute("CREATE INDEX IF NOT EXISTS idx_portal_tokens_lookup ON portal_exam_tokens (school_id, schedule_id, grade_key, subject_key)")
     cur.execute("CREATE INDEX IF NOT EXISTS idx_portal_questions_sched ON portal_questions (school_id, schedule_id, sort_order, id)")
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_portal_submissions_nisn ON portal_submissions (school_id, schedule_id, nisn)")
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_portal_submissions_student ON portal_submissions (school_id, nisn)")
 
 
 def _format_teacher(row) -> dict:
@@ -725,19 +729,22 @@ def handle_portal_get(route: str, qs: dict, headers, deps: dict):
             ).fetchall()
             sched_rows = [r for r in all_sched_rows if _schedule_matches_student_grade(r["grade"], grade)]
 
-            # Ambil riwayat ujian siswa yang sudah disubmit untuk kombinasi Nama + Nomor Ujian ini
+            # Ambil riwayat ujian siswa yang sudah disubmit untuk kombinasi Nama + Nomor Ujian ini (proyeksi ringan tanpa snapshots/answers)
             done_map = {}
             if nisn:
                 subm_rows = conn.execute(
                     _sql(
                         mode,
                         """
-                        SELECT * FROM portal_submissions
-                        WHERE school_id = ? AND LOWER(grade) = ?
+                        SELECT id, schedule_id, subject_name, teacher_name, grade, student_name, nisn,
+                               score, correct_count, total_questions, submit_mode, submit_label, reason_text,
+                               exit_count, max_exits, camera_violations, camera_simulated, logs_json, submitted_at
+                        FROM portal_submissions
+                        WHERE school_id = ? AND LOWER(nisn) = ?
                         ORDER BY submitted_at DESC
                         """,
                     ),
-                    (sid, _norm_key(grade)),
+                    (sid, _norm_key(nisn)),
                 ).fetchall()
                 for sr in subm_rows:
                     if not _student_identity_matches(sr["student_name"], sr["nisn"], student_name, nisn):
@@ -822,10 +829,10 @@ def handle_portal_get(route: str, qs: dict, headers, deps: dict):
                     mode,
                     """
                     SELECT student_name, nisn FROM portal_submissions
-                    WHERE school_id = ? AND schedule_id = ?
+                    WHERE school_id = ? AND schedule_id = ? AND LOWER(nisn) = ?
                     """,
                 ),
-                (sid, schedule_id),
+                (sid, schedule_id, _norm_key(nisn)),
             ).fetchall()
             if any(_student_identity_matches(pr["student_name"], pr["nisn"], student_name, nisn) for pr in prev_rows):
                 return 409, {"error": "Anda sudah menyelesaikan ujian mata pelajaran ini."}, None
@@ -995,7 +1002,29 @@ def handle_portal_get(route: str, qs: dict, headers, deps: dict):
             rows = conn.execute(
                 _sql(
                     mode,
-                    "SELECT * FROM portal_submissions WHERE school_id = ? ORDER BY submitted_at DESC, id DESC",
+                    """
+                    SELECT id, schedule_id, teacher_name, teacher_nip, subject_name, grade,
+                           student_name, nisn, score, correct_count, total_questions,
+                           submit_mode, submit_label, exit_count, max_exits,
+                           camera_violations, camera_simulated, answers_json, submitted_at
+                    FROM portal_submissions
+                    WHERE school_id = ?
+                    ORDER BY submitted_at DESC, id DESC
+                    """,
+                ),
+                (sid,),
+            ).fetchall()
+
+            snap_rows = conn.execute(
+                _sql(
+                    mode,
+                    """
+                    SELECT id, teacher_nip, subject_name, grade, student_name, snapshots_json
+                    FROM portal_submissions
+                    WHERE school_id = ? AND snapshots_json IS NOT NULL AND snapshots_json <> '[]' AND snapshots_json <> ''
+                    ORDER BY submitted_at DESC, id DESC
+                    LIMIT 40
+                    """,
                 ),
                 (sid,),
             ).fetchall()
@@ -1038,10 +1067,6 @@ def handle_portal_get(route: str, qs: dict, headers, deps: dict):
                 if q_search and q_search not in r["student_name"].lower() and q_search not in r["nisn"].lower():
                     continue
                 try:
-                    snaps = json.loads(r["snapshots_json"] or "[]")
-                except Exception:
-                    snaps = []
-                try:
                     ans_detail = json.loads(r["answers_json"] or "[]")
                 except Exception:
                     ans_detail = []
@@ -1079,12 +1104,28 @@ def handle_portal_get(route: str, qs: dict, headers, deps: dict):
                     "answersList": answers_compact,
                     "submittedAt": r["submitted_at"],
                 })
+
+            for sr in snap_rows:
+                if len(recent_snapshots) >= 24:
+                    break
+                if _norm_key(sr["teacher_nip"]) != _norm_key(nip) and _norm_key(sr["subject_name"]) not in allowed_subjects:
+                    continue
+                if grade_f != "all" and _norm_key(sr["grade"]) != _norm_key(grade_f):
+                    continue
+                if subj_f != "all" and _norm_key(sr["subject_name"]) != _norm_key(subj_f):
+                    continue
+                if q_search and q_search not in sr["student_name"].lower():
+                    continue
+                try:
+                    snaps = json.loads(sr["snapshots_json"] or "[]")
+                except Exception:
+                    snaps = []
                 for s in snaps:
                     if len(recent_snapshots) < 24:
                         sc = dict(s)
-                        sc["subjectName"] = r["subject_name"]
-                        sc["studentName"] = s.get("studentName") or r["student_name"]
-                        sc["grade"] = s.get("grade") or r["grade"]
+                        sc["subjectName"] = sr["subject_name"]
+                        sc["studentName"] = s.get("studentName") or sr["student_name"]
+                        sc["grade"] = s.get("grade") or sr["grade"]
                         recent_snapshots.append(sc)
 
             def _nat_key(txt: str):
@@ -1260,9 +1301,9 @@ def handle_portal_post(route: str, headers, body: dict, deps: dict):
             prev_rows = conn.execute(
                 _sql(
                     mode,
-                    "SELECT id, student_name, nisn FROM portal_submissions WHERE school_id = ? AND schedule_id = ?",
+                    "SELECT id, student_name, nisn FROM portal_submissions WHERE school_id = ? AND schedule_id = ? AND LOWER(nisn) = ?",
                 ),
-                (sid, schedule_id),
+                (sid, schedule_id, _norm_key(nisn)),
             ).fetchall()
             if any(_student_identity_matches(pr["student_name"], pr["nisn"], student_name, nisn) for pr in prev_rows):
                 return 409, {"error": "Anda sudah mengumpulkan ujian ini sebelumnya."}, None
@@ -1317,7 +1358,7 @@ def handle_portal_post(route: str, headers, body: dict, deps: dict):
             total_q = len(q_rows)
             score = round((correct_count / total_q) * 100) if total_q > 0 else 0
             if submit_mode == "AUTO_EXIT_LIMIT":
-                submit_label = "AUTO-SUBMIT (Melebihi Batas Keluar)"
+                submit_label = "AUTO-SUBMIT (Mencapai Batas Keluar)"
             elif submit_mode == "TIMEOUT":
                 submit_label = "Auto-Submit (Waktu Habis)"
             else:

@@ -172,6 +172,38 @@ window.StudentPortal = (function () {
     return card;
   }
 
+  async function fetchJsonResilient(url, opts) {
+    const fetchOpts = Object.assign({ cache: 'no-store' }, opts || {});
+    const timeoutMs = Number(fetchOpts.timeoutMs || 20000);
+    delete fetchOpts.timeoutMs;
+    let lastErr = null;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
+      try {
+        const res = await fetch(url, ctrl ? Object.assign({}, fetchOpts, { signal: ctrl.signal }) : fetchOpts);
+        if (timer) clearTimeout(timer);
+        if (attempt < 2 && (res.status === 502 || res.status === 503 || res.status === 504)) {
+          await new Promise(r => setTimeout(r, 350 + attempt * 400 + Math.floor(Math.random() * 250)));
+          continue;
+        }
+        const data = await res.json().catch(() => ({}));
+        return { res, data };
+      } catch (err) {
+        if (timer) clearTimeout(timer);
+        lastErr = err && err.name === 'AbortError'
+          ? new Error('Koneksi lambat / timeout. Coba muat ulang.')
+          : err;
+        if (attempt < 2) {
+          await new Promise(r => setTimeout(r, 350 + attempt * 400 + Math.floor(Math.random() * 250)));
+          continue;
+        }
+        throw lastErr;
+      }
+    }
+    throw lastErr || new Error('Gagal menghubungi server sekolah.');
+  }
+
   async function loadAndRenderDashboard() {
     if (!currentStudent) return;
     showPortalView();
@@ -183,8 +215,7 @@ window.StudentPortal = (function () {
     el.spTodayExamsGrid.innerHTML = '<p class="muted">Memuat jadwal pelajaran hari ini...</p>';
     try {
       const url = `/api/portal/student-exams?schoolCode=${encodeURIComponent(schoolCode)}&grade=${encodeURIComponent(currentStudent.grade)}&nisn=${encodeURIComponent(currentStudent.nisn)}&studentName=${encodeURIComponent(currentStudent.name)}&clientDate=${encodeURIComponent(clientDateStr())}&clientTime=${encodeURIComponent(clientTimeStr())}`;
-      const res = await fetch(url);
-      const data = await res.json();
+      const { res, data } = await fetchJsonResilient(url);
       if (!res.ok) {
         el.spTodayExamsGrid.innerHTML = `<p class="error-text">${escapeHtml(data.error || 'Gagal memuat jadwal.')}</p>`;
         return;
@@ -264,8 +295,7 @@ window.StudentPortal = (function () {
 
     try {
       const url = `/api/portal/student-exam-start?schoolCode=${encodeURIComponent(schoolCode)}&scheduleId=${encodeURIComponent(scheduleId)}&nisn=${encodeURIComponent(currentStudent.nisn)}&studentName=${encodeURIComponent(currentStudent.name)}&studentGrade=${encodeURIComponent(currentStudent.grade)}&clientDate=${encodeURIComponent(clientDateStr())}&clientTime=${encodeURIComponent(clientTimeStr())}&token=${encodeURIComponent(cleanToken)}`;
-      const res = await fetch(url);
-      const data = await res.json();
+      const { res, data } = await fetchJsonResilient(url);
       if (!res.ok) {
         if (res.status === 403 && data.requiresToken) {
           openStudentTokenModal(schedObj, '❌ ' + (data.error || 'Token ujian tidak valid.'));
@@ -317,10 +347,9 @@ window.StudentPortal = (function () {
     }
 
     try {
-      const infoPromise = fetch(`/api/portal/student-info?schoolCode=${encodeURIComponent(schoolCode)}`);
+      const infoPromise = fetchJsonResilient(`/api/portal/student-info?schoolCode=${encodeURIComponent(schoolCode)}`);
       const dashPromise = hasSavedStudent ? loadAndRenderDashboard().catch(() => {}) : Promise.resolve();
-      const res = await infoPromise;
-      const data = await res.json();
+      const { res, data } = await infoPromise;
       if (!res.ok) {
         el.spSchoolTitle.textContent = 'Portal Siswa Tidak Ditemukan';
         el.spPortalErrorBox.classList.remove('hidden');

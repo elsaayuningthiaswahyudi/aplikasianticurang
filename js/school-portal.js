@@ -230,13 +230,49 @@ window.SchoolPortal = (function () {
     }
   }
 
+  let lastRecapSignature = '';
+  let lastSnapSignature = '';
+  let lastOperatorSchedulesSig = '';
+
   async function apiJson(url, opts) {
-    const res = await fetch(url, Object.assign({ credentials: 'same-origin' }, opts || {}));
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      throw new Error(data.error || 'Permintaan gagal (' + res.status + ')');
+    const fetchOpts = Object.assign({ credentials: 'same-origin' }, opts || {});
+    const method = String(fetchOpts.method || 'GET').toUpperCase();
+    const isIdempotent = method === 'GET' || method === 'HEAD';
+    const maxAttempts = isIdempotent ? 3 : 2;
+    const timeoutMs = Number(fetchOpts.timeoutMs || (method === 'POST' ? 35000 : 20000));
+    delete fetchOpts.timeoutMs;
+
+    let lastErr = null;
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
+      try {
+        const reqOpts = ctrl ? Object.assign({}, fetchOpts, { signal: ctrl.signal }) : fetchOpts;
+        const res = await fetch(url, reqOpts);
+        if (timer) clearTimeout(timer);
+        if (attempt < maxAttempts - 1 && (res.status === 502 || res.status === 503 || res.status === 504)) {
+          await new Promise(r => setTimeout(r, 350 + attempt * 400 + Math.floor(Math.random() * 250)));
+          continue;
+        }
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          throw new Error(data.error || 'Permintaan gagal (' + res.status + ')');
+        }
+        return data;
+      } catch (err) {
+        if (timer) clearTimeout(timer);
+        lastErr = err && err.name === 'AbortError'
+          ? new Error('Koneksi ke server lambat / timeout. Silakan coba lagi.')
+          : err;
+        const isTransient = !err || err.name === 'AbortError' || err.name === 'TypeError' || /fetch|network|timeout/i.test(String(err.message || ''));
+        if (attempt < maxAttempts - 1 && isTransient && isIdempotent) {
+          await new Promise(r => setTimeout(r, 350 + attempt * 400 + Math.floor(Math.random() * 250)));
+          continue;
+        }
+        throw lastErr;
+      }
     }
-    return data;
+    throw lastErr || new Error('Gagal terhubung ke server.');
   }
 
   function buildSubjectOptionsHtml(includeCustom) {
@@ -1063,11 +1099,22 @@ window.SchoolPortal = (function () {
     try {
       const url = `/api/portal/submissions?schoolCode=${encodeURIComponent(schoolCode)}&guruName=${encodeURIComponent(guruName)}&nip=${encodeURIComponent(guruNip)}&grade=${encodeURIComponent(grade)}&subjectName=${encodeURIComponent(subj)}&q=${encodeURIComponent(q)}`;
       const data = await apiJson(url);
-      recapCache = data.submissions || [];
-      populateRecapFilters(data.availableGrades || [], data.availableSubjects || []);
-      renderRecapStats();
-      renderRecapTable();
-      renderEvidenceGrid(data.recentSnapshots || []);
+      const nextList = data.submissions || [];
+      const nextSnaps = data.recentSnapshots || [];
+      const recapSig = nextList.map(r => `${r.id}:${r.submittedAt}:${r.score}:${r.exitCount}`).join('|');
+      const snapSig = nextSnaps.map(s => `${s.time}:${s.studentName}:${(s.dataUrl || '').length}`).join('|');
+
+      recapCache = nextList;
+      if (!silent || recapSig !== lastRecapSignature) {
+        lastRecapSignature = recapSig;
+        populateRecapFilters(data.availableGrades || [], data.availableSubjects || []);
+        renderRecapStats();
+        renderRecapTable();
+      }
+      if (!silent || snapSig !== lastSnapSignature) {
+        lastSnapSignature = snapSig;
+        renderEvidenceGrid(nextSnaps);
+      }
       const syncEl = document.getElementById('recap-live-sync-status');
       if (syncEl) {
         syncEl.textContent = `🔄 Otomatis masuk (${new Date().toLocaleTimeString('id-ID')})`;
@@ -1083,11 +1130,12 @@ window.SchoolPortal = (function () {
 
   function startRecapAutoSync() {
     stopRecapAutoSync();
+    const jitter = Math.floor(Math.random() * 2000);
     recapPollInterval = setInterval(() => {
       if (!el.paneRecap || el.paneRecap.classList.contains('hidden')) return;
       if (document.hidden) return;
       loadRecapData({ silent: true });
-    }, 5000);
+    }, 12000 + jitter);
   }
 
   function stopRecapAutoSync() {
@@ -1540,7 +1588,11 @@ window.SchoolPortal = (function () {
       examTokens = data.examTokens || {};
       scheduleQuestionCounts = data.scheduleQuestionCounts || {};
       scheduleExamTokens = data.scheduleExamTokens || {};
-      renderSchedulesTable();
+      const nextSig = JSON.stringify([schedulesList.map(s => [s.id, s.updatedAt, s.questionCount, s.examToken]), scheduleQuestionCounts, scheduleExamTokens]);
+      if (nextSig !== lastOperatorSchedulesSig) {
+        lastOperatorSchedulesSig = nextSig;
+        renderSchedulesTable();
+      }
     } catch (e) {}
     finally {
       operatorSyncFetching = false;
@@ -1549,11 +1601,12 @@ window.SchoolPortal = (function () {
 
   function startOperatorAutoSync() {
     if (operatorPollInterval) clearInterval(operatorPollInterval);
+    const jitter = Math.floor(Math.random() * 2000);
     operatorPollInterval = setInterval(() => {
       if (!document.hidden && !isGuruOnlyMode && el.viewSchoolSystem.classList.contains('active') && !el.paneOperator.classList.contains('hidden')) {
         refreshOperatorSchedulesSilent();
       }
-    }, 6000);
+    }, 15000 + jitter);
   }
 
   function guruSessionStorageKey() {
