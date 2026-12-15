@@ -1347,14 +1347,19 @@ window.StudentExam = (function () {
   }
 
   function resetClientState() {
-    stopLiveHeartbeat();
+    try { stopLiveHeartbeat(); } catch (e) {}
     if (timerInterval) {
       clearInterval(timerInterval);
       timerInterval = null;
     }
-    if (window.AlarmSystem && window.AlarmSystem.setExamKeepalive) {
-      window.AlarmSystem.setExamKeepalive(false, 3, { deferUntilAlarmEnds: submitMode === 'AUTO_EXIT_LIMIT' });
-    }
+    try {
+      if (window.AlarmSystem && window.AlarmSystem.stopSiren) {
+        window.AlarmSystem.stopSiren();
+      }
+      if (window.AlarmSystem && window.AlarmSystem.setExamKeepalive) {
+        window.AlarmSystem.setExamKeepalive(false, 3, { deferUntilAlarmEnds: false });
+      }
+    } catch (e) {}
     try { window.AntiCheatGuard.stop(); } catch (e) {}
     try { window.CameraProctor.stopMonitoring(); } catch (e) {}
     try { window.CameraProctor.stopStream(); } catch (e) {}
@@ -1366,6 +1371,8 @@ window.StudentExam = (function () {
     onPortalSubmittedCallback = null;
     if (el.overlayAlarm) el.overlayAlarm.classList.add('hidden');
     if (el.modalPreexam) el.modalPreexam.classList.add('hidden');
+    const finishConfirmModalEl = document.getElementById('modal-finish-confirm');
+    if (finishConfirmModalEl) finishConfirmModalEl.classList.add('hidden');
   }
 
   return {

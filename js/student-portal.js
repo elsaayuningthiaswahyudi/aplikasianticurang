@@ -398,7 +398,7 @@ window.StudentPortal = (function () {
       if (!confirm('Anda masih memiliki ujian aktif yang sedang dikerjakan. Yakin ingin keluar & ganti siswa?')) {
         return;
       }
-      if (currentStudent && typeof window.StudentExam.clearLocalExamDraft === 'function') {
+      if (currentStudent && window.StudentExam && typeof window.StudentExam.clearLocalExamDraft === 'function') {
         window.StudentExam.clearLocalExamDraft(activeId, currentStudent.nisn, currentStudent.name);
       }
     }
@@ -407,18 +407,26 @@ window.StudentPortal = (function () {
     otherExams = [];
     closeStudentTokenModal();
     try { localStorage.removeItem(studentStorageKey()); } catch (err) {}
-    if (typeof window.StudentExam.resetClientState === 'function') {
-      window.StudentExam.resetClientState();
+    try {
+      if (window.StudentExam && typeof window.StudentExam.resetClientState === 'function') {
+        window.StudentExam.resetClientState();
+      }
+    } catch (err) {}
+    if (el.studentPill) el.studentPill.classList.add('hidden');
+    if (el.studentPillText) el.studentPillText.textContent = '';
+    if (el.spActiveLockBanner) el.spActiveLockBanner.classList.add('hidden');
+    if (el.spOtherSection) el.spOtherSection.classList.add('hidden');
+    if (el.spTodayExamsGrid) el.spTodayExamsGrid.innerHTML = '';
+    if (el.spOtherExamsGrid) el.spOtherExamsGrid.innerHTML = '';
+    if (el.spInputName) el.spInputName.value = '';
+    if (el.spInputNisn) el.spInputNisn.value = '';
+    if (el.spSelectGrade && el.spSelectGrade.options && el.spSelectGrade.options.length > 0) {
+      el.spSelectGrade.selectedIndex = 0;
     }
-    el.studentPill.classList.add('hidden');
-    el.studentPillText.textContent = '';
-    el.spTodayExamsGrid.innerHTML = '';
-    el.spOtherExamsGrid.innerHTML = '';
-    el.spInputName.value = '';
-    el.spInputNisn.value = '';
     showPortalView();
-    el.spDashboard.classList.add('hidden');
-    el.spLoginWrap.classList.remove('hidden');
+    if (el.spDashboard) el.spDashboard.classList.add('hidden');
+    if (el.spLoginWrap) el.spLoginWrap.classList.remove('hidden');
+    try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch (e) {}
     setTimeout(() => {
       if (el.spInputName) el.spInputName.focus();
     }, 50);
