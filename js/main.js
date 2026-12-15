@@ -87,7 +87,7 @@
     let rafId = null;
     let idleTimer = null;
     const tailStates = tailDots.map(() => ({ x: -300, y: -300 }));
-    const tailBaseOpacities = [0.58, 0.48, 0.39, 0.31, 0.24, 0.18, 0.13, 0.08];
+    const tailBaseOpacities = [0.42, 0.34, 0.27, 0.21, 0.16, 0.12, 0.08, 0.05];
     const tailRadii = [6.5, 5.5, 4.75, 4, 3.25, 2.75, 2.25, 1.75];
 
     function hideCursorLight() {
@@ -102,10 +102,10 @@
     function tickCursorGlow() {
       const dx = targetX - curX;
       const dy = targetY - curY;
-      curX += dx * 0.42;
-      curY += dy * 0.42;
-      spotX += (targetX - spotX) * 0.18;
-      spotY += (targetY - spotY) * 0.18;
+      curX += dx * 0.20;
+      curY += dy * 0.20;
+      spotX += (targetX - spotX) * 0.10;
+      spotY += (targetY - spotY) * 0.10;
       const speed = Math.hypot(dx, dy);
 
       cursorGlow.style.transform = `translate3d(${curX.toFixed(1)}px, ${curY.toFixed(1)}px, 0)`;
@@ -114,17 +114,21 @@
       }
 
       if (speed > 0.5) {
-        lastAngle = Math.atan2(dy, dx);
-        streakFade = Math.min(1, streakFade + 0.36);
+        const nextAngle = Math.atan2(dy, dx);
+        let diff = nextAngle - lastAngle;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        lastAngle += diff * 0.24;
+        streakFade = Math.min(1, streakFade + 0.18);
       } else {
-        streakFade = Math.max(0, streakFade - 0.09);
+        streakFade = Math.max(0, streakFade - 0.045);
       }
 
       if (cursorStreak) {
-        const stretch = Math.min(1.65, 0.48 + speed * 0.036);
+        const stretch = Math.min(1.5, 0.44 + speed * 0.024);
         const deg = (lastAngle * 180) / Math.PI;
-        cursorStreak.style.transform = `translate3d(${(curX - 72).toFixed(1)}px, ${(curY - 4).toFixed(1)}px, 0) rotate(${deg.toFixed(1)}deg) scaleX(${stretch.toFixed(2)})`;
-        cursorStreak.style.opacity = (streakFade * 0.72).toFixed(3);
+        cursorStreak.style.transform = `translate3d(${(curX - 78).toFixed(1)}px, ${(curY - 4.5).toFixed(1)}px, 0) rotate(${deg.toFixed(1)}deg) scaleX(${stretch.toFixed(2)})`;
+        cursorStreak.style.opacity = (streakFade * 0.56).toFixed(3);
       }
 
       let maxTailDist = 0;
@@ -132,7 +136,7 @@
       let prevY = curY;
       for (let i = 0; i < tailStates.length; i++) {
         const st = tailStates[i];
-        const pull = Math.max(0.14, 0.36 - i * 0.024);
+        const pull = Math.max(0.06, 0.14 - i * 0.011);
         st.x += (prevX - st.x) * pull;
         st.y += (prevY - st.y) * pull;
         const dist = Math.hypot(prevX - st.x, prevY - st.y);
@@ -140,7 +144,7 @@
         const dotEl = tailDots[i];
         const r = tailRadii[i] || 3;
         dotEl.style.transform = `translate3d(${(st.x - r).toFixed(1)}px, ${(st.y - r).toFixed(1)}px, 0)`;
-        const moveBoost = Math.min(1, dist / 4.5 + streakFade * 0.65);
+        const moveBoost = Math.min(1, dist / 6 + streakFade * 0.6);
         dotEl.style.opacity = (tailBaseOpacities[i] * moveBoost).toFixed(3);
         prevX = st.x;
         prevY = st.y;
