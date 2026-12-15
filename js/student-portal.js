@@ -403,6 +403,7 @@ window.StudentPortal = (function () {
     const action = btn.dataset.spAction;
     const schedId = Number(btn.dataset.schedId);
     if (action === 'start') {
+      if (window.AlarmSystem && window.AlarmSystem.unlock) window.AlarmSystem.unlock();
       startExamSchedule(schedId);
     } else if (action === 'view-result') {
       const ex = todayExams.find(x => x.id === schedId);
@@ -418,7 +419,10 @@ window.StudentPortal = (function () {
 
   el.btnSpResumeActive.addEventListener('click', () => {
     const activeId = findActiveScheduleId();
-    if (activeId) startExamSchedule(activeId);
+    if (activeId) {
+      if (window.AlarmSystem && window.AlarmSystem.unlock) window.AlarmSystem.unlock();
+      startExamSchedule(activeId);
+    }
   });
 
   if (el.btnSpTokenClose) el.btnSpTokenClose.addEventListener('click', closeStudentTokenModal);
@@ -427,6 +431,7 @@ window.StudentPortal = (function () {
     el.spTokenForm.addEventListener('submit', async e => {
       e.preventDefault();
       if (!pendingTokenScheduleId) return;
+      if (window.AlarmSystem && window.AlarmSystem.unlock) window.AlarmSystem.unlock();
       const entered = String(el.spTokenInput.value || '').replace(/\s+/g, '').toUpperCase();
       if (!entered) {
         el.spTokenError.textContent = '❌ Masukkan token ujian terlebih dahulu.';

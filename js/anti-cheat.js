@@ -247,8 +247,8 @@ window.AntiCheatGuard = (function () {
       ? opts.maxAllowedExits
       : 3;
     lastExitTimestamp = 0;
-    ignoreBlurUntil = Date.now() + 3000;
-    startupGraceUntil = Date.now() + 3500;
+    ignoreBlurUntil = Date.now() + 1200;
+    startupGraceUntil = Date.now() + 1200;
     hasEnteredFullscreen = isFullscreen();
     clearPendingChecks();
     paused = false;

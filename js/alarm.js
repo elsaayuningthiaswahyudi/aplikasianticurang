@@ -27,11 +27,89 @@ window.AlarmSystem = (function () {
   let preloadedMax = 4;
   const rawAudioCache = {};
   const decodedBufferCache = {};
+  const blobUrlCache = {};
   const inflightRaw = {};
   const inflightDecode = {};
   let activeVoiceSource = null;
   let activeHtmlAudio = null;
-  let sharedHtmlAudio = null;
+  let sirenHtmlAudio = null;
+  let sharedVoiceAudio = null;
+  let sirenWavDataUrl = '';
+  let htmlAudioUnlocked = false;
+
+  const SILENT_WAV_DATA_URL = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+
+  function buildSirenWavDataUrl() {
+    if (sirenWavDataUrl) return sirenWavDataUrl;
+    try {
+      const sampleRate = 11025;
+      const durationSec = 1.2;
+      const numSamples = Math.floor(sampleRate * durationSec);
+      const buffer = new ArrayBuffer(44 + numSamples * 2);
+      const view = new DataView(buffer);
+      function writeStr(off, s) {
+        for (let i = 0; i < s.length; i++) view.setUint8(off + i, s.charCodeAt(i));
+      }
+      writeStr(0, 'RIFF');
+      view.setUint32(4, 36 + numSamples * 2, true);
+      writeStr(8, 'WAVE');
+      writeStr(12, 'fmt ');
+      view.setUint32(16, 16, true);
+      view.setUint16(20, 1, true);
+      view.setUint16(22, 1, true);
+      view.setUint32(24, sampleRate, true);
+      view.setUint32(28, sampleRate * 2, true);
+      view.setUint16(32, 2, true);
+      view.setUint16(34, 16, true);
+      writeStr(36, 'data');
+      view.setUint32(40, numSamples * 2, true);
+
+      let phase = 0;
+      for (let i = 0; i < numSamples; i++) {
+        const t = i / sampleRate;
+        const lfo = Math.sin(2 * Math.PI * 3.0 * t);
+        const freq = 800 + 170 * lfo;
+        phase += (2 * Math.PI * freq) / sampleRate;
+        // Gelombang sawtooth lembut agar sirine nyaring tanpa pecah
+        const normPhase = (phase / (2 * Math.PI)) % 1;
+        const saw = 2 * normPhase - 1;
+        const sample = Math.max(-1, Math.min(1, saw * 0.65));
+        view.setInt16(44 + i * 2, Math.floor(sample * 32767), true);
+      }
+      const bytes = new Uint8Array(buffer);
+      let bin = '';
+      for (let i = 0; i < bytes.length; i += 0x8000) {
+        bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+      }
+      sirenWavDataUrl = 'data:audio/wav;base64,' + btoa(bin);
+    } catch (e) {
+      sirenWavDataUrl = SILENT_WAV_DATA_URL;
+    }
+    return sirenWavDataUrl;
+  }
+
+  function ensureHtmlAudioElements() {
+    if (typeof Audio === 'undefined') return;
+    if (!sirenHtmlAudio) {
+      try {
+        sirenHtmlAudio = new Audio(buildSirenWavDataUrl());
+        sirenHtmlAudio.loop = true;
+        sirenHtmlAudio.preload = 'auto';
+        sirenHtmlAudio.volume = 0.85;
+      } catch (e) {
+        sirenHtmlAudio = null;
+      }
+    }
+    if (!sharedVoiceAudio) {
+      try {
+        sharedVoiceAudio = new Audio(SILENT_WAV_DATA_URL);
+        sharedVoiceAudio.preload = 'auto';
+        sharedVoiceAudio.volume = 1.0;
+      } catch (e) {
+        sharedVoiceAudio = null;
+      }
+    }
+  }
 
   function getClipUrl(clipKey) {
     return `assets/audio/${clipKey}.wav`;
@@ -66,6 +144,13 @@ window.AlarmSystem = (function () {
       })
       .then(buf => {
         rawAudioCache[clipKey] = buf;
+        if (typeof Blob !== 'undefined' && typeof URL !== 'undefined' && URL.createObjectURL) {
+          try {
+            if (!blobUrlCache[clipKey]) {
+              blobUrlCache[clipKey] = URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
+            }
+          } catch (e) {}
+        }
         delete inflightRaw[clipKey];
         return buf;
       })
@@ -167,10 +252,18 @@ window.AlarmSystem = (function () {
     if (activeHtmlAudio) {
       try {
         activeHtmlAudio.onended = null;
+        activeHtmlAudio.onerror = null;
         activeHtmlAudio.pause();
         activeHtmlAudio.currentTime = 0;
       } catch (e) {}
       activeHtmlAudio = null;
+    }
+    if (sharedVoiceAudio) {
+      try {
+        sharedVoiceAudio.onended = null;
+        sharedVoiceAudio.onerror = null;
+        sharedVoiceAudio.pause();
+      } catch (e) {}
     }
   }
 
@@ -198,21 +291,49 @@ window.AlarmSystem = (function () {
   }
 
   function ensureContext() {
-    if (!ctx) {
+    if (!ctx && typeof window !== 'undefined') {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (AudioCtx) {
         ctx = new AudioCtx();
       }
     }
-    if (ctx && ctx.state === 'suspended') {
+    if (ctx && ctx.state !== 'running') {
       ctx.resume().catch(() => {});
     }
     return ctx;
   }
 
+  function primeHtmlAudioElement(elAudio, resetSrcUrl) {
+    if (!elAudio) return;
+    try {
+      const prevVol = elAudio.volume;
+      elAudio.muted = true;
+      elAudio.volume = 0;
+      const p = elAudio.play();
+      if (p && typeof p.then === 'function') {
+        p.then(() => {
+          try {
+            elAudio.pause();
+            elAudio.currentTime = 0;
+            elAudio.muted = false;
+            elAudio.volume = prevVol || 1.0;
+            if (resetSrcUrl) elAudio.src = resetSrcUrl;
+            htmlAudioUnlocked = true;
+          } catch (err) {}
+        }).catch(() => {
+          try {
+            elAudio.muted = false;
+            elAudio.volume = prevVol || 1.0;
+          } catch (err) {}
+        });
+      }
+    } catch (e) {}
+  }
+
   function unlock() {
+    ensureHtmlAudioElements();
     const audioCtx = ensureContext();
-    if (!audioCtx) return false;
+    if (!audioCtx) return htmlAudioUnlocked;
     try {
       // Mainkan pulse hening 1ms agar browser mengizinkan audio otomatis setelah interaksi user
       const osc = audioCtx.createOscillator();
@@ -225,21 +346,9 @@ window.AlarmSystem = (function () {
       if (examKeepaliveWanted) {
         startKeepaliveNode();
       }
-      if (!sharedHtmlAudio && typeof Audio !== 'undefined') {
-        try {
-          sharedHtmlAudio = new Audio(getClipUrl('test'));
-          sharedHtmlAudio.volume = 0;
-          const p = sharedHtmlAudio.play();
-          if (p && typeof p.then === 'function') {
-            p.then(() => {
-              try {
-                sharedHtmlAudio.pause();
-                sharedHtmlAudio.currentTime = 0;
-                sharedHtmlAudio.volume = 1.0;
-              } catch (err) {}
-            }).catch(() => {});
-          }
-        } catch (e) {}
+      if (!htmlAudioUnlocked) {
+        primeHtmlAudioElement(sirenHtmlAudio);
+        primeHtmlAudioElement(sharedVoiceAudio);
       }
       if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
         try {
@@ -267,11 +376,17 @@ window.AlarmSystem = (function () {
   }
 
   function duckSiren(ducked) {
-    if (!ctx || !activeGain) return;
-    try {
-      const target = ducked ? 0.14 : 0.36;
-      activeGain.gain.setTargetAtTime(target, ctx.currentTime, 0.03);
-    } catch (e) {}
+    if (ctx && activeGain) {
+      try {
+        const target = ducked ? 0.20 : 0.48;
+        activeGain.gain.setTargetAtTime(target, ctx.currentTime, 0.03);
+      } catch (e) {}
+    }
+    if (sirenHtmlAudio) {
+      try {
+        sirenHtmlAudio.volume = ducked ? 0.35 : 0.90;
+      } catch (e) {}
+    }
   }
 
   function clearSpeechPendingTimers() {
@@ -503,7 +618,8 @@ window.AlarmSystem = (function () {
       }
     };
 
-    if (audioCtx.state === 'suspended' && typeof audioCtx.resume === 'function') {
+    if (audioCtx.state !== 'running' && typeof audioCtx.resume === 'function') {
+      // Jangan tunggu idle: coba resume Web Audio SEKALIGUS jalankan fallback HTMLAudio agar langsung bunyi!
       audioCtx.resume().then(() => {
         if (audioCtx.state === 'running') {
           startPlayback();
@@ -517,7 +633,7 @@ window.AlarmSystem = (function () {
         if (currentAlertState) currentAlertState.hasSpoken = false;
         duckSiren(false);
       });
-      return true;
+      return false;
     }
     return startPlayback();
   }
@@ -528,8 +644,15 @@ window.AlarmSystem = (function () {
     }
     try {
       stopVoiceBuffers();
-      const audioEl = new Audio(getClipUrl(clipKey));
+      ensureHtmlAudioElements();
+      const clipSrc = blobUrlCache[clipKey] || getClipUrl(clipKey);
+      const audioEl = sharedVoiceAudio || new Audio(clipSrc);
+      audioEl.src = clipSrc;
+      audioEl.muted = false;
       audioEl.volume = 1.0;
+      try {
+        if (audioEl.readyState > 0) audioEl.currentTime = 0;
+      } catch (e) {}
       activeHtmlAudio = audioEl;
       let cleaned = false;
       const done = () => {
@@ -580,19 +703,21 @@ window.AlarmSystem = (function () {
     isSpeechInFlight = true;
 
     const cached = decodedBufferCache[clipKey];
-    if (cached) {
-      return playAudioBufferClip(cached, mySeq);
+    const audioCtx = ensureContext();
+    if (cached && audioCtx && audioCtx.state === 'running') {
+      if (playAudioBufferClip(cached, mySeq)) {
+        return true;
+      }
     }
 
-    ensureClipDecoded(clipKey)
-      .then(decoded => {
-        if (mySeq !== speechSeq) return;
-        playAudioBufferClip(decoded, mySeq);
-      })
-      .catch(() => {
-        if (mySeq !== speechSeq) return;
-        playHtmlAudioClip(clipKey, text, mySeq);
-      });
+    if (audioCtx && audioCtx.state !== 'running') {
+      // Pada iOS/Android atau bila AudioContext terjeda di background, mainkan langsung lewat elemen <audio> ter-unlock!
+      return playHtmlAudioClip(clipKey, text, mySeq);
+    }
+
+    // Jika buffer WAV belum selesai di-decode saat siswa cepat keluar tab, segera bunyikan HTMLAudio/TTS tanpa menunggu!
+    playHtmlAudioClip(clipKey, text, mySeq);
+    ensureClipDecoded(clipKey).catch(() => {});
     return true;
   }
 
@@ -636,15 +761,38 @@ window.AlarmSystem = (function () {
       } catch (e) {}
       activeGain = null;
     }
+    if (sirenHtmlAudio) {
+      try {
+        sirenHtmlAudio.pause();
+        sirenHtmlAudio.currentTime = 0;
+      } catch (e) {}
+    }
     isSirenPlaying = false;
+  }
+
+  function startSirenAudioFallback() {
+    ensureHtmlAudioElements();
+    if (!sirenHtmlAudio) return;
+    try {
+      sirenHtmlAudio.muted = false;
+      sirenHtmlAudio.volume = 0.90;
+      if (sirenHtmlAudio.paused) {
+        const p = sirenHtmlAudio.play();
+        if (p && typeof p.catch === 'function') p.catch(() => {});
+      }
+    } catch (e) {}
   }
 
   function startSiren() {
     const audioCtx = ensureContext();
-    if (!audioCtx) return;
     if (isSirenPlaying) return;
 
     isSirenPlaying = true;
+    if (!audioCtx || audioCtx.state !== 'running') {
+      startSirenAudioFallback();
+    }
+    if (!audioCtx) return;
+
     try {
       const osc = audioCtx.createOscillator();
       const gain = audioCtx.createGain();
@@ -653,7 +801,7 @@ window.AlarmSystem = (function () {
 
       osc.type = 'sawtooth';
       osc.frequency.setValueAtTime(810, audioCtx.currentTime);
-      gain.gain.setValueAtTime(0.36, audioCtx.currentTime);
+      gain.gain.setValueAtTime(0.48, audioCtx.currentTime);
 
       // Modulasi LFO native Web Audio agar sirine terus naik-turun penuh meski tab berada di background
       lfo.type = 'triangle';
@@ -673,12 +821,14 @@ window.AlarmSystem = (function () {
       activeLfoGain = lfoGain;
 
       sirenInterval = setInterval(() => {
-        if (ctx && ctx.state === 'suspended') {
+        if (!isSirenPlaying) return;
+        if (ctx && ctx.state !== 'running') {
           ctx.resume().catch(() => {});
+          startSirenAudioFallback();
         }
       }, 400);
     } catch (e) {
-      isSirenPlaying = false;
+      startSirenAudioFallback();
     }
   }
 
@@ -742,8 +892,11 @@ window.AlarmSystem = (function () {
     if (!force && currentAlertState.hasSpoken && Date.now() - lastSpeakRequestedAt < 2500) {
       return;
     }
-    if (audioCtx && audioCtx.state === 'suspended') {
+    if (audioCtx && audioCtx.state !== 'running') {
       audioCtx.resume().catch(() => {});
+    }
+    if (isSirenPlaying && (!audioCtx || audioCtx.state !== 'running')) {
+      startSirenAudioFallback();
     }
     currentAlertState.needsRestartOnVisible = false;
     speakViolationWarning(
@@ -800,25 +953,27 @@ window.AlarmSystem = (function () {
   if (typeof document !== 'undefined') {
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden) {
-        if (ctx && ctx.state === 'suspended') {
-          ctx.resume().then(() => replayAlertVoiceIfActive({ force: true })).catch(() => {});
+        if (ctx && ctx.state !== 'running') {
+          ctx.resume().then(() => replayAlertVoiceIfActive({ force: true })).catch(() => {
+            replayAlertVoiceIfActive({ force: true });
+          });
         } else {
           replayAlertVoiceIfActive({ force: !currentAlertState || !currentAlertState.hasSpoken });
         }
       }
     });
-    document.addEventListener('touchstart', () => {
-      if (ctx && ctx.state === 'suspended') ctx.resume().catch(() => {});
+    const onGestureWake = () => {
+      if (examKeepaliveWanted || isSirenPlaying || currentAlertState) {
+        unlock();
+      }
+      if (ctx && ctx.state !== 'running') ctx.resume().catch(() => {});
+      if (isSirenPlaying && (!ctx || ctx.state !== 'running')) startSirenAudioFallback();
       if (isSirenPlaying || (currentAlertState && !currentAlertState.hasSpoken)) {
         replayAlertVoiceIfActive();
       }
-    }, { passive: true });
-    document.addEventListener('pointerdown', () => {
-      if (ctx && ctx.state === 'suspended') ctx.resume().catch(() => {});
-      if (isSirenPlaying || (currentAlertState && !currentAlertState.hasSpoken)) {
-        replayAlertVoiceIfActive();
-      }
-    }, { passive: true });
+    };
+    document.addEventListener('touchstart', onGestureWake, { passive: true });
+    document.addEventListener('pointerdown', onGestureWake, { passive: true });
   }
   if (typeof window !== 'undefined') {
     window.addEventListener('focus', () => {
