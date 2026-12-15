@@ -15,8 +15,8 @@
   <link
     href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
     rel="stylesheet" />
-  <link rel="preload" href="css/styles.css?v=20261215-3" as="style" />
-  <link rel="stylesheet" href="css/styles.css?v=20261215-3" />
+  <link rel="preload" href="css/styles.css?v=20261215-4" as="style" />
+  <link rel="stylesheet" href="css/styles.css?v=20261215-4" />
 </head>
 
 <body>
@@ -612,227 +612,331 @@
         </div>
 
         <div id="guru-workspace">
-          <!-- Info Guru yang sedang login -->
-          <div id="guru-logged-banner" class="alert-banner info hidden" style="margin-bottom:16px;">
-            <div>
-              <strong id="guru-logged-title">👨‍🏫 Guru: -</strong>
-              <p id="guru-logged-desc">NIP: -</p>
-            </div>
-            <button id="btn-guru-logout" type="button" class="btn btn-outline">Ganti Guru / Keluar</button>
-          </div>
-
-          <!-- Pilihan Guru, Kelas & Mapel -->
-          <div class="card" style="margin-bottom:18px;">
-            <div class="proctor-schedule-head">
+          <!-- Kartu Atas Portal Guru: Info Guru & Panduan Portal Guru -->
+          <div class="card publish-action-card" style="margin-bottom:18px;">
+            <div id="guru-logged-banner" class="alert-banner info hidden" style="margin-bottom:0;">
               <div>
-                <span class="pill-badge">PORTAL GURU • BANK SOAL MANDIRI</span>
-                <h3 style="margin-top:6px;">Pilih Mata Pelajaran &amp; Kelas untuk Mengisi Soal</h3>
-                <p class="muted">Soal yang Anda simpan otomatis terhubung dengan jadwal ujian dari Operator Sekolah dan
-                  muncul di Portal Siswa.</p>
+                <strong id="guru-logged-title">👨‍🏫 Guru: -</strong>
+                <p id="guru-logged-desc">NIP: -</p>
+              </div>
+              <div class="op-header-actions">
+                <button id="btn-guru-toggle-guide" type="button" class="btn btn-outline btn-xs" aria-expanded="true">📖
+                  Sembunyikan Panduan Guru</button>
+                <button id="btn-guru-logout" type="button" class="btn btn-outline">Ganti Guru / Keluar</button>
               </div>
             </div>
 
-            <div id="pg-assigned-wrap" style="margin-bottom:12px;">
-              <label style="font-size:0.84rem;font-weight:700;display:block;margin-bottom:6px;">📌 Pilih Cepat dari
-                Jadwal / Mapel Terdaftar:</label>
-              <div id="pg-assigned-pills" class="grade-quick-pills"></div>
-            </div>
-
-            <div class="adm-options-grid">
-              <div class="form-group">
-                <label for="pg-grade-input">Kelas *</label>
-                <input id="pg-grade-input" type="text" list="op-grade-datalist" value="Kelas 7"
-                  placeholder="Contoh: Kelas 7" />
-                <datalist id="op-grade-datalist">
-                  <option value="Kelas 7"></option>
-                  <option value="Kelas 8"></option>
-                  <option value="Kelas 9"></option>
-                  <option value="Kelas 10"></option>
-                  <option value="Kelas 11"></option>
-                  <option value="Kelas 12"></option>
-                </datalist>
+            <!-- Panduan Lengkap Menggunakan Portal Guru (Dari Awal Sampai Selesai) -->
+            <div id="guru-guide-box" class="op-guide-box">
+              <div class="op-guide-head">
+                <div>
+                  <span class="pill-badge">PANDUAN PORTAL GURU</span>
+                  <h4>📘 Cara Menggunakan Portal Guru Sampai Selesai</h4>
+                </div>
+                <small class="muted">Ikuti Langkah 1 → 4 secara berurutan agar soal &amp; ujian siswa siap
+                  digunakan.</small>
               </div>
-              <div class="form-group">
-                <label for="pg-subject-select">Mata Pelajaran *</label>
-                <select id="pg-subject-select" class="select-full"></select>
-                <input id="pg-subject-custom" type="text" class="hidden" style="margin-top:8px;"
-                  placeholder="Ketik nama mata pelajaran..." />
-              </div>
-            </div>
-
-            <div id="pg-schedule-info-banner" class="alert-banner info" style="margin-top:10px;">
-              <span id="pg-schedule-info-text">Memuat status jadwal ujian...</span>
-            </div>
-
-            <div id="pg-token-panel" class="adm-subpanel" style="margin-top:14px;margin-bottom:0;">
-              <div
-                style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px;">
-                <h4 style="margin:0;">🔑 Token Masuk Ujian Siswa</h4>
-                <span id="pg-token-status-badge" class="inv-badge waiting">🔓 Tanpa Token</span>
-              </div>
-              <p class="muted" style="margin-bottom:10px;">
-                Atur kode token agar siswa wajib memasukkan token ini sebelum mulai mengerjakan soal ujian. Kosongkan
-                jika siswa boleh langsung masuk tanpa token.
-              </p>
-              <div class="link-copy-row">
-                <input id="pg-token-input" type="text" maxlength="24"
-                  placeholder="Contoh: UJIAN7A (kosongkan jika tanpa token)"
-                  style="text-transform:uppercase;letter-spacing:0.08em;font-weight:700;" />
-                <button id="btn-pg-gen-token" type="button" class="btn btn-outline btn-xs">🎲 Acak Token</button>
-                <button id="btn-pg-save-token" type="button" class="btn btn-primary btn-xs">💾 Simpan Token</button>
-                <button id="btn-pg-copy-token" type="button" class="btn btn-outline btn-xs">📋 Salin</button>
-                <button id="btn-pg-clear-token" type="button" class="btn btn-secondary btn-xs">🔓 Hapus Token</button>
-              </div>
-              <p id="pg-token-status-msg" class="cam-feedback" style="margin-top:8px;"></p>
-            </div>
-          </div>
-
-          <!-- Kelola Soal Mandiri (File, Impor, Tambah/Ubah + Gambar) -->
-          <div class="card" style="margin-bottom:18px;">
-            <div class="proctor-schedule-head">
-              <div>
-                <span class="pill-badge">MASUKKAN &amp; KELOLA SOAL</span>
-                <h3 style="margin-top:6px;">Daftar Soal Ujian</h3>
-                <p class="muted">Tambahkan soal dari file Word/HTML/TXT/CSV/JSON, ketik manual, lampirkan gambar, atau
-                  ubah soal yang sudah tersimpan.</p>
-              </div>
-              <div class="proctor-btns">
-                <button id="btn-t-toggle-file" type="button" class="btn btn-primary">📄 Tambah Soal dari File</button>
-                <button id="btn-t-toggle-import" type="button" class="btn btn-outline">📥 Impor Banyak Soal</button>
-                <button id="btn-t-load-sample" type="button" class="btn btn-outline">📦 Isi Contoh Soal Mapel</button>
-              </div>
-            </div>
-
-            <!-- Form Unggah File Dokumen Soal -->
-            <div id="t-file-import-box" class="adm-subpanel hidden">
-              <h4>📄 Tambah Soal dari File Dokumen (Word / Teks / HTML / CSV / JSON / PDF)</h4>
-              <p class="muted" style="margin-bottom:10px;">
-                Unggah file dokumen berisi daftar soal bernomor (<code>1. ...</code>), pilihan <code>A. B. C. D.</code>,
-                dan baris <code>Kunci: B</code> (atau daftar kunci di bagian bawah dokumen). <strong>Jika ada gambar di
-                  dalam file Word (.docx) atau HTML, gambar otomatis dimunculkan di soal dan ikut tersimpan.</strong>
-              </p>
-              <div class="file-upload-drop">
-                <input id="t-file-input" type="file" accept=".docx,.txt,.md,.csv,.json,.html,.htm,.pdf" />
-                <div class="muted" style="margin-top:6px;"><small>Format disarankan: Microsoft Word (<code>.docx</code>)
-                    atau Web Page (<code>.html</code>) untuk dukungan teks + gambar paling akurat.</small></div>
-              </div>
-              <div class="adm-form-footer" style="margin-top:10px;">
-                <label class="checkbox-label">
-                  <input type="checkbox" id="t-file-replace" />
-                  <span>Ganti seluruh soal yang ada di daftar saat ini</span>
-                </label>
-                <div class="proctor-btns">
-                  <button id="btn-t-run-file-import" type="button" class="btn btn-success">✅ Proses File &amp; Masukkan
-                    Soal</button>
-                  <button id="btn-t-cancel-file" type="button" class="btn btn-secondary">Tutup</button>
+              <div class="op-guide-steps">
+                <div class="op-guide-step">
+                  <div class="op-guide-step-top">
+                    <span class="op-guide-step-num">Langkah 1</span>
+                    <strong class="op-guide-step-title">Pilih Mapel &amp; Kelas</strong>
+                  </div>
+                  <p>Buka menu <b>Pilih Mata Pelajaran &amp; Kelas untuk Mengisi Soal</b> di sebelah kiri. Klik jadwal/mapel
+                    terdaftar atau pilih <b>Kelas</b> &amp; <b>Mata Pelajaran</b>, lalu atur <b>Token Masuk Ujian Siswa</b>
+                    bila diperlukan.</p>
+                  <button type="button" class="btn btn-outline btn-xs op-guide-jump-btn"
+                    data-guru-guide-jump="subject">Buka Pilih Mapel &amp; Kelas →</button>
+                </div>
+                <div class="op-guide-step">
+                  <div class="op-guide-step-top">
+                    <span class="op-guide-step-num">Langkah 2</span>
+                    <strong class="op-guide-step-title">Masukkan &amp; Kelola Soal</strong>
+                  </div>
+                  <p>Buka menu <b>MASUKKAN &amp; KELOLA SOAL</b> di sebelah kiri. Tambahkan soal dari file
+                    (<code>.docx</code>, <code>.html</code>, <code>.txt</code>, <code>.csv</code>, <code>.json</code>,
+                    <code>.pdf</code>), impor banyak soal, isi contoh soal, atau ketik manual beserta gambarnya.</p>
+                  <button type="button" class="btn btn-outline btn-xs op-guide-jump-btn"
+                    data-guru-guide-jump="questions">Buka Kelola Soal →</button>
+                </div>
+                <div class="op-guide-step">
+                  <div class="op-guide-step-top">
+                    <span class="op-guide-step-num">Langkah 3</span>
+                    <strong class="op-guide-step-title">Simpan Soal ke Server Sekolah</strong>
+                  </div>
+                  <p>Buka menu <b>SIMPAN SOAL &amp; LINK PORTAL SISWA</b> di sebelah kiri, lalu klik <b>Simpan Soal ke Server
+                      Sekolah</b> agar seluruh soal tersimpan permanen dan terhubung ke jadwal ujian siswa.</p>
+                  <button type="button" class="btn btn-outline btn-xs op-guide-jump-btn"
+                    data-guru-guide-jump="publish">Buka Simpan &amp; Link →</button>
+                </div>
+                <div class="op-guide-step op-guide-step-done">
+                  <div class="op-guide-step-top">
+                    <span class="op-guide-step-num">Langkah 4 • Selesai</span>
+                    <strong class="op-guide-step-title">Bagikan Link Portal Siswa</strong>
+                  </div>
+                  <p>Setelah soal disimpan, salin atau buka <b>Link Akses Portal Siswa</b> (serta bagikan <b>Token Masuk
+                      Ujian Siswa</b> jika dipasang) agar siswa dapat mulai mengerjakan ujian sesuai jadwal.</p>
                 </div>
               </div>
-              <p id="t-file-feedback" class="cam-feedback"></p>
             </div>
+          </div>
 
-            <!-- Form Impor Massal -->
-            <div id="t-import-box" class="adm-subpanel hidden">
-              <h4>📥 Impor Banyak Soal Sekaligus</h4>
-              <p class="muted" style="margin-bottom:8px;">Tempel soal dengan format teks sederhana atau JSON array:</p>
-              <textarea id="t-import-text" rows="7" placeholder="1. Hasil dari 15 + 25 adalah...
+          <!-- Layout 2 Kolom Portal Guru: Menu Kiri + Konten Kanan -->
+          <div class="op-workspace-layout">
+            <aside class="op-sidebar-menu card" aria-label="Menu Navigasi Portal Guru">
+              <div class="op-sidebar-head">
+                <span class="pill-badge">MENU PORTAL GURU</span>
+                <p class="muted" style="margin-top:6px;font-size:0.82rem;">Pilih menu di bawah untuk mengisi &amp;
+                  mengelola soal ujian.</p>
+              </div>
+              <nav class="op-nav-list">
+                <button type="button" class="op-nav-item active" data-guru-section="subject">
+                  <span class="op-nav-icon" aria-hidden="true">📚</span>
+                  <span class="op-nav-body">
+                    <strong>Pilih Mata Pelajaran &amp; Kelas untuk Mengisi Soal</strong>
+                    <small>Jadwal terdaftar, kelas, mapel &amp; token ujian</small>
+                  </span>
+                  <span id="guru-nav-count-mapel" class="op-nav-badge">0</span>
+                </button>
+                <button type="button" class="op-nav-item" data-guru-section="questions">
+                  <span class="op-nav-icon" aria-hidden="true">📝</span>
+                  <span class="op-nav-body">
+                    <strong>MASUKKAN &amp; KELOLA SOAL</strong>
+                    <small>Daftar soal ujian (file, impor &amp; manual)</small>
+                  </span>
+                  <span id="guru-nav-count-questions" class="op-nav-badge">0</span>
+                </button>
+                <button type="button" class="op-nav-item" data-guru-section="publish">
+                  <span class="op-nav-icon" aria-hidden="true">💾</span>
+                  <span class="op-nav-body">
+                    <strong>SIMPAN SOAL &amp; LINK PORTAL SISWA</strong>
+                    <small>Simpan ke server &amp; bagikan link siswa</small>
+                  </span>
+                </button>
+              </nav>
+            </aside>
+
+            <div class="op-main-content">
+              <!-- Bagian 1 Guru: Pilihan Guru, Kelas & Mapel -->
+              <div id="guru-section-subject" class="guru-section-panel">
+                <div class="card" style="margin-bottom:18px;">
+                  <div class="proctor-schedule-head">
+                    <div>
+                      <span class="pill-badge">PORTAL GURU • BANK SOAL MANDIRI</span>
+                      <h3 style="margin-top:6px;">Pilih Mata Pelajaran &amp; Kelas untuk Mengisi Soal</h3>
+                      <p class="muted">Soal yang Anda simpan otomatis terhubung dengan jadwal ujian dari Operator Sekolah dan
+                        muncul di Portal Siswa.</p>
+                    </div>
+                  </div>
+
+                  <div id="pg-assigned-wrap" style="margin-bottom:12px;">
+                    <label style="font-size:0.84rem;font-weight:700;display:block;margin-bottom:6px;">📌 Pilih Cepat dari
+                      Jadwal / Mapel Terdaftar:</label>
+                    <div id="pg-assigned-pills" class="grade-quick-pills"></div>
+                  </div>
+
+                  <div class="adm-options-grid">
+                    <div class="form-group">
+                      <label for="pg-grade-input">Kelas *</label>
+                      <input id="pg-grade-input" type="text" list="op-grade-datalist" value="Kelas 7"
+                        placeholder="Contoh: Kelas 7" />
+                      <datalist id="op-grade-datalist">
+                        <option value="Kelas 7"></option>
+                        <option value="Kelas 8"></option>
+                        <option value="Kelas 9"></option>
+                        <option value="Kelas 10"></option>
+                        <option value="Kelas 11"></option>
+                        <option value="Kelas 12"></option>
+                      </datalist>
+                    </div>
+                    <div class="form-group">
+                      <label for="pg-subject-select">Mata Pelajaran *</label>
+                      <select id="pg-subject-select" class="select-full"></select>
+                      <input id="pg-subject-custom" type="text" class="hidden" style="margin-top:8px;"
+                        placeholder="Ketik nama mata pelajaran..." />
+                    </div>
+                  </div>
+
+                  <div id="pg-schedule-info-banner" class="alert-banner info" style="margin-top:10px;">
+                    <span id="pg-schedule-info-text">Memuat status jadwal ujian...</span>
+                  </div>
+
+                  <div id="pg-token-panel" class="adm-subpanel" style="margin-top:14px;margin-bottom:0;">
+                    <div
+                      style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px;">
+                      <h4 style="margin:0;">🔑 Token Masuk Ujian Siswa</h4>
+                      <span id="pg-token-status-badge" class="inv-badge waiting">🔓 Tanpa Token</span>
+                    </div>
+                    <p class="muted" style="margin-bottom:10px;">
+                      Atur kode token agar siswa wajib memasukkan token ini sebelum mulai mengerjakan soal ujian. Kosongkan
+                      jika siswa boleh langsung masuk tanpa token.
+                    </p>
+                    <div class="link-copy-row">
+                      <input id="pg-token-input" type="text" maxlength="24"
+                        placeholder="Contoh: UJIAN7A (kosongkan jika tanpa token)"
+                        style="text-transform:uppercase;letter-spacing:0.08em;font-weight:700;" />
+                      <button id="btn-pg-gen-token" type="button" class="btn btn-outline btn-xs">🎲 Acak Token</button>
+                      <button id="btn-pg-save-token" type="button" class="btn btn-primary btn-xs">💾 Simpan Token</button>
+                      <button id="btn-pg-copy-token" type="button" class="btn btn-outline btn-xs">📋 Salin</button>
+                      <button id="btn-pg-clear-token" type="button" class="btn btn-secondary btn-xs">🔓 Hapus Token</button>
+                    </div>
+                    <p id="pg-token-status-msg" class="cam-feedback" style="margin-top:8px;"></p>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Bagian 2 Guru: Kelola Soal Mandiri (File, Impor, Tambah/Ubah + Gambar) -->
+              <div id="guru-section-questions" class="guru-section-panel hidden">
+                <div class="card" style="margin-bottom:18px;">
+                  <div class="proctor-schedule-head">
+                    <div>
+                      <span class="pill-badge">MASUKKAN &amp; KELOLA SOAL</span>
+                      <h3 style="margin-top:6px;">Daftar Soal Ujian</h3>
+                      <p class="muted">Tambahkan soal dari file Word/HTML/TXT/CSV/JSON, ketik manual, lampirkan gambar, atau
+                        ubah soal yang sudah tersimpan.</p>
+                    </div>
+                    <div class="proctor-btns">
+                      <button id="btn-t-toggle-file" type="button" class="btn btn-primary">📄 Tambah Soal dari File</button>
+                      <button id="btn-t-toggle-import" type="button" class="btn btn-outline">📥 Impor Banyak Soal</button>
+                      <button id="btn-t-load-sample" type="button" class="btn btn-outline">📦 Isi Contoh Soal Mapel</button>
+                    </div>
+                  </div>
+
+                  <!-- Form Unggah File Dokumen Soal -->
+                  <div id="t-file-import-box" class="adm-subpanel hidden">
+                    <h4>📄 Tambah Soal dari File Dokumen (Word / Teks / HTML / CSV / JSON / PDF)</h4>
+                    <p class="muted" style="margin-bottom:10px;">
+                      Unggah file dokumen berisi daftar soal bernomor (<code>1. ...</code>), pilihan <code>A. B. C. D.</code>,
+                      dan baris <code>Kunci: B</code> (atau daftar kunci di bagian bawah dokumen). <strong>Jika ada gambar di
+                        dalam file Word (.docx) atau HTML, gambar otomatis dimunculkan di soal dan ikut tersimpan.</strong>
+                    </p>
+                    <div class="file-upload-drop">
+                      <input id="t-file-input" type="file" accept=".docx,.txt,.md,.csv,.json,.html,.htm,.pdf" />
+                      <div class="muted" style="margin-top:6px;"><small>Format disarankan: Microsoft Word (<code>.docx</code>)
+                          atau Web Page (<code>.html</code>) untuk dukungan teks + gambar paling akurat.</small></div>
+                    </div>
+                    <div class="adm-form-footer" style="margin-top:10px;">
+                      <label class="checkbox-label">
+                        <input type="checkbox" id="t-file-replace" />
+                        <span>Ganti seluruh soal yang ada di daftar saat ini</span>
+                      </label>
+                      <div class="proctor-btns">
+                        <button id="btn-t-run-file-import" type="button" class="btn btn-success">✅ Proses File &amp; Masukkan
+                          Soal</button>
+                        <button id="btn-t-cancel-file" type="button" class="btn btn-secondary">Tutup</button>
+                      </div>
+                    </div>
+                    <p id="t-file-feedback" class="cam-feedback"></p>
+                  </div>
+
+                  <!-- Form Impor Massal -->
+                  <div id="t-import-box" class="adm-subpanel hidden">
+                    <h4>📥 Impor Banyak Soal Sekaligus</h4>
+                    <p class="muted" style="margin-bottom:8px;">Tempel soal dengan format teks sederhana atau JSON array:</p>
+                    <textarea id="t-import-text" rows="7" placeholder="1. Hasil dari 15 + 25 adalah...
 A. 30
 B. 35
 C. 40
 D. 45
 Kunci: C"></textarea>
-              <div class="adm-form-footer" style="margin-top:10px;">
-                <label class="checkbox-label">
-                  <input type="checkbox" id="t-import-replace" />
-                  <span>Ganti seluruh soal yang ada di daftar saat ini</span>
-                </label>
-                <div class="proctor-btns">
-                  <button id="btn-t-run-import" type="button" class="btn btn-success">✅ Tambahkan Soal Impor</button>
-                  <button id="btn-t-cancel-import" type="button" class="btn btn-secondary">Tutup</button>
-                </div>
-              </div>
-            </div>
+                    <div class="adm-form-footer" style="margin-top:10px;">
+                      <label class="checkbox-label">
+                        <input type="checkbox" id="t-import-replace" />
+                        <span>Ganti seluruh soal yang ada di daftar saat ini</span>
+                      </label>
+                      <div class="proctor-btns">
+                        <button id="btn-t-run-import" type="button" class="btn btn-success">✅ Tambahkan Soal Impor</button>
+                        <button id="btn-t-cancel-import" type="button" class="btn btn-secondary">Tutup</button>
+                      </div>
+                    </div>
+                  </div>
 
-            <!-- Form Tambah / Ubah 1 Soal -->
-            <form id="t-question-form" class="adm-subpanel">
-              <h4 id="t-q-form-title">➕ Tambah Soal Baru</h4>
-              <input type="hidden" id="t-q-edit-idx" value="-1" />
-              <div class="form-group">
-                <label for="t-q-text">Teks Pertanyaan</label>
-                <textarea id="t-q-text" rows="3" placeholder="Ketik pertanyaan soal di sini..." required></textarea>
-              </div>
-              <div class="form-group">
-                <label for="t-q-image-input">🖼️ Gambar Pendukung Soal (Opsional — PNG/JPG)</label>
-                <input id="t-q-image-input" type="file" accept="image/*" multiple />
-                <div id="t-q-images-preview" class="q-images-preview hidden"></div>
-              </div>
-              <div class="adm-options-grid">
-                <div class="form-group">
-                  <label for="t-opt-0">Pilihan A</label>
-                  <input id="t-opt-0" type="text" placeholder="Teks jawaban A" required />
-                </div>
-                <div class="form-group">
-                  <label for="t-opt-1">Pilihan B</label>
-                  <input id="t-opt-1" type="text" placeholder="Teks jawaban B" required />
-                </div>
-                <div class="form-group">
-                  <label for="t-opt-2">Pilihan C</label>
-                  <input id="t-opt-2" type="text" placeholder="Teks jawaban C" required />
-                </div>
-                <div class="form-group">
-                  <label for="t-opt-3">Pilihan D</label>
-                  <input id="t-opt-3" type="text" placeholder="Teks jawaban D" required />
-                </div>
-              </div>
-              <div class="adm-form-footer">
-                <div class="control-group" style="max-width:220px;">
-                  <label for="t-q-answer">Kunci Jawaban Benar</label>
-                  <select id="t-q-answer">
-                    <option value="0">Pilihan A</option>
-                    <option value="1">Pilihan B</option>
-                    <option value="2">Pilihan C</option>
-                    <option value="3">Pilihan D</option>
-                  </select>
-                </div>
-                <div class="proctor-btns">
-                  <button id="btn-t-save-q" type="submit" class="btn btn-primary">➕ Tambahkan ke Daftar Soal</button>
-                  <button id="btn-t-cancel-q-edit" type="button" class="btn btn-secondary hidden">Batal Ubah</button>
-                </div>
-              </div>
-            </form>
+                  <!-- Form Tambah / Ubah 1 Soal -->
+                  <form id="t-question-form" class="adm-subpanel">
+                    <h4 id="t-q-form-title">➕ Tambah Soal Baru</h4>
+                    <input type="hidden" id="t-q-edit-idx" value="-1" />
+                    <div class="form-group">
+                      <label for="t-q-text">Teks Pertanyaan</label>
+                      <textarea id="t-q-text" rows="3" placeholder="Ketik pertanyaan soal di sini..." required></textarea>
+                    </div>
+                    <div class="form-group">
+                      <label for="t-q-image-input">🖼️ Gambar Pendukung Soal (Opsional — PNG/JPG)</label>
+                      <input id="t-q-image-input" type="file" accept="image/*" multiple />
+                      <div id="t-q-images-preview" class="q-images-preview hidden"></div>
+                    </div>
+                    <div class="adm-options-grid">
+                      <div class="form-group">
+                        <label for="t-opt-0">Pilihan A</label>
+                        <input id="t-opt-0" type="text" placeholder="Teks jawaban A" required />
+                      </div>
+                      <div class="form-group">
+                        <label for="t-opt-1">Pilihan B</label>
+                        <input id="t-opt-1" type="text" placeholder="Teks jawaban B" required />
+                      </div>
+                      <div class="form-group">
+                        <label for="t-opt-2">Pilihan C</label>
+                        <input id="t-opt-2" type="text" placeholder="Teks jawaban C" required />
+                      </div>
+                      <div class="form-group">
+                        <label for="t-opt-3">Pilihan D</label>
+                        <input id="t-opt-3" type="text" placeholder="Teks jawaban D" required />
+                      </div>
+                    </div>
+                    <div class="adm-form-footer">
+                      <div class="control-group" style="max-width:220px;">
+                        <label for="t-q-answer">Kunci Jawaban Benar</label>
+                        <select id="t-q-answer">
+                          <option value="0">Pilihan A</option>
+                          <option value="1">Pilihan B</option>
+                          <option value="2">Pilihan C</option>
+                          <option value="3">Pilihan D</option>
+                        </select>
+                      </div>
+                      <div class="proctor-btns">
+                        <button id="btn-t-save-q" type="submit" class="btn btn-primary">➕ Tambahkan ke Daftar Soal</button>
+                        <button id="btn-t-cancel-q-edit" type="button" class="btn btn-secondary hidden">Batal Ubah</button>
+                      </div>
+                    </div>
+                  </form>
 
-            <!-- Ringkasan & Daftar Soal -->
-            <div id="t-q-summary" class="adm-q-summary">
-              <span id="t-q-summary-title">📚 Daftar Soal</span>
-              <span id="t-q-count-label">Total: <strong>0 Soal</strong></span>
-            </div>
-            <div id="t-questions-list" class="adm-questions-list"></div>
-          </div>
-
-          <!-- Simpan Soal & Link Portal Siswa -->
-          <div class="card publish-action-card">
-            <div class="publish-row">
-              <div>
-                <span class="pill-badge">SIMPAN SOAL &amp; LINK PORTAL SISWA</span>
-                <h3 style="margin-top:6px;">Simpan Soal ke Portal Sekolah &amp; Bagikan Link Portal Siswa</h3>
-                <p class="muted">Setelah soal disimpan, siswa dapat langsung login melalui Link Portal Siswa menggunakan
-                  Nama &amp; Kelas, lalu mengerjakan pelajaran sesuai jadwal hari ini.</p>
+                  <!-- Ringkasan & Daftar Soal -->
+                  <div id="t-q-summary" class="adm-q-summary">
+                    <span id="t-q-summary-title">📚 Daftar Soal</span>
+                    <span id="t-q-count-label">Total: <strong>0 Soal</strong></span>
+                  </div>
+                  <div id="t-questions-list" class="adm-questions-list"></div>
+                </div>
               </div>
-              <button id="btn-pg-save-all" type="button" class="btn btn-success btn-lg">
-                💾 Simpan Soal ke Server Sekolah
-              </button>
-            </div>
-            <p id="pg-save-status" class="cam-feedback" style="margin-top:8px;"></p>
 
-            <div class="published-link-box" style="margin-top:12px;">
-              <div class="published-link-head">
-                <strong>🎓 Link Akses Portal Siswa</strong>
-              </div>
-              <div class="link-copy-row" style="margin-top:8px;">
-                <input id="pg-student-portal-url" type="text" readonly />
-                <button id="btn-pg-copy-student-link" type="button" class="btn btn-primary">📋 Salin Link Portal
-                  Siswa</button>
-                <a id="btn-pg-open-student-link" href="#" target="_blank" class="btn btn-outline">🔗 Buka Portal
-                  Siswa</a>
+              <!-- Bagian 3 Guru: Simpan Soal & Link Portal Siswa -->
+              <div id="guru-section-publish" class="guru-section-panel hidden">
+                <div class="card publish-action-card">
+                  <div class="publish-row">
+                    <div>
+                      <span class="pill-badge">SIMPAN SOAL &amp; LINK PORTAL SISWA</span>
+                      <h3 style="margin-top:6px;">Simpan Soal ke Portal Sekolah &amp; Bagikan Link Portal Siswa</h3>
+                      <p class="muted">Setelah soal disimpan, siswa dapat langsung login melalui Link Portal Siswa menggunakan
+                        Nama &amp; Kelas, lalu mengerjakan pelajaran sesuai jadwal hari ini.</p>
+                    </div>
+                    <button id="btn-pg-save-all" type="button" class="btn btn-success btn-lg">
+                      💾 Simpan Soal ke Server Sekolah
+                    </button>
+                  </div>
+                  <p id="pg-save-status" class="cam-feedback" style="margin-top:8px;"></p>
+
+                  <div class="published-link-box" style="margin-top:12px;">
+                    <div class="published-link-head">
+                      <strong>🎓 Link Akses Portal Siswa</strong>
+                    </div>
+                    <div class="link-copy-row" style="margin-top:8px;">
+                      <input id="pg-student-portal-url" type="text" readonly />
+                      <button id="btn-pg-copy-student-link" type="button" class="btn btn-primary">📋 Salin Link Portal
+                        Siswa</button>
+                      <a id="btn-pg-open-student-link" href="#" target="_blank" class="btn btn-outline">🔗 Buka Portal
+                        Siswa</a>
+                    </div>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
@@ -1475,16 +1579,16 @@ Kunci: C"></textarea>
     <span class="cursor-light-core"></span>
   </div>
 
-  <script defer src="js/subjects.js?v=20261215-3"></script>
-  <script defer src="js/alarm.js?v=20261215-3"></script>
-  <script defer src="js/camera-proctor.js?v=20261215-3"></script>
-  <script defer src="js/anti-cheat.js?v=20261215-3"></script>
-  <script defer src="js/billing.js?v=20261215-3"></script>
-  <script defer src="js/doc-client-parser.js?v=20261215-3"></script>
-  <script defer src="js/school-portal.js?v=20261215-3"></script>
-  <script defer src="js/student-portal.js?v=20261215-3"></script>
-  <script defer src="js/student-exam.js?v=20261215-3"></script>
-  <script defer src="js/main.js?v=20261215-3"></script>
+  <script defer src="js/subjects.js?v=20261215-4"></script>
+  <script defer src="js/alarm.js?v=20261215-4"></script>
+  <script defer src="js/camera-proctor.js?v=20261215-4"></script>
+  <script defer src="js/anti-cheat.js?v=20261215-4"></script>
+  <script defer src="js/billing.js?v=20261215-4"></script>
+  <script defer src="js/doc-client-parser.js?v=20261215-4"></script>
+  <script defer src="js/school-portal.js?v=20261215-4"></script>
+  <script defer src="js/student-portal.js?v=20261215-4"></script>
+  <script defer src="js/student-exam.js?v=20261215-4"></script>
+  <script defer src="js/main.js?v=20261215-4"></script>
 </body>
 
 </html>

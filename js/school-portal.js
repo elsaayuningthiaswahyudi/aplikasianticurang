@@ -111,6 +111,13 @@ window.SchoolPortal = (function () {
     guruLoggedTitle: document.getElementById('guru-logged-title'),
     guruLoggedDesc: document.getElementById('guru-logged-desc'),
     btnGuruLogout: document.getElementById('btn-guru-logout'),
+    guruNavItems: document.querySelectorAll('.op-nav-item[data-guru-section]'),
+    guruSectionPanels: document.querySelectorAll('.guru-section-panel'),
+    guruNavCountMapel: document.getElementById('guru-nav-count-mapel'),
+    guruNavCountQuestions: document.getElementById('guru-nav-count-questions'),
+    btnGuruToggleGuide: document.getElementById('btn-guru-toggle-guide'),
+    guruGuideBox: document.getElementById('guru-guide-box'),
+    guruGuideJumpButtons: document.querySelectorAll('button[data-guru-guide-jump]'),
 
     pgAssignedPills: document.getElementById('pg-assigned-pills'),
     pgGradeInput: document.getElementById('pg-grade-input'),
@@ -649,6 +656,9 @@ window.SchoolPortal = (function () {
       });
     });
 
+    if (el.guruNavCountMapel) {
+      el.guruNavCountMapel.textContent = String(pairs.length);
+    }
     if (pairs.length === 0) {
       el.pgAssignedPills.innerHTML = '<span class="muted"><small>Belum ada jadwal/mapel dari Operator. Anda tetap bisa memilih Kelas &amp; Mata Pelajaran langsung di bawah.</small></span>';
       return;
@@ -883,6 +893,9 @@ window.SchoolPortal = (function () {
     const { subjectName } = getSubjectFromControls(el.pgSubjectSelect, el.pgSubjectCustom);
     el.tQSummaryTitle.textContent = `📚 Daftar Soal: ${subjectName} (${grade})`;
     el.tQCountLabel.innerHTML = `Total: <strong>${currentQuestions.length} Soal</strong>` + (hasUnsavedChanges ? ' • <span style="color:#d97706;">Belum disimpan</span>' : '');
+    if (el.guruNavCountQuestions) {
+      el.guruNavCountQuestions.textContent = String(currentQuestions.length);
+    }
 
     if (currentQuestions.length === 0) {
       el.tQuestionsList.innerHTML = `
@@ -1347,6 +1360,21 @@ window.SchoolPortal = (function () {
     }
   }
 
+  function switchGuruSection(sectionKey) {
+    const valid = ['subject', 'questions', 'publish'];
+    const target = valid.includes(sectionKey) ? sectionKey : 'subject';
+    if (el.guruNavItems) {
+      el.guruNavItems.forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.guruSection === target);
+      });
+    }
+    if (el.guruSectionPanels) {
+      el.guruSectionPanels.forEach(panel => {
+        panel.classList.toggle('hidden', panel.id !== `guru-section-${target}`);
+      });
+    }
+  }
+
   function switchTab(tabName) {
     el.tabButtons.forEach(b => b.classList.toggle('active', b.dataset.sysTab === tabName));
     el.paneOperator.classList.toggle('hidden', tabName !== 'operator');
@@ -1355,6 +1383,7 @@ window.SchoolPortal = (function () {
 
     if (tabName === 'guru') {
       stopRecapAutoSync();
+      switchGuruSection('subject');
       loadGuruQuestionsForSelection();
     } else if (tabName === 'recap') {
       loadRecapData();
@@ -1539,6 +1568,31 @@ window.SchoolPortal = (function () {
     el.opGuideJumpButtons.forEach(btn => {
       btn.addEventListener('click', () => {
         switchOperatorSection(btn.dataset.opGuideJump);
+      });
+    });
+  }
+
+  if (el.guruNavItems) {
+    el.guruNavItems.forEach(btn => {
+      btn.addEventListener('click', () => switchGuruSection(btn.dataset.guruSection));
+    });
+  }
+
+  if (el.btnGuruToggleGuide && el.guruGuideBox) {
+    el.btnGuruToggleGuide.addEventListener('click', () => {
+      const willHide = !el.guruGuideBox.classList.contains('hidden');
+      el.guruGuideBox.classList.toggle('hidden', willHide);
+      el.btnGuruToggleGuide.setAttribute('aria-expanded', willHide ? 'false' : 'true');
+      el.btnGuruToggleGuide.textContent = willHide
+        ? '📖 Panduan Menggunakan Portal Guru'
+        : '📖 Sembunyikan Panduan Guru';
+    });
+  }
+
+  if (el.guruGuideJumpButtons) {
+    el.guruGuideJumpButtons.forEach(btn => {
+      btn.addEventListener('click', () => {
+        switchGuruSection(btn.dataset.guruGuideJump);
       });
     });
   }
