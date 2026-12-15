@@ -212,6 +212,39 @@ def init_portal_tables_sqlite(conn):
     conn.execute("CREATE INDEX IF NOT EXISTS idx_portal_questions_sched ON portal_questions (school_id, schedule_id, sort_order, id)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_portal_submissions_nisn ON portal_submissions (school_id, schedule_id, nisn)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_portal_submissions_student ON portal_submissions (school_id, nisn)")
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS portal_live_sessions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            school_id INTEGER NOT NULL,
+            schedule_id INTEGER NOT NULL,
+            teacher_nip TEXT NOT NULL DEFAULT '',
+            subject_name TEXT NOT NULL DEFAULT '',
+            grade TEXT NOT NULL DEFAULT '',
+            student_name TEXT NOT NULL,
+            student_name_key TEXT NOT NULL,
+            nisn TEXT NOT NULL,
+            nisn_key TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'WORKING',
+            current_question INTEGER NOT NULL DEFAULT 1,
+            answered_count INTEGER NOT NULL DEFAULT 0,
+            flagged_count INTEGER NOT NULL DEFAULT 0,
+            total_questions INTEGER NOT NULL DEFAULT 0,
+            remaining_seconds INTEGER NOT NULL DEFAULT 0,
+            exit_count INTEGER NOT NULL DEFAULT 0,
+            max_exits INTEGER NOT NULL DEFAULT 3,
+            camera_violations INTEGER NOT NULL DEFAULT 0,
+            camera_simulated INTEGER NOT NULL DEFAULT 0,
+            camera_state TEXT NOT NULL DEFAULT 'ok',
+            camera_status_text TEXT NOT NULL DEFAULT '',
+            last_event_text TEXT NOT NULL DEFAULT '',
+            latest_snapshot TEXT NOT NULL DEFAULT '',
+            updated_at TEXT NOT NULL,
+            UNIQUE (school_id, schedule_id, student_name_key, nisn_key)
+        )
+        """
+    )
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_portal_live_school ON portal_live_sessions (school_id, updated_at)")
 
 
 def init_portal_tables_pg(cur):
@@ -333,6 +366,39 @@ def init_portal_tables_pg(cur):
     cur.execute("CREATE INDEX IF NOT EXISTS idx_portal_questions_sched ON portal_questions (school_id, schedule_id, sort_order, id)")
     cur.execute("CREATE INDEX IF NOT EXISTS idx_portal_submissions_nisn ON portal_submissions (school_id, schedule_id, nisn)")
     cur.execute("CREATE INDEX IF NOT EXISTS idx_portal_submissions_student ON portal_submissions (school_id, nisn)")
+    cur.execute(
+        """
+        CREATE TABLE IF NOT EXISTS portal_live_sessions (
+            id SERIAL PRIMARY KEY,
+            school_id INTEGER NOT NULL REFERENCES subscriptions(id) ON DELETE CASCADE,
+            schedule_id INTEGER NOT NULL,
+            teacher_nip TEXT NOT NULL DEFAULT '',
+            subject_name TEXT NOT NULL DEFAULT '',
+            grade TEXT NOT NULL DEFAULT '',
+            student_name TEXT NOT NULL,
+            student_name_key TEXT NOT NULL,
+            nisn TEXT NOT NULL,
+            nisn_key TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'WORKING',
+            current_question INTEGER NOT NULL DEFAULT 1,
+            answered_count INTEGER NOT NULL DEFAULT 0,
+            flagged_count INTEGER NOT NULL DEFAULT 0,
+            total_questions INTEGER NOT NULL DEFAULT 0,
+            remaining_seconds INTEGER NOT NULL DEFAULT 0,
+            exit_count INTEGER NOT NULL DEFAULT 0,
+            max_exits INTEGER NOT NULL DEFAULT 3,
+            camera_violations INTEGER NOT NULL DEFAULT 0,
+            camera_simulated INTEGER NOT NULL DEFAULT 0,
+            camera_state TEXT NOT NULL DEFAULT 'ok',
+            camera_status_text TEXT NOT NULL DEFAULT '',
+            last_event_text TEXT NOT NULL DEFAULT '',
+            latest_snapshot TEXT NOT NULL DEFAULT '',
+            updated_at TEXT NOT NULL,
+            UNIQUE (school_id, schedule_id, student_name_key, nisn_key)
+        )
+        """
+    )
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_portal_live_school ON portal_live_sessions (school_id, updated_at)")
 
 
 def _format_teacher(row) -> dict:
@@ -1185,6 +1251,133 @@ def handle_portal_get(route: str, qs: dict, headers, deps: dict):
                 None,
             )
 
+        if route == "portal/live-sessions":
+            school_code = (qs.get("schoolCode") or [""])[0].strip()
+            guru_name = (qs.get("guruName") or [""])[0].strip()
+            nip = (qs.get("nip") or [""])[0].strip()
+            sid, _, matched_teachers, err_msg = _resolve_school_for_guru(
+                conn, mode, school_code, guru_name, nip
+            )
+            if err_msg:
+                return 401, {"error": err_msg}, None
+
+            grade_f = (qs.get("grade") or ["all"])[0].strip()
+            subj_f = (qs.get("subjectName") or ["all"])[0].strip()
+            q_search = (qs.get("q") or [""])[0].strip().lower()
+            allowed_subjects = {_norm_key(t["subject_name"]) for t in matched_teachers}
+            guru_schedules = _get_guru_schedules(conn, mode, sid, guru_name, nip, matched_teachers)
+            guru_sched_by_id = {int(s["id"]): s for s in guru_schedules}
+
+            cutoff_iso = (_utc_now() - datetime.timedelta(seconds=240)).replace(microsecond=0).isoformat()
+            live_rows = conn.execute(
+                _sql(
+                    mode,
+                    """
+                    SELECT * FROM portal_live_sessions
+                    WHERE school_id = ? AND updated_at >= ? AND status <> 'SUBMITTED'
+                    ORDER BY updated_at DESC, id DESC
+                    """,
+                ),
+                (sid, cutoff_iso),
+            ).fetchall()
+
+            avail_grades_map = {}
+            avail_subjects_map = {}
+            for gs in guru_schedules:
+                gs_subj = str(gs["subject_name"] or "").strip()
+                if gs_subj:
+                    avail_subjects_map.setdefault(_norm_key(gs_subj), gs_subj)
+                for tok in str(gs["grade"] or "").split(","):
+                    tc = tok.strip()
+                    if tc and not _is_all_grades(tc):
+                        avail_grades_map.setdefault(_norm_key(tc), tc)
+
+            sessions_out = []
+            total_alerts = 0
+            total_cam_on = 0
+            now_dt = _utc_now()
+            for r in live_rows:
+                if not _submission_matches_guru_schedule(r, guru_sched_by_id, nip, guru_name, allowed_subjects):
+                    continue
+                rg = str(r["grade"] or "").strip()
+                rs = str(r["subject_name"] or "").strip()
+                if rg:
+                    avail_grades_map.setdefault(_norm_key(rg), rg)
+                if rs:
+                    avail_subjects_map.setdefault(_norm_key(rs), rs)
+                if grade_f != "all" and _norm_key(rg) != _norm_key(grade_f) and not _schedule_matches_student_grade(grade_f, rg):
+                    continue
+                if subj_f != "all" and _norm_key(rs) != _norm_key(subj_f):
+                    continue
+                if q_search and q_search not in r["student_name"].lower() and q_search not in r["nisn"].lower():
+                    continue
+
+                sec_ago = 0
+                try:
+                    dt_u = datetime.datetime.fromisoformat(str(r["updated_at"]))
+                    if dt_u.tzinfo is None:
+                        dt_u = dt_u.replace(tzinfo=datetime.timezone.utc)
+                    sec_ago = max(0, int((now_dt - dt_u).total_seconds()))
+                except Exception:
+                    sec_ago = 0
+
+                is_alert = r["status"] in ("ALARM", "CAM_ALERT") or int(r["exit_count"] or 0) > 0 or int(r["camera_violations"] or 0) > 0
+                if is_alert:
+                    total_alerts += 1
+                if not bool(r["camera_simulated"]) and r["camera_state"] != "off":
+                    total_cam_on += 1
+
+                sessions_out.append({
+                    "id": r["id"],
+                    "scheduleId": int(r["schedule_id"] or 0),
+                    "subjectName": r["subject_name"],
+                    "grade": r["grade"],
+                    "studentName": r["student_name"],
+                    "nisn": r["nisn"],
+                    "status": r["status"],
+                    "currentQuestion": int(r["current_question"] or 1),
+                    "answeredCount": int(r["answered_count"] or 0),
+                    "flaggedCount": int(r["flagged_count"] or 0),
+                    "totalQuestions": int(r["total_questions"] or 0),
+                    "remainingSeconds": int(r["remaining_seconds"] or 0),
+                    "exitCount": int(r["exit_count"] or 0),
+                    "maxExits": int(r["max_exits"] or 3),
+                    "cameraViolations": int(r["camera_violations"] or 0),
+                    "cameraSimulated": bool(r["camera_simulated"]),
+                    "cameraState": r["camera_state"] or "ok",
+                    "cameraStatusText": r["camera_status_text"] or "",
+                    "lastEventText": r["last_event_text"] or "",
+                    "latestSnapshot": r["latest_snapshot"] or "",
+                    "secondsAgo": sec_ago,
+                    "updatedAt": r["updated_at"],
+                })
+
+            def _nat_key_live(txt: str):
+                parts = re.split(r"(\d+)", str(txt or "").strip())
+                return tuple((0, int(p)) if p.isdigit() else (1, p.lower()) for p in parts if p)
+
+            sessions_out.sort(
+                key=lambda x: (
+                    0 if x["status"] in ("ALARM", "CAM_ALERT") else 1,
+                    _nat_key_live(x.get("grade", "")),
+                    str(x.get("studentName") or "").strip().lower(),
+                )
+            )
+            return (
+                200,
+                {
+                    "sessions": sessions_out,
+                    "stats": {
+                        "totalActive": len(sessions_out),
+                        "totalAlerts": total_alerts,
+                        "totalCameraOn": total_cam_on,
+                    },
+                    "availableGrades": sorted(avail_grades_map.values(), key=_nat_key_live),
+                    "availableSubjects": sorted(avail_subjects_map.values(), key=_nat_key_live),
+                },
+                None,
+            )
+
         if route == "portal/submission-detail":
             school_code = (qs.get("schoolCode") or [""])[0].strip()
             guru_name = (qs.get("guruName") or [""])[0].strip()
@@ -1302,6 +1495,141 @@ def handle_portal_post(route: str, headers, body: dict, deps: dict):
 
     conn, should_close = _open_conn(mode, deps["get_pg_conn"], deps["get_sqlite_db"])
     try:
+        # ---- HEARTBEAT LIVE REPORT SISWA SEDANG UJIAN ----
+        if route == "portal/student-live-ping":
+            school_code = str(body.get("schoolCode") or "").strip()
+            student_name = str(body.get("studentName") or "").strip()
+            nisn = str(body.get("nisn") or "").strip()
+            try:
+                schedule_id = int(body.get("scheduleId") or 0)
+            except (TypeError, ValueError):
+                schedule_id = 0
+            sub_row = _get_school_by_code(conn, mode, school_code)
+            if not sub_row or schedule_id <= 0 or not student_name or not nisn:
+                return 400, {"error": "Data heartbeat ujian tidak valid."}, None
+            sid = sub_row["id"]
+            sched = conn.execute(
+                _sql(mode, "SELECT id, teacher_nip, subject_name, grade, max_exits FROM portal_schedules WHERE id = ? AND school_id = ?"),
+                (schedule_id, sid),
+            ).fetchone()
+            if not sched:
+                return 404, {"error": "Jadwal tidak ditemukan."}, None
+
+            sn_key = _norm_key(student_name)
+            ni_key = _norm_key(nisn)
+            status_val = str(body.get("status") or "WORKING").strip().upper()[:20]
+            if status_val not in ("WORKING", "ALARM", "CAM_ALERT", "SUBMITTED"):
+                status_val = "WORKING"
+            subm_grade = str(body.get("grade") or "").strip() or sched["grade"]
+            cur_q = max(1, int(body.get("currentQuestion") or 1))
+            ans_cnt = max(0, int(body.get("answeredCount") or 0))
+            flg_cnt = max(0, int(body.get("flaggedCount") or 0))
+            tot_q = max(0, int(body.get("totalQuestions") or 0))
+            rem_sec = max(0, int(body.get("remainingSeconds") or 0))
+            ex_cnt = max(0, int(body.get("exitCount") or 0))
+            max_ex = max(1, int(body.get("maxExits") or sched["max_exits"] or 3))
+            cam_viol = max(0, int(body.get("cameraViolations") or 0))
+            cam_sim = 1 if body.get("cameraSimulated") else 0
+            cam_state = str(body.get("cameraState") or "ok").strip().lower()[:16]
+            cam_txt = str(body.get("cameraStatusText") or "").strip()[:120]
+            ev_txt = str(body.get("lastEventText") or "").strip()[:180]
+            snap_val = str(body.get("latestSnapshot") or "").strip()
+            if not snap_val.startswith("data:image/") or len(snap_val) > 160000:
+                snap_val = ""
+            now_str = _utc_iso()
+
+            existing = conn.execute(
+                _sql(
+                    mode,
+                    "SELECT id, latest_snapshot FROM portal_live_sessions WHERE school_id = ? AND schedule_id = ? AND student_name_key = ? AND nisn_key = ?",
+                ),
+                (sid, schedule_id, sn_key, ni_key),
+            ).fetchone()
+
+            if existing:
+                final_snap = snap_val if snap_val else (existing["latest_snapshot"] or "")
+                conn.execute(
+                    _sql(
+                        mode,
+                        """
+                        UPDATE portal_live_sessions
+                        SET teacher_nip = ?, subject_name = ?, grade = ?, student_name = ?, nisn = ?,
+                            status = ?, current_question = ?, answered_count = ?, flagged_count = ?,
+                            total_questions = ?, remaining_seconds = ?, exit_count = ?, max_exits = ?,
+                            camera_violations = ?, camera_simulated = ?, camera_state = ?,
+                            camera_status_text = ?, last_event_text = ?, latest_snapshot = ?, updated_at = ?
+                        WHERE id = ?
+                        """,
+                    ),
+                    (
+                        sched["teacher_nip"] or "",
+                        sched["subject_name"],
+                        subm_grade,
+                        student_name,
+                        nisn,
+                        status_val,
+                        cur_q,
+                        ans_cnt,
+                        flg_cnt,
+                        tot_q,
+                        rem_sec,
+                        ex_cnt,
+                        max_ex,
+                        cam_viol,
+                        cam_sim,
+                        cam_state,
+                        cam_txt,
+                        ev_txt,
+                        final_snap,
+                        now_str,
+                        existing["id"],
+                    ),
+                )
+            else:
+                conn.execute(
+                    _sql(
+                        mode,
+                        """
+                        INSERT INTO portal_live_sessions (
+                            school_id, schedule_id, teacher_nip, subject_name, grade,
+                            student_name, student_name_key, nisn, nisn_key,
+                            status, current_question, answered_count, flagged_count,
+                            total_questions, remaining_seconds, exit_count, max_exits,
+                            camera_violations, camera_simulated, camera_state,
+                            camera_status_text, last_event_text, latest_snapshot, updated_at
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                    ),
+                    (
+                        sid,
+                        schedule_id,
+                        sched["teacher_nip"] or "",
+                        sched["subject_name"],
+                        subm_grade,
+                        student_name,
+                        sn_key,
+                        nisn,
+                        ni_key,
+                        status_val,
+                        cur_q,
+                        ans_cnt,
+                        flg_cnt,
+                        tot_q,
+                        rem_sec,
+                        ex_cnt,
+                        max_ex,
+                        cam_viol,
+                        cam_sim,
+                        cam_state,
+                        cam_txt,
+                        ev_txt,
+                        snap_val,
+                        now_str,
+                    ),
+                )
+            conn.commit()
+            return 200, {"ok": True, "updatedAt": now_str}, None
+
         # ---- SUBMIT JAWABAN SISWA DARI PORTAL SISWA ----
         if route == "portal/student-exam-submit":
             school_code = str(body.get("schoolCode") or "").strip()
@@ -1454,6 +1782,14 @@ def handle_portal_post(route: str, headers, body: dict, deps: dict):
                 cur = conn.cursor()
                 cur.execute(insert_sql, params)
                 subm_id = cur.lastrowid
+            # Hapus sesi live aktif karena siswa sudah selesai & masuk ke Rekapitulasi
+            conn.execute(
+                _sql(
+                    mode,
+                    "DELETE FROM portal_live_sessions WHERE school_id = ? AND schedule_id = ? AND student_name_key = ? AND nisn_key = ?",
+                ),
+                (sid, schedule_id, _norm_key(student_name), _norm_key(nisn)),
+            )
             conn.commit()
 
             return (

@@ -15,8 +15,8 @@
   <link
     href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
     rel="stylesheet" />
-  <link rel="preload" href="css/styles.css?v=20261215-20" as="style" />
-  <link rel="stylesheet" href="css/styles.css?v=20261215-20" />
+  <link rel="preload" href="css/styles.css?v=20261215-21" as="style" />
+  <link rel="stylesheet" href="css/styles.css?v=20261215-21" />
 </head>
 
 <body>
@@ -248,6 +248,7 @@
       <div id="sys-tabs-bar" class="admin-tabs">
         <button type="button" class="admin-tab active" data-sys-tab="operator">🏛️ Portal Operator Sekolah</button>
         <button type="button" class="admin-tab" data-sys-tab="guru">👨‍🏫 Portal Guru (Kelola Soal)</button>
+        <button type="button" class="admin-tab" data-sys-tab="live">📡 Live Report Siswa <span id="guru-live-badge" class="live-tab-count">0</span></button>
         <button type="button" class="admin-tab" data-sys-tab="recap">📊 Rekapitulasi Hasil Siswa</button>
       </div>
 
@@ -1026,6 +1027,48 @@ Kunci: C"></textarea>
           <div id="proctor-evidence-grid" class="evidence-grid"></div>
         </div>
       </div>
+
+      <!-- TAB 4: LIVE REPORT PENGAWASAN UJIAN SISWA -->
+      <div id="sys-pane-live" class="sys-pane hidden">
+        <div class="card" style="margin-bottom:18px;">
+          <div class="proctor-toolbar">
+            <div class="proctor-filters" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+              <select id="live-grade-filter">
+                <option value="all">Semua Kelas</option>
+              </select>
+              <select id="live-subject-filter">
+                <option value="all">Semua Pelajaran</option>
+              </select>
+              <input id="live-search" type="text" placeholder="Cari nama atau nomor ujian siswa..."
+                style="padding:8px 12px;border:1px solid var(--border);border-radius:8px;min-width:210px;" />
+            </div>
+            <div class="proctor-btns">
+              <span id="live-sync-status" class="inv-badge paid" style="font-size:0.78rem;">🔴 Live Report aktif (update 5 dtk)</span>
+              <button id="btn-live-refresh" type="button" class="btn btn-primary">🔄 Muat Ulang Live</button>
+            </div>
+          </div>
+
+          <div class="stats-row" style="margin-bottom:16px;">
+            <div class="stat-box">
+              <span class="stat-val" id="live-stat-active">0</span>
+              <span class="stat-lbl">Sedang Mengerjakan</span>
+            </div>
+            <div class="stat-box">
+              <span class="stat-val" id="live-stat-alerts" style="color:#b91c1c;">0</span>
+              <span class="stat-lbl">Keluar Tab / Peringatan</span>
+            </div>
+            <div class="stat-box">
+              <span class="stat-val" id="live-stat-cameras" style="color:#047857;">0</span>
+              <span class="stat-lbl">Kamera Aktif Terpantau</span>
+            </div>
+          </div>
+
+          <p class="muted" style="margin-bottom:12px;">
+            Pantauan langsung pergerakan soal yang sedang dikerjakan siswa, status pelanggaran, dan pembaruan foto kamera pengawas secara real-time. Klik foto kamera siswa untuk memperbesar tampilan.
+          </p>
+          <div id="live-monitor-grid" class="live-monitor-grid"></div>
+        </div>
+      </div>
     </section>
 
     <!-- 1B. VIEW PORTAL SISWA (?siswa=SUB-X) -->
@@ -1598,16 +1641,16 @@ Kunci: C"></textarea>
     </div>
   </div>
 
-  <script defer src="js/subjects.js?v=20261215-20"></script>
-  <script defer src="js/alarm.js?v=20261215-20"></script>
-  <script defer src="js/camera-proctor.js?v=20261215-20"></script>
-  <script defer src="js/anti-cheat.js?v=20261215-20"></script>
-  <script defer src="js/billing.js?v=20261215-20"></script>
-  <script defer src="js/doc-client-parser.js?v=20261215-20"></script>
-  <script defer src="js/school-portal.js?v=20261215-20"></script>
-  <script defer src="js/student-portal.js?v=20261215-20"></script>
-  <script defer src="js/student-exam.js?v=20261215-20"></script>
-  <script defer src="js/main.js?v=20261215-20"></script>
+  <script defer src="js/subjects.js?v=20261215-21"></script>
+  <script defer src="js/alarm.js?v=20261215-21"></script>
+  <script defer src="js/camera-proctor.js?v=20261215-21"></script>
+  <script defer src="js/anti-cheat.js?v=20261215-21"></script>
+  <script defer src="js/billing.js?v=20261215-21"></script>
+  <script defer src="js/doc-client-parser.js?v=20261215-21"></script>
+  <script defer src="js/school-portal.js?v=20261215-21"></script>
+  <script defer src="js/student-portal.js?v=20261215-21"></script>
+  <script defer src="js/student-exam.js?v=20261215-21"></script>
+  <script defer src="js/main.js?v=20261215-21"></script>
 </body>
 
 </html>

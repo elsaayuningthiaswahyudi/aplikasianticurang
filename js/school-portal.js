@@ -32,8 +32,11 @@ window.SchoolPortal = (function () {
     sysTabsBar: document.getElementById('sys-tabs-bar'),
     tabButtons: document.querySelectorAll('.admin-tab[data-sys-tab]'),
     tabBtnOperator: document.querySelector('.admin-tab[data-sys-tab="operator"]'),
+    tabBtnLive: document.querySelector('.admin-tab[data-sys-tab="live"]'),
+    guruLiveBadge: document.getElementById('guru-live-badge'),
     paneOperator: document.getElementById('sys-pane-operator'),
     paneGuru: document.getElementById('sys-pane-guru'),
+    paneLive: document.getElementById('sys-pane-live'),
     paneRecap: document.getElementById('sys-pane-recap'),
     opNavItems: document.querySelectorAll('.op-nav-item[data-op-section]'),
     opSectionPanels: document.querySelectorAll('.op-section-panel'),
@@ -192,7 +195,18 @@ window.SchoolPortal = (function () {
     modalSubmDetail: document.getElementById('modal-submission-detail'),
     btnCloseSubmDetail: document.getElementById('btn-close-subm-detail'),
     submDetailTitle: document.getElementById('subm-detail-title'),
-    submDetailBody: document.getElementById('subm-detail-body')
+    submDetailBody: document.getElementById('subm-detail-body'),
+
+    // Live Report
+    liveGradeFilter: document.getElementById('live-grade-filter'),
+    liveSubjectFilter: document.getElementById('live-subject-filter'),
+    liveSearch: document.getElementById('live-search'),
+    liveSyncStatus: document.getElementById('live-sync-status'),
+    btnLiveRefresh: document.getElementById('btn-live-refresh'),
+    liveStatActive: document.getElementById('live-stat-active'),
+    liveStatAlerts: document.getElementById('live-stat-alerts'),
+    liveStatCameras: document.getElementById('live-stat-cameras'),
+    liveMonitorGrid: document.getElementById('live-monitor-grid')
   };
 
   function escapeHtml(str) {
@@ -1145,6 +1159,175 @@ window.SchoolPortal = (function () {
     }
   }
 
+  let livePollInterval = null;
+  let liveFetching = false;
+  let liveCache = [];
+
+  function formatRemainingTime(sec) {
+    const s = Math.max(0, Number(sec || 0));
+    const m = Math.floor(s / 60);
+    const rem = s % 60;
+    return `${String(m).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+  }
+
+  function populateLiveFilters(availableGrades, availableSubjects) {
+    if (el.liveGradeFilter) {
+      const prevG = el.liveGradeFilter.value || 'all';
+      const gMap = new Map();
+      (availableGrades || []).forEach(g => {
+        const c = String(g || '').trim();
+        if (c) gMap.set(normKey(c), c);
+      });
+      (liveCache || []).forEach(s => {
+        const c = String(s.grade || '').trim();
+        if (c) gMap.set(normKey(c), c);
+      });
+      const sortedG = Array.from(gMap.values()).sort(naturalCompare);
+      el.liveGradeFilter.innerHTML = '<option value="all">Semua Kelas</option>' +
+        sortedG.map(g => `<option value="${escapeHtml(g)}">${escapeHtml(g)}</option>`).join('');
+      if (prevG !== 'all' && Array.from(el.liveGradeFilter.options).some(o => o.value === prevG)) {
+        el.liveGradeFilter.value = prevG;
+      }
+    }
+    if (el.liveSubjectFilter) {
+      const prevS = el.liveSubjectFilter.value || 'all';
+      const sMap = new Map();
+      (availableSubjects || []).forEach(s => {
+        const c = String(s || '').trim();
+        if (c) sMap.set(normKey(c), c);
+      });
+      (liveCache || []).forEach(s => {
+        const c = String(s.subjectName || '').trim();
+        if (c) sMap.set(normKey(c), c);
+      });
+      const sortedS = Array.from(sMap.values()).sort(naturalCompare);
+      el.liveSubjectFilter.innerHTML = '<option value="all">Semua Pelajaran</option>' +
+        sortedS.map(s => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`).join('');
+      if (prevS !== 'all' && Array.from(el.liveSubjectFilter.options).some(o => o.value === prevS)) {
+        el.liveSubjectFilter.value = prevS;
+      }
+    }
+  }
+
+  function renderLiveMonitorGrid(stats) {
+    if (!el.liveMonitorGrid) return;
+    const list = liveCache || [];
+    const st = stats || { totalActive: list.length, totalAlerts: 0, totalCameraOn: 0 };
+    if (el.liveStatActive) el.liveStatActive.textContent = String(st.totalActive || list.length);
+    if (el.liveStatAlerts) el.liveStatAlerts.textContent = String(st.totalAlerts || 0);
+    if (el.liveStatCameras) el.liveStatCameras.textContent = String(st.totalCameraOn || 0);
+    if (el.guruLiveBadge) el.guruLiveBadge.textContent = String(st.totalActive || list.length);
+
+    if (list.length === 0) {
+      el.liveMonitorGrid.innerHTML = '<p class="muted" style="grid-column:1 / -1;">Belum ada siswa yang sedang mengerjakan ujian saat ini. Saat siswa mulai mengerjakan ujian sesuai jadwal Anda, pergerakan &amp; kamera siswa otomatis muncul di sini.</p>';
+      return;
+    }
+
+    el.liveMonitorGrid.innerHTML = '';
+    list.forEach((s, idx) => {
+      const isAlarm = s.status === 'ALARM';
+      const isCamAlert = s.status === 'CAM_ALERT';
+      const card = document.createElement('div');
+      card.className = 'live-student-card' + (isAlarm ? ' is-alert' : isCamAlert ? ' is-cam-alert' : '');
+
+      const pillCls = isAlarm ? 'alarm' : isCamAlert ? 'cam' : 'ok';
+      const pillText = isAlarm
+        ? '🚨 Keluar Tab / Alarm'
+        : isCamAlert
+          ? '⚠️ Gerakan Kamera'
+          : (s.cameraSimulated ? '🖥️ Simulasi Kamera' : '🟢 Mengerjakan');
+
+      const totalQ = Math.max(1, Number(s.totalQuestions || 0));
+      const answered = Math.min(totalQ, Number(s.answeredCount || 0));
+      const pct = Math.round((answered / totalQ) * 100);
+      const secText = s.secondsAgo <= 8 ? 'Baru saja' : `${s.secondsAgo} dtk lalu`;
+
+      const camInner = s.latestSnapshot
+        ? `<img src="${escapeHtml(s.latestSnapshot)}" alt="Kamera Live ${escapeHtml(s.studentName)}" />`
+        : `<div class="live-cam-placeholder">${s.cameraSimulated ? '🖥️ Mode Simulasi Kamera Aktif' : '📷 Menunggu tangkapan kamera siswa...'}</div>`;
+
+      card.innerHTML = `
+        <div class="live-card-head">
+          <div>
+            <div class="live-student-name">${escapeHtml(s.studentName)} <span style="font-weight:600;color:#78350f;">(${escapeHtml(s.nisn)})</span></div>
+            <div class="live-student-meta">${escapeHtml(s.grade)} • ${escapeHtml(s.subjectName)}</div>
+          </div>
+          <span class="live-status-pill ${pillCls}">${pillText}</span>
+        </div>
+        <div class="live-cam-box" data-live-zoom="${idx}" title="Klik untuk memperbesar tangkapan kamera">
+          ${camInner}
+          <div class="live-cam-overlay-tag">
+            <span>${escapeHtml(s.cameraStatusText || (s.cameraSimulated ? 'Simulasi' : 'Kamera Aktif'))}</span>
+            <span>🕒 ${escapeHtml(secText)}</span>
+          </div>
+        </div>
+        <div class="live-progress-wrap">
+          <div class="live-progress-row">
+            <span>Soal #${Number(s.currentQuestion || 1)} dari ${totalQ} • Terjawab ${answered}/${totalQ}</span>
+            <span>⏱️ ${formatRemainingTime(s.remainingSeconds)}</span>
+          </div>
+          <div class="live-progress-bar">
+            <div class="live-progress-fill" style="width:${pct}%"></div>
+          </div>
+        </div>
+        <div class="live-meta-chips">
+          <span class="live-meta-chip${Number(s.exitCount || 0) > 0 ? ' danger' : ''}">🚪 Keluar Tab: ${Number(s.exitCount || 0)}/${Number(s.maxExits || 3)}</span>
+          <span class="live-meta-chip${Number(s.cameraViolations || 0) > 0 ? ' danger' : ''}">📷 Kamera: ${Number(s.cameraViolations || 0)}x</span>
+          ${Number(s.flaggedCount || 0) > 0 ? `<span class="live-meta-chip">🚩 Ragu: ${Number(s.flaggedCount)}</span>` : ''}
+        </div>
+        <div class="live-event-line">${escapeHtml(s.lastEventText || 'Sedang mengerjakan ujian')}</div>
+      `;
+      el.liveMonitorGrid.appendChild(card);
+    });
+  }
+
+  async function loadLiveSessions(opts) {
+    const silent = Boolean(opts && opts.silent);
+    if (!guruNip || !schoolCode) return;
+    if (liveFetching) return;
+    const grade = el.liveGradeFilter ? el.liveGradeFilter.value : 'all';
+    const subj = el.liveSubjectFilter ? el.liveSubjectFilter.value : 'all';
+    const q = el.liveSearch ? el.liveSearch.value.trim() : '';
+
+    if (!silent && el.liveMonitorGrid && liveCache.length === 0) {
+      el.liveMonitorGrid.innerHTML = '<p class="muted" style="grid-column:1 / -1;">Memuat pantauan ujian langsung...</p>';
+    }
+    liveFetching = true;
+    try {
+      const url = `/api/portal/live-sessions?schoolCode=${encodeURIComponent(schoolCode)}&guruName=${encodeURIComponent(guruName)}&nip=${encodeURIComponent(guruNip)}&grade=${encodeURIComponent(grade)}&subjectName=${encodeURIComponent(subj)}&q=${encodeURIComponent(q)}`;
+      const data = await apiJson(url);
+      liveCache = data.sessions || [];
+      populateLiveFilters(data.availableGrades || [], data.availableSubjects || []);
+      renderLiveMonitorGrid(data.stats);
+      if (el.liveSyncStatus) {
+        el.liveSyncStatus.textContent = `🔴 Live Update (${new Date().toLocaleTimeString('id-ID')})`;
+      }
+    } catch (err) {
+      if (!silent && el.liveMonitorGrid) {
+        el.liveMonitorGrid.innerHTML = `<p class="error-text" style="grid-column:1 / -1;">${escapeHtml(err.message)}</p>`;
+      }
+    } finally {
+      liveFetching = false;
+    }
+  }
+
+  function startLiveAutoSync() {
+    stopLiveAutoSync();
+    const jitter = Math.floor(Math.random() * 1200);
+    livePollInterval = setInterval(() => {
+      if (!el.paneLive || el.paneLive.classList.contains('hidden')) return;
+      if (document.hidden) return;
+      loadLiveSessions({ silent: true });
+    }, 5000 + jitter);
+  }
+
+  function stopLiveAutoSync() {
+    if (livePollInterval) {
+      clearInterval(livePollInterval);
+      livePollInterval = null;
+    }
+  }
+
   function renderRecapStats() {
     const list = recapCache;
     el.recapStatTotal.textContent = String(list.length);
@@ -1528,17 +1711,25 @@ window.SchoolPortal = (function () {
     el.tabButtons.forEach(b => b.classList.toggle('active', b.dataset.sysTab === tabName));
     el.paneOperator.classList.toggle('hidden', tabName !== 'operator');
     el.paneGuru.classList.toggle('hidden', tabName !== 'guru');
+    if (el.paneLive) el.paneLive.classList.toggle('hidden', tabName !== 'live');
     el.paneRecap.classList.toggle('hidden', tabName !== 'recap');
 
     if (tabName === 'guru') {
       stopRecapAutoSync();
+      stopLiveAutoSync();
       switchGuruSection('subject');
       loadGuruQuestionsForSelection();
+    } else if (tabName === 'live') {
+      stopRecapAutoSync();
+      loadLiveSessions();
+      startLiveAutoSync();
     } else if (tabName === 'recap') {
+      stopLiveAutoSync();
       loadRecapData();
       startRecapAutoSync();
     } else {
       stopRecapAutoSync();
+      stopLiveAutoSync();
     }
   }
 
@@ -1568,8 +1759,10 @@ window.SchoolPortal = (function () {
     el.viewSchoolSystem.classList.add('active');
     // Portal setelah login hanya menampilkan Portal Operator (Portal Guru lewat link terpisah)
     el.sysTabsBar.classList.add('hidden');
+    if (el.tabBtnLive) el.tabBtnLive.classList.add('hidden');
     el.paneOperator.classList.remove('hidden');
     el.paneGuru.classList.add('hidden');
+    if (el.paneLive) el.paneLive.classList.add('hidden');
     el.paneRecap.classList.add('hidden');
     switchOperatorSection('teachers');
 
@@ -1636,6 +1829,7 @@ window.SchoolPortal = (function () {
 
     el.sysTabsBar.classList.remove('hidden');
     el.tabBtnOperator.classList.add('hidden');
+    if (el.tabBtnLive) el.tabBtnLive.classList.remove('hidden');
     el.guruNipGate.classList.add('hidden');
     el.guruWorkspace.classList.remove('hidden');
     el.guruLoggedBanner.classList.remove('hidden');
@@ -1663,7 +1857,9 @@ window.SchoolPortal = (function () {
 
     el.paneOperator.classList.add('hidden');
     el.paneGuru.classList.remove('hidden');
+    if (el.paneLive) el.paneLive.classList.add('hidden');
     el.paneRecap.classList.add('hidden');
+    stopLiveAutoSync();
     el.tabButtons.forEach(b => b.classList.toggle('active', b.dataset.sysTab === 'guru'));
 
     el.guruNipGate.classList.remove('hidden');
@@ -2167,6 +2363,9 @@ window.SchoolPortal = (function () {
   });
 
   el.btnGuruLogout.addEventListener('click', () => {
+    stopLiveAutoSync();
+    stopRecapAutoSync();
+    liveCache = [];
     guruName = '';
     guruNip = '';
     activeScheduleId = 0;
@@ -2519,6 +2718,32 @@ window.SchoolPortal = (function () {
     });
   }
 
+  // Live Report listeners
+  if (el.liveGradeFilter) el.liveGradeFilter.addEventListener('change', loadLiveSessions);
+  if (el.liveSubjectFilter) el.liveSubjectFilter.addEventListener('change', loadLiveSessions);
+  if (el.liveSearch) el.liveSearch.addEventListener('input', loadLiveSessions);
+  if (el.btnLiveRefresh) el.btnLiveRefresh.addEventListener('click', loadLiveSessions);
+  if (el.liveMonitorGrid) {
+    el.liveMonitorGrid.addEventListener('click', e => {
+      const camBox = e.target.closest('[data-live-zoom]');
+      if (!camBox) return;
+      const item = liveCache[Number(camBox.dataset.liveZoom)];
+      if (!item || !item.latestSnapshot) return;
+      el.submDetailTitle.textContent = `📷 Kamera Live: ${item.studentName} (${item.nisn})`;
+      el.submDetailBody.innerHTML = `
+        <div style="text-align:center;">
+          <img src="${escapeHtml(item.latestSnapshot)}" alt="Kamera Siswa" style="max-width:100%;width:420px;border-radius:12px;border:2px solid #d97706;" />
+          <p class="muted" style="margin-top:10px;">
+            <strong>${escapeHtml(item.grade)} • ${escapeHtml(item.subjectName)}</strong><br/>
+            Soal #${Number(item.currentQuestion || 1)}/${Number(item.totalQuestions || 0)} • Terjawab ${Number(item.answeredCount || 0)} • Keluar Tab ${Number(item.exitCount || 0)}/${Number(item.maxExits || 3)} • Kamera ${Number(item.cameraViolations || 0)}x<br/>
+            Status: ${escapeHtml(item.cameraStatusText || item.lastEventText || '-')}
+          </p>
+        </div>
+      `;
+      el.modalSubmDetail.classList.remove('hidden');
+    });
+  }
+
   // Rekapitulasi listeners
   el.recapGradeFilter.addEventListener('change', loadRecapData);
   el.recapSubjectFilter.addEventListener('change', loadRecapData);
@@ -2526,6 +2751,9 @@ window.SchoolPortal = (function () {
   el.recapSearch.addEventListener('input', loadRecapData);
   el.btnRecapRefresh.addEventListener('click', loadRecapData);
   window.addEventListener('focus', () => {
+    if (el.paneLive && !el.paneLive.classList.contains('hidden')) {
+      loadLiveSessions({ silent: true });
+    }
     if (el.paneRecap && !el.paneRecap.classList.contains('hidden')) {
       loadRecapData({ silent: true });
     }
@@ -2534,6 +2762,9 @@ window.SchoolPortal = (function () {
     }
   });
   document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && el.paneLive && !el.paneLive.classList.contains('hidden')) {
+      loadLiveSessions({ silent: true });
+    }
     if (!document.hidden && el.paneRecap && !el.paneRecap.classList.contains('hidden')) {
       loadRecapData({ silent: true });
     }

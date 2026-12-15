@@ -15,6 +15,11 @@ window.StudentExam = (function () {
   let currentStudent = null;
   let activeExam = null;
   let timerInterval = null;
+  let livePingInterval = null;
+  let livePingInFlight = false;
+  let lastLivePingAt = 0;
+  let lastLiveStatus = 'WORKING';
+  let lastLiveEventText = '';
   let inlineAlertTimeout = null;
   let lastFailedPayload = null;
   let portalSubmitEndpoint = '/api/exam/submit';
@@ -307,6 +312,8 @@ window.StudentExam = (function () {
       onSuspicious: handleCameraSuspicious
     });
 
+    startLiveHeartbeat();
+
     setTimeout(() => {
       if (!activeExam || !window.CameraProctor) return;
       if ((activeExam.snapshots || []).length === 0) {
@@ -315,7 +322,98 @@ window.StudentExam = (function () {
           addExamLog('ok', 'Tangkapan Kamera Awal: Verifikasi wajah peserta saat ujian dimulai.', initSnap);
         }
       }
+      sendLiveHeartbeat({
+        status: 'WORKING',
+        eventText: `Mulai mengerjakan (${activeExam.questions.length} soal)`,
+        includeThumb: true,
+        force: true
+      });
     }, 1000);
+  }
+
+  function stopLiveHeartbeat() {
+    if (livePingInterval) {
+      clearInterval(livePingInterval);
+      livePingInterval = null;
+    }
+    livePingInFlight = false;
+  }
+
+  async function sendLiveHeartbeat(opts) {
+    if (!activeExam || !currentStudent) return;
+    if (activeExam.submitEndpoint !== '/api/portal/student-exam-submit' || !activeExam.schoolCode || !activeExam.scheduleId) {
+      return;
+    }
+    const o = opts || {};
+    const now = Date.now();
+    if (!o.force && livePingInFlight) return;
+    if (!o.force && now - lastLivePingAt < 2500) return;
+
+    lastLivePingAt = now;
+    if (o.status) lastLiveStatus = o.status;
+    if (o.eventText) lastLiveEventText = o.eventText;
+
+    const answeredCount = (activeExam.answers || []).filter(a => a !== null && a !== undefined).length;
+    const flaggedCount = (activeExam.flagged || []).filter(Boolean).length;
+    const camSim = window.CameraProctor ? window.CameraProctor.isSimulated() : false;
+    const camInfo = (window.CameraProctor && typeof window.CameraProctor.getLastStatus === 'function')
+      ? window.CameraProctor.getLastStatus()
+      : { state: 'ok', text: 'Kamera Aktif' };
+    const thumb = (o.includeThumb && window.CameraProctor && typeof window.CameraProctor.captureLiveThumbnail === 'function')
+      ? window.CameraProctor.captureLiveThumbnail()
+      : null;
+
+    const pingPayload = {
+      schoolCode: activeExam.schoolCode,
+      scheduleId: activeExam.scheduleId,
+      studentName: currentStudent.name,
+      nisn: currentStudent.nisn,
+      grade: activeExam.studentGrade || activeExam.grade,
+      status: lastLiveStatus || 'WORKING',
+      currentQuestion: (activeExam.currentIndex || 0) + 1,
+      answeredCount,
+      flaggedCount,
+      totalQuestions: (activeExam.questions || []).length,
+      remainingSeconds: Number(activeExam.remainingSeconds || 0),
+      exitCount: Number(activeExam.exitCount || 0),
+      maxExits: Number(activeExam.maxExits || 3),
+      cameraViolations: Number(activeExam.cameraViolations || 0),
+      cameraSimulated: camSim,
+      cameraState: camSim ? 'sim' : (camInfo.state || 'ok'),
+      cameraStatusText: camSim ? 'Mode Simulasi Kamera' : (camInfo.text || 'Kamera Aktif'),
+      lastEventText: lastLiveEventText || `Mengerjakan soal #${(activeExam.currentIndex || 0) + 1} (${answeredCount}/${(activeExam.questions || []).length} terjawab)`,
+      latestSnapshot: thumb || ''
+    };
+
+    livePingInFlight = true;
+    try {
+      await fetch('/api/portal/student-live-ping', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(pingPayload),
+        keepalive: Boolean(o.keepalive)
+      });
+    } catch (e) {
+    } finally {
+      livePingInFlight = false;
+    }
+  }
+
+  function startLiveHeartbeat() {
+    stopLiveHeartbeat();
+    lastLiveStatus = 'WORKING';
+    lastLiveEventText = 'Baru masuk ruang ujian';
+    livePingInterval = setInterval(() => {
+      if (!activeExam || !currentStudent) {
+        stopLiveHeartbeat();
+        return;
+      }
+      if (typeof document !== 'undefined' && document.hidden) return;
+      sendLiveHeartbeat({
+        status: lastLiveStatus === 'ALARM' ? 'ALARM' : 'WORKING',
+        includeThumb: true
+      });
+    }, 7500);
   }
 
   function startExamTimer() {
@@ -407,6 +505,12 @@ window.StudentExam = (function () {
     window.AlarmSystem.playCameraWarningBeep();
     showInlineAlert(`📷 Deteksi Kamera (#${activeExam.cameraViolations}): ${event.message}`);
     addExamLog('warn', `Kamera: ${event.message}`, event.snapshot);
+    sendLiveHeartbeat({
+      status: 'CAM_ALERT',
+      eventText: `📷 Kamera (#${activeExam.cameraViolations}): ${event.message}`,
+      includeThumb: true,
+      force: true
+    });
   }
 
   function handleExitViolation(info) {
@@ -416,6 +520,13 @@ window.StudentExam = (function () {
     renderExitChip(info.exitCount, info.maxAllowed);
     const exitSnap = window.CameraProctor ? window.CameraProctor.captureSnapshot() : null;
     addExamLog('danger', `Keluar web (${info.exitCount}/${info.maxAllowed}): ${info.reason}`, exitSnap);
+    sendLiveHeartbeat({
+      status: 'ALARM',
+      eventText: `🚨 Keluar web (${info.exitCount}/${info.maxAllowed}): ${info.reason}`,
+      includeThumb: true,
+      keepalive: true,
+      force: true
+    });
 
     el.alarmReasonText.textContent = info.reason;
     el.alarmExitBadge.textContent = `${info.exitCount} / ${info.maxAllowed}`;
@@ -480,6 +591,11 @@ window.StudentExam = (function () {
         saveActiveExamLocal();
         renderQuestion();
         renderQuestionNav();
+        sendLiveHeartbeat({
+          status: 'WORKING',
+          eventText: `Menjawab soal #${idx + 1} (${activeExam.answers.filter(a => a !== null).length}/${questions.length} terjawab)`,
+          includeThumb: false
+        });
       });
       el.optionsContainer.appendChild(btn);
     });
@@ -561,6 +677,7 @@ window.StudentExam = (function () {
 
   async function finalizeExamSubmit(submitMode, reasonText) {
     if (!activeExam || !currentStudent) return;
+    stopLiveHeartbeat();
     if (timerInterval) {
       clearInterval(timerInterval);
       timerInterval = null;
@@ -600,7 +717,7 @@ window.StudentExam = (function () {
       scheduleId: activeExam.scheduleId || undefined,
       studentName: currentStudent.name,
       nisn: currentStudent.nisn,
-      grade: activeExam.grade,
+      grade: activeExam.studentGrade || activeExam.grade,
       questionIds: activeExam.questions.map(q => q.id),
       answers: activeExam.answers,
       submitMode,
@@ -615,7 +732,7 @@ window.StudentExam = (function () {
     const backupReport = {
       studentName: currentStudent.name,
       nisn: currentStudent.nisn,
-      grade: activeExam.grade,
+      grade: activeExam.studentGrade || activeExam.grade,
       subjectName: activeExam.subjectName,
       teacherName: activeExam.teacherName,
       score: '-',
@@ -896,7 +1013,15 @@ window.StudentExam = (function () {
     el.overlayAlarm.classList.add('hidden');
     window.AntiCheatGuard.setIgnoreBlurWindow(1200);
     await window.AntiCheatGuard.enterFullscreen();
-    if (activeExam) renderExitChip(activeExam.exitCount, activeExam.maxExits);
+    if (activeExam) {
+      renderExitChip(activeExam.exitCount, activeExam.maxExits);
+      sendLiveHeartbeat({
+        status: 'WORKING',
+        eventText: `Kembali mengerjakan soal #${(activeExam.currentIndex || 0) + 1}`,
+        includeThumb: true,
+        force: true
+      });
+    }
   });
 
   el.btnRetrySyncResult.addEventListener('click', async () => {
@@ -952,6 +1077,7 @@ window.StudentExam = (function () {
       activeExam.submitEndpoint = '/api/portal/student-exam-submit';
       activeExam.schoolCode = opts.schoolCode;
       activeExam.scheduleId = sched.id;
+      activeExam.studentGrade = currentStudent.grade || sched.grade;
     } else {
       activeExam = {
         submitEndpoint: '/api/portal/student-exam-submit',
@@ -961,6 +1087,7 @@ window.StudentExam = (function () {
         subjectName: sched.subjectName,
         teacherName: sched.teacherName,
         grade: sched.grade,
+        studentGrade: currentStudent.grade || sched.grade,
         maxExits: Number(sched.maxExits || 3),
         questions,
         remainingSeconds: Number(sched.durationMinutes || 60) * 60,
@@ -1015,6 +1142,7 @@ window.StudentExam = (function () {
   }
 
   function resetClientState() {
+    stopLiveHeartbeat();
     if (timerInterval) {
       clearInterval(timerInterval);
       timerInterval = null;

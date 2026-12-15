@@ -14,6 +14,9 @@ window.CameraProctor = (function () {
   let procCtx = null;
   let snapCanvas = null;
   let snapCtx = null;
+  let liveThumbCanvas = null;
+  let liveThumbCtx = null;
+  let lastCamStatus = { state: 'ok', text: 'Kamera Siap' };
   let simOverlayDrawn = false;
   let loopTimer = null;
   let isMonitoring = false;
@@ -99,7 +102,11 @@ window.CameraProctor = (function () {
     overlayCanvas = options.overlayCanvas;
     overlayCtx = overlayCanvas ? overlayCanvas.getContext('2d') : null;
     onSuspiciousCallback = options.onSuspicious || function () {};
-    onStatusCallback = options.onStatus || function () {};
+    const rawOnStatus = options.onStatus || function () {};
+    onStatusCallback = st => {
+      if (st && st.text) lastCamStatus = { state: st.state || 'ok', text: st.text };
+      rawOnStatus(st);
+    };
 
     if (!procCanvas) {
       procCanvas = document.createElement('canvas');
@@ -153,6 +160,29 @@ window.CameraProctor = (function () {
     } catch (e) {
       return null;
     }
+  }
+
+  function captureLiveThumbnail() {
+    if (simulationMode || !videoEl || videoEl.readyState < 2) {
+      return null;
+    }
+    try {
+      if (!liveThumbCanvas) {
+        liveThumbCanvas = document.createElement('canvas');
+        liveThumbCanvas.width = 160;
+        liveThumbCanvas.height = 120;
+        liveThumbCtx = liveThumbCanvas.getContext('2d');
+      }
+      if (!liveThumbCtx) return null;
+      liveThumbCtx.drawImage(videoEl, 0, 0, 160, 120);
+      return liveThumbCanvas.toDataURL('image/jpeg', 0.48);
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function getLastStatus() {
+    return lastCamStatus;
   }
 
   async function runFaceDetectIfSupported() {
@@ -462,6 +492,8 @@ window.CameraProctor = (function () {
     stopStream,
     startMonitoring,
     stopMonitoring,
-    captureSnapshot
+    captureSnapshot,
+    captureLiveThumbnail,
+    getLastStatus
   };
 })();
