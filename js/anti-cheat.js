@@ -17,23 +17,23 @@ window.AntiCheatGuard = (function () {
   let lastExitTimestamp = 0;
   let ignoreBlurUntil = 0;
   let startupGraceUntil = 0;
+  let startupVisibilityGraceUntil = 0;
   let hasEnteredFullscreen = false;
   let pendingVisibilityTimer = null;
   let pendingBlurTimer = null;
   let pendingFsTimer = null;
+  let returnSettleTimer = null;
   let hiddenStartedAt = 0;
   let blurStartedAt = 0;
-  let violationRecordedDuringLeave = false;
+  let inLeaveEpisode = false;
+  let episodeCounted = false;
   let callbacks = {
     onExitViolation: function () {},
     onAutoSubmit: function () {},
     onBlockedAction: function () {}
   };
 
-  function clearPendingChecks() {
-    hiddenStartedAt = 0;
-    blurStartedAt = 0;
-    violationRecordedDuringLeave = false;
+  function clearPendingTimersOnly() {
     if (pendingVisibilityTimer) {
       clearTimeout(pendingVisibilityTimer);
       pendingVisibilityTimer = null;
@@ -46,6 +46,39 @@ window.AntiCheatGuard = (function () {
       clearTimeout(pendingFsTimer);
       pendingFsTimer = null;
     }
+    if (returnSettleTimer) {
+      clearTimeout(returnSettleTimer);
+      returnSettleTimer = null;
+    }
+  }
+
+  function clearPendingChecks() {
+    hiddenStartedAt = 0;
+    blurStartedAt = 0;
+    inLeaveEpisode = false;
+    episodeCounted = false;
+    clearPendingTimersOnly();
+  }
+
+  function scheduleReturnReset() {
+    if (!active || paused) return;
+    if (returnSettleTimer) {
+      clearTimeout(returnSettleTimer);
+      returnSettleTimer = null;
+    }
+    returnSettleTimer = setTimeout(() => {
+      returnSettleTimer = null;
+      if (!active || paused) return;
+      const focused = typeof document.hasFocus === 'function' ? document.hasFocus() : true;
+      if (!document.hidden && document.visibilityState !== 'hidden' && focused) {
+        inLeaveEpisode = false;
+        episodeCounted = false;
+        hiddenStartedAt = 0;
+        blurStartedAt = 0;
+        // Sinkronkan status fullscreen terkini agar sisa keluar fullscreen episode sebelumnya tidak memicu pelanggaran ganda
+        hasEnteredFullscreen = isFullscreen();
+      }
+    }, 800);
   }
 
   function isFullscreen() {
@@ -59,7 +92,7 @@ window.AntiCheatGuard = (function () {
 
   async function enterFullscreen() {
     const el = document.documentElement;
-    ignoreBlurUntil = Date.now() + 2500;
+    ignoreBlurUntil = Math.max(ignoreBlurUntil, Date.now() + 3000);
     try {
       if (el.requestFullscreen) {
         await el.requestFullscreen();
@@ -87,13 +120,17 @@ window.AntiCheatGuard = (function () {
 
   function recordExitViolation(reason) {
     if (!active || paused) return;
+    // Setiap 1 kali episode keluar tab/jendela hanya boleh dihitung maksimal 1x pelanggaran (anti double-count)
+    if (episodeCounted) return;
     const now = Date.now();
     if (now - lastExitTimestamp < DEBOUNCE_MS) {
       return;
     }
+    inLeaveEpisode = true;
+    episodeCounted = true;
     lastExitTimestamp = now;
-    violationRecordedDuringLeave = true;
     exitCount += 1;
+    clearPendingTimersOnly();
 
     if (exitCount >= MAX_ALLOWED_EXITS) {
       // Mencapai batas pelanggaran yang ditentukan operator -> hentikan deteksi lanjutan, bunyikan alarm + suara peringatan ke-X & langsung auto-submit!
@@ -122,30 +159,39 @@ window.AntiCheatGuard = (function () {
     if (!active || paused) return;
     const now = Date.now();
     if (document.hidden || document.visibilityState === 'hidden') {
+      if (returnSettleTimer) {
+        clearTimeout(returnSettleTimer);
+        returnSettleTimer = null;
+      }
+      inLeaveEpisode = true;
       hiddenStartedAt = now;
-      // Jika masa jeda awal masuk ujian sudah selesai, picu SEGERA secara sinkron saat pindah tab
-      // agar browser tidak menunda/mematikan timer di tab background dan alarm langsung berbunyi!
-      if (now >= startupGraceUntil && now >= ignoreBlurUntil) {
+      if (episodeCounted) return;
+
+      // Pada masa awal baru masuk ujian, tunggu hingga masa jeda startup selesai & pastikan tab memang masih tersembunyi
+      if (now >= startupVisibilityGraceUntil) {
         recordExitViolation('Berpindah tab atau meminimalkan jendela browser ujian');
         return;
       }
       if (pendingVisibilityTimer) return;
-      const delayMs = Math.max(450, startupGraceUntil - now, ignoreBlurUntil - now);
+      const delayMs = Math.max(300, startupVisibilityGraceUntil - now);
       pendingVisibilityTimer = setTimeout(() => {
         pendingVisibilityTimer = null;
-        if (!active || paused) return;
+        if (!active || paused || episodeCounted) return;
         if (document.hidden || document.visibilityState === 'hidden') {
           recordExitViolation('Berpindah tab atau meminimalkan jendela browser ujian');
         }
       }, delayMs);
     } else {
       const hiddenDuration = hiddenStartedAt > 0 ? (now - hiddenStartedAt) : 0;
-      const wasAfterGrace = hiddenStartedAt >= startupGraceUntil && hiddenStartedAt >= ignoreBlurUntil;
-      const neededFallbackTrigger = !violationRecordedDuringLeave && wasAfterGrace && hiddenDuration >= 200 && (now - lastExitTimestamp) > DEBOUNCE_MS;
-      clearPendingChecks();
+      const wasAfterGrace = hiddenStartedAt >= startupVisibilityGraceUntil;
+      const neededFallbackTrigger = !episodeCounted && wasAfterGrace && hiddenDuration >= 200 && (now - lastExitTimestamp) > DEBOUNCE_MS;
+      clearPendingTimersOnly();
+      hiddenStartedAt = 0;
+      blurStartedAt = 0;
       if (neededFallbackTrigger) {
         recordExitViolation('Berpindah tab atau meminimalkan jendela browser ujian');
       }
+      scheduleReturnReset();
       if (window.AlarmSystem && window.AlarmSystem.isPlaying()) {
         window.AlarmSystem.replayAlertVoiceIfActive({ force: true });
       }
@@ -156,18 +202,23 @@ window.AntiCheatGuard = (function () {
     if (!active || paused) return;
     const now = Date.now();
     if (now < ignoreBlurUntil || now < startupGraceUntil) return;
+    if (returnSettleTimer) {
+      clearTimeout(returnSettleTimer);
+      returnSettleTimer = null;
+    }
+    inLeaveEpisode = true;
     blurStartedAt = now;
-    if (pendingBlurTimer) return;
+    if (episodeCounted || pendingBlurTimer) return;
     pendingBlurTimer = setTimeout(() => {
       pendingBlurTimer = null;
-      if (!active || paused) return;
+      if (!active || paused || episodeCounted) return;
       const t = Date.now();
       if (t < ignoreBlurUntil || t < startupGraceUntil) return;
       const stillFocused = typeof document.hasFocus === 'function' ? document.hasFocus() : true;
       if (!document.hidden && !stillFocused) {
         recordExitViolation('Keluar dari jendela web ujian (berpindah jendela/aplikasi)');
       }
-    }, 300);
+    }, 320);
   }
 
   function handleWindowFocus() {
@@ -175,11 +226,13 @@ window.AntiCheatGuard = (function () {
     const now = Date.now();
     const blurDuration = blurStartedAt > 0 ? (now - blurStartedAt) : 0;
     const wasAfterGrace = blurStartedAt >= startupGraceUntil && blurStartedAt >= ignoreBlurUntil;
-    const neededFallbackTrigger = !violationRecordedDuringLeave && wasAfterGrace && blurDuration >= 350 && (now - lastExitTimestamp) > DEBOUNCE_MS;
-    clearPendingChecks();
+    const neededFallbackTrigger = !episodeCounted && wasAfterGrace && blurDuration >= 350 && (now - lastExitTimestamp) > DEBOUNCE_MS;
+    clearPendingTimersOnly();
+    blurStartedAt = 0;
     if (neededFallbackTrigger) {
       recordExitViolation('Keluar dari jendela web ujian (berpindah jendela/aplikasi)');
     }
+    scheduleReturnReset();
     if (window.AlarmSystem && window.AlarmSystem.isPlaying()) {
       window.AlarmSystem.replayAlertVoiceIfActive({ force: true });
     }
@@ -195,17 +248,17 @@ window.AntiCheatGuard = (function () {
       }
       return;
     }
-    if (!hasEnteredFullscreen) return;
+    if (!hasEnteredFullscreen || episodeCounted || inLeaveEpisode) return;
     const now = Date.now();
     if (now < ignoreBlurUntil || now < startupGraceUntil) return;
     if (pendingFsTimer) return;
     pendingFsTimer = setTimeout(() => {
       pendingFsTimer = null;
-      if (!active || paused) return;
+      if (!active || paused || episodeCounted || inLeaveEpisode || document.hidden) return;
       if (hasEnteredFullscreen && !isFullscreen() && Date.now() >= ignoreBlurUntil && Date.now() >= startupGraceUntil) {
         recordExitViolation('Keluar dari mode layar penuh (Fullscreen) ujian');
       }
-    }, 350);
+    }, 450);
   }
 
   function handleContextMenu(e) {
@@ -252,8 +305,10 @@ window.AntiCheatGuard = (function () {
       ? opts.maxAllowedExits
       : 3;
     lastExitTimestamp = 0;
-    ignoreBlurUntil = Date.now() + 1200;
-    startupGraceUntil = Date.now() + 1200;
+    const now = Date.now();
+    ignoreBlurUntil = Math.max(ignoreBlurUntil, now + 3500);
+    startupGraceUntil = now + 3500;
+    startupVisibilityGraceUntil = now + 1800;
     hasEnteredFullscreen = isFullscreen();
     clearPendingChecks();
     paused = false;
@@ -291,7 +346,7 @@ window.AntiCheatGuard = (function () {
   }
 
   function setIgnoreBlurWindow(ms = 1500) {
-    ignoreBlurUntil = Date.now() + ms;
+    ignoreBlurUntil = Math.max(ignoreBlurUntil, Date.now() + ms);
     clearPendingChecks();
   }
 
@@ -299,7 +354,7 @@ window.AntiCheatGuard = (function () {
     paused = Boolean(val);
     clearPendingChecks();
     if (!paused) {
-      ignoreBlurUntil = Date.now() + 1000;
+      ignoreBlurUntil = Math.max(ignoreBlurUntil, Date.now() + 1200);
     }
   }
 
