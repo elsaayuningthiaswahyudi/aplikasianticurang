@@ -208,13 +208,94 @@ window.DocClientParser = (function () {
   }
 
   function splitInlineOptions(line) {
-    const trimmed = String(line || '').trim();
-    const parts = trimmed.split(/(?=\s+(?:[A-Ea-e][.)]|\([A-Ea-e]\))\s+)/);
-    if (parts.length <= 1) return [trimmed];
-    if (!/^(?:\*?\s*)?(?:[A-Ea-e][.)]|\([A-Ea-e]\))\s+/.test(parts[0].trim())) {
-      return [trimmed];
+    const s = String(line || '').trim();
+    if (!s) return [line];
+    if (/^(?:\*?\s*)?(?:[A-Ea-e][.)]|\([A-Ea-e]\))\s+/.test(s)) {
+      const parts = s.split(/(?=\s+(?:\*?\s*)?(?:[A-Ea-e][.)]|\([A-Ea-e]\))\s+)/);
+      const out = parts.map(p => p.trim()).filter(Boolean);
+      return out.length ? out : [line];
     }
-    return parts.map(p => p.trim()).filter(Boolean);
+    if (/\s+\*?(?:A[.)]|\(A\))\s+\S+/i.test(s) && /\s+\*?(?:B[.)]|\(B\))\s+\S+/i.test(s)) {
+      const parts = s.split(/(?=\s+\*?(?:[A-Ea-e][.)]|\([A-Ea-e]\))\s+)/);
+      const out = parts.map(p => p.trim()).filter(Boolean);
+      return out.length ? out : [line];
+    }
+    return [line];
+  }
+
+  function extractKeyPairsFromLine(text, outMap, pendingNumRef, tableNums) {
+    const clean = String(text || '').trim();
+    if (!clean) return;
+
+    const explicitRe = /(?:^|[\s,;|/])(?:(?:no|nomor|soal)\.?\s*)?\(?(\d{1,3})\)?\s*(?:[.):=\-]+|\s)\s*\(?([A-Ea-e])\)?(?=\s|[.,;)|/]|$)/gi;
+    const explicitMatches = [];
+    let em;
+    while ((em = explicitRe.exec(clean)) !== null) {
+      explicitMatches.push(em);
+    }
+    if (explicitMatches.length > 0) {
+      explicitMatches.forEach(m => {
+        const qn = Number(m[1]);
+        if (qn >= 1 && qn <= 300) {
+          outMap[qn] = OPT_INDEX[m[2].toUpperCase()];
+        }
+      });
+      pendingNumRef.val = null;
+      tableNums.length = 0;
+      return;
+    }
+
+    const mOnlyNum = clean.match(/^(?:(?:no|nomor|soal)\.?\s*)?(\d{1,3})\s*[.):\-]?$/i);
+    if (mOnlyNum) {
+      const qn = Number(mOnlyNum[1]);
+      if (qn >= 1 && qn <= 300) {
+        pendingNumRef.val = qn;
+        tableNums.push(qn);
+      }
+      return;
+    }
+
+    const mOnlyLet = clean.match(/^\(?([A-Ea-e])\)?\s*[.)]?$/i);
+    if (mOnlyLet) {
+      const letIdx = OPT_INDEX[mOnlyLet[1].toUpperCase()];
+      if (pendingNumRef.val !== null && tableNums.length <= 1) {
+        outMap[pendingNumRef.val] = letIdx;
+        pendingNumRef.val = null;
+        tableNums.length = 0;
+        return;
+      }
+      if (tableNums.length > 0) {
+        const matchedN = tableNums.shift();
+        outMap[matchedN] = letIdx;
+        pendingNumRef.val = null;
+        return;
+      }
+    }
+
+    const tokens = clean.split(/[\s,;|]+/).map(t => t.replace(/^[.(]+|[.,;()]+$/g, '')).filter(Boolean);
+    if (tableNums.length > 0 && tokens.length > 0 && tokens.every(t => t.length === 1 && OPT_INDEX[t.toUpperCase()] !== undefined)) {
+      for (const t of tokens) {
+        if (tableNums.length === 0) break;
+        outMap[tableNums.shift()] = OPT_INDEX[t.toUpperCase()];
+      }
+      pendingNumRef.val = null;
+    }
+  }
+
+  function stripOptionKeyMarkers(optText) {
+    let txt = String(optText || '').trim();
+    let inlineKey = null;
+    const mTailKey = txt.match(/(?:\s*[(\[|]?\s*(?:kunci(?:\s+jawaban)?|jawaban|kj)\s*[:=\-]\s*\(?([A-Ea-e])\)?[)\]]?\.?\s*)$/i);
+    if (mTailKey) {
+      inlineKey = OPT_INDEX[mTailKey[1].toUpperCase()];
+      txt = txt.slice(0, mTailKey.index).trim();
+    }
+    let isMarked = false;
+    if (/(?:\s*\*|\s*\(benar\)|\s*\[benar\]|\s*\[x\]|\s*[✔✓])$/i.test(txt)) {
+      isMarked = true;
+      txt = txt.replace(/(?:\s*\*|\s*\(benar\)|\s*\[benar\]|\s*\[x\]|\s*[✔✓])$/i, '').trim();
+    }
+    return { txt, isMarked, inlineKey };
   }
 
   function parseBlocksToQuestions(blocks) {
@@ -223,8 +304,11 @@ window.DocClientParser = (function () {
     let pendingImages = [];
     const bottomKeys = {};
     let inKeySection = false;
+    const pendingKeyNum = { val: null };
+    const tableKeyNums = [];
     let cur = null;
     let pendingQNum = null;
+    let pendingQDelim = '.';
     let pendingOptMark = false;
 
     function flushCurrent() {
@@ -249,6 +333,7 @@ window.DocClientParser = (function () {
 
       const rawText = String(blk.text || '').trim();
       if (!rawText) continue;
+      const isHighlighted = Boolean(blk.highlighted);
 
       const mdImg = rawText.match(/^!\[[^\]]*\]\((data:image\/[^)]+)\)$/);
       if (mdImg) {
@@ -257,20 +342,32 @@ window.DocClientParser = (function () {
         continue;
       }
 
-      if (/^(?:kunci\s+jawaban|daftar\s+kunci|jawaban\s+benar)\s*[:\-]?\s*$/i.test(rawText)) {
+      const keyHdr = rawText.match(/^(?:(?:[A-Za-z]|[IVXivx]+)\.\s+)?(?:kunci\s+jawaban|daftar\s+kunci(?:\s+jawaban)?|kunci\s+soal|jawaban\s+benar)\b(.*)$/i);
+      if (keyHdr && !/^(?:[A-Ea-e][.)]|\([A-Ea-e]\))\s+/.test(rawText)) {
+        const tailAfterHdr = String(keyHdr[1] || '').replace(/^[\s:\-\t]+/, '');
         flushCurrent();
         pendingQNum = null;
         inKeySection = true;
+        pendingKeyNum.val = null;
+        tableKeyNums.length = 0;
+        if (tailAfterHdr) {
+          extractKeyPairsFromLine(tailAfterHdr, bottomKeys, pendingKeyNum, tableKeyNums);
+        }
         continue;
       }
 
       if (inKeySection) {
-        const re = /(\d+)\s*[.):\-]\s*([A-Ea-e])\b/g;
-        let m;
-        while ((m = re.exec(rawText)) !== null) {
-          bottomKeys[Number(m[1])] = OPT_INDEX[m[2].toUpperCase()];
+        if (/^(?:(?:bagian|section)\s+[A-Z0-9]+|soal\s+pilihan\s+ganda|pertanyaan)\b/i.test(rawText)) {
+          inKeySection = false;
+        } else if (
+          /^(?:(?:no|soal)\.?\s*)?\d{1,3}\s*[.):\-]\s+\S.{10,}$/i.test(rawText) &&
+          !/^\d{1,3}\s*[.):=\-]\s*[A-Ea-e]\b/i.test(rawText)
+        ) {
+          inKeySection = false;
+        } else {
+          extractKeyPairsFromLine(rawText, bottomKeys, pendingKeyNum, tableKeyNums);
+          continue;
         }
-        continue;
       }
 
       for (const line of splitInlineOptions(rawText)) {
@@ -279,6 +376,7 @@ window.DocClientParser = (function () {
             flushCurrent();
             cur = {
               num: pendingQNum,
+              delim: pendingQDelim,
               q: line,
               options: [],
               answer: -1,
@@ -293,40 +391,63 @@ window.DocClientParser = (function () {
 
         if (pendingOptMark && cur) {
           pendingOptMark = false;
-          let optText = line;
-          let isMarked = false;
-          if (/(?:\s*\*|\s*\(benar\)|\s*\[benar\])$/i.test(optText)) {
-            isMarked = true;
-            optText = optText.replace(/(?:\s*\*|\s*\(benar\)|\s*\[benar\])$/i, '').trim();
-          }
+          const resStrip = stripOptionKeyMarkers(line);
           const idxPos = cur.options.length;
-          cur.options.push(optText);
-          if (isMarked) cur.answer = idxPos;
+          cur.options.push(resStrip.txt);
+          if (resStrip.isMarked || isHighlighted) cur.answer = idxPos;
+          else if (resStrip.inlineKey !== null) cur.answer = resStrip.inlineKey;
           continue;
         }
 
-        const keyMatch = line.match(/^(?:kunci(?:\s+jawaban)?|jawaban|kj)\s*[:=\-]\s*([A-Ea-e])\b/i);
+        const keyMatch = line.match(/^(?:kunci(?:\s+jawaban(?:\s+benar)?)?|jawaban(?:\s+benar)?|kj|answer)\s*[:=\-]?\s*(?:pilihan|opsi|huruf)?\s*\(?([A-Ea-e])\)?(?:\s*[.)])?(?:\b|$)/i);
         if (keyMatch && cur) {
           cur.answer = OPT_INDEX[keyMatch[1].toUpperCase()];
           continue;
         }
 
-        const bareQ = line.match(/^(?:(?:no|soal)\.?\s*)?(\d+)\s*[.):\-]\s*$/i);
-        if (bareQ && line.length <= 12) {
-          pendingQNum = Number(bareQ[1]);
-          continue;
-        }
-
-        const qMatch = line.match(/^(?:(?:no|soal)\.?\s*)?(\d+)\s*[.):\-]\s+(.+)$/i);
-        if (qMatch && !/^[A-Ea-e][.)]\s+/.test(line)) {
-          const qBody = qMatch[2].trim();
-          if (qBody.length === 1 && OPT_INDEX[qBody.toUpperCase()] !== undefined && !cur && questions.length > 0) {
-            bottomKeys[Number(qMatch[1])] = OPT_INDEX[qBody.toUpperCase()];
+        const bareQ = line.match(/^((?:no|soal)\.?\s*)?(\d+)\s*([.):\-])\s*$/i);
+        if (bareQ && line.length <= 14) {
+          const bqNum = Number(bareQ[2]);
+          if (bareQ[1] || (bqNum >= 1 && bqNum <= 300)) {
+            pendingQNum = bqNum;
+            pendingQDelim = bareQ[3];
             continue;
           }
+        }
+
+        const qMatch = line.match(/^((?:no|soal)\.?\s*)?(\d+)\s*([.):\-])\s+(.+)$/i);
+        if (qMatch && !/^[A-Ea-e][.)]\s+/.test(line)) {
+          const hasExplicitPrefix = Boolean(qMatch[1]);
+          const qNum = Number(qMatch[2]);
+          const qDelim = qMatch[3];
+          const qBody = qMatch[4].trim();
+
+          if (!hasExplicitPrefix && (qNum < 1 || qNum > 300)) {
+            if (cur && cur.options.length === 0) {
+              cur.q = (cur.q + '\n' + line).trim();
+            }
+            continue;
+          }
+
+          if (qBody.length === 1 && OPT_INDEX[qBody.toUpperCase()] !== undefined && !cur) {
+            bottomKeys[qNum] = OPT_INDEX[qBody.toUpperCase()];
+            continue;
+          }
+
+          if (
+            cur &&
+            cur.options.length === 0 &&
+            !hasExplicitPrefix &&
+            ((qNum === 1 && cur.num >= 1) || (qDelim !== cur.delim && qNum <= 10) || qNum < cur.num)
+          ) {
+            cur.q = (cur.q + '\n' + line).trim();
+            continue;
+          }
+
           flushCurrent();
           cur = {
-            num: Number(qMatch[1]),
+            num: qNum,
+            delim: qDelim,
             q: qBody,
             options: [],
             answer: -1,
@@ -345,22 +466,21 @@ window.DocClientParser = (function () {
         const optMatch = line.match(/^(\*?)\s*(?:([A-Ea-e])[.)]|\(([A-Ea-e])\))\s+(.+)$/);
         if (optMatch && cur) {
           const starPrefix = Boolean(optMatch[1]);
-          let optText = optMatch[4].trim();
-          let isMarked = starPrefix;
-          if (/(?:\s*\*|\s*\(benar\)|\s*\[benar\])$/i.test(optText)) {
-            isMarked = true;
-            optText = optText.replace(/(?:\s*\*|\s*\(benar\)|\s*\[benar\])$/i, '').trim();
-          }
+          const resStrip = stripOptionKeyMarkers(optMatch[4]);
           const idxPos = cur.options.length;
-          cur.options.push(optText);
-          if (isMarked) cur.answer = idxPos;
+          cur.options.push(resStrip.txt);
+          if (starPrefix || resStrip.isMarked || isHighlighted) cur.answer = idxPos;
+          else if (resStrip.inlineKey !== null) cur.answer = resStrip.inlineKey;
           continue;
         }
 
         if (cur && cur.options.length === 0) {
           cur.q = (cur.q + '\n' + line).trim();
         } else if (cur && cur.options.length > 0) {
-          cur.options[cur.options.length - 1] = (cur.options[cur.options.length - 1] + ' ' + line).trim();
+          const resStrip = stripOptionKeyMarkers(line);
+          cur.options[cur.options.length - 1] = (cur.options[cur.options.length - 1] + ' ' + resStrip.txt).trim();
+          if (resStrip.isMarked) cur.answer = cur.options.length - 1;
+          else if (resStrip.inlineKey !== null) cur.answer = resStrip.inlineKey;
         }
       }
     }
@@ -368,22 +488,27 @@ window.DocClientParser = (function () {
     flushCurrent();
 
     const missingKeyNums = [];
+    let matchedKeysCount = 0;
     questions.forEach((qObj, idx) => {
       const qNum = qObj.num || idx + 1;
       delete qObj.num;
+      delete qObj.delim;
+      qObj.questionNumber = qNum;
       if (qObj.answer < 0 && bottomKeys[qNum] !== undefined) {
         qObj.answer = bottomKeys[qNum];
       }
-      if (qObj.answer < 0 || qObj.answer >= qObj.options.length) {
+      if (qObj.answer >= 0 && qObj.answer < qObj.options.length) {
+        matchedKeysCount += 1;
+      } else {
         qObj.answer = 0;
-        missingKeyNums.push(idx + 1);
+        missingKeyNums.push(qNum);
       }
       if (qObj.options.length > 5) {
         qObj.options = qObj.options.slice(0, 5);
       }
     });
 
-    if (missingKeyNums.length > 0) {
+    if (questions.length > 0 && missingKeyNums.length > 0) {
       const sample = missingKeyNums.slice(0, 10).join(', ');
       const suffix = missingKeyNums.length > 10 ? '...' : '';
       warnings.push(
@@ -391,7 +516,19 @@ window.DocClientParser = (function () {
       );
     }
 
-    return { questions, warnings };
+    const answerKeysOut = {};
+    Object.keys(bottomKeys).sort((a, b) => Number(a) - Number(b)).forEach(k => {
+      answerKeysOut[String(k)] = bottomKeys[k];
+    });
+    const missingSet = new Set(missingKeyNums);
+    questions.forEach(qObj => {
+      const qn = String(qObj.questionNumber || '');
+      if (qn && answerKeysOut[qn] === undefined && !missingSet.has(Number(qn))) {
+        answerKeysOut[qn] = qObj.answer;
+      }
+    });
+
+    return { questions, warnings, answerKeys: answerKeysOut, matchedKeysCount };
   }
 
   async function parseDocxArrayBuffer(arrayBuffer) {
@@ -445,23 +582,92 @@ window.DocClientParser = (function () {
     }
 
     const doc = parser.parseFromString(docXml, 'application/xml');
+    const numIdToAbs = {};
+    const absLvlFmt = {};
+    const numXml = await zip.getText('word/numbering.xml');
+    if (numXml) {
+      try {
+        const numDoc = parser.parseFromString(numXml, 'application/xml');
+        const absNodes = numDoc.getElementsByTagName('*');
+        for (let i = 0; i < absNodes.length; i++) {
+          const node = absNodes[i];
+          if (node.localName === 'abstractNum') {
+            const aid = node.getAttribute('w:abstractNumId') || node.getAttribute('abstractNumId');
+            const lvlMap = {};
+            for (let c = 0; c < node.childNodes.length; c++) {
+              const ch = node.childNodes[c];
+              if (ch.nodeType === 1 && ch.localName === 'lvl') {
+                const ilvl = ch.getAttribute('w:ilvl') || ch.getAttribute('ilvl') || '0';
+                let fmt = 'decimal';
+                let startVal = 1;
+                for (let s = 0; s < ch.childNodes.length; s++) {
+                  const sub = ch.childNodes[s];
+                  if (sub.nodeType !== 1) continue;
+                  if (sub.localName === 'numFmt') {
+                    fmt = sub.getAttribute('w:val') || sub.getAttribute('val') || fmt;
+                  } else if (sub.localName === 'start') {
+                    const parsedStart = parseInt(sub.getAttribute('w:val') || sub.getAttribute('val') || '1', 10);
+                    if (!isNaN(parsedStart)) startVal = parsedStart;
+                  }
+                }
+                lvlMap[String(ilvl)] = { fmt, startVal };
+              }
+            }
+            if (aid !== null) absLvlFmt[String(aid)] = lvlMap;
+          } else if (node.localName === 'num') {
+            const nid = node.getAttribute('w:numId') || node.getAttribute('numId');
+            for (let c = 0; c < node.childNodes.length; c++) {
+              const ch = node.childNodes[c];
+              if (ch.nodeType === 1 && ch.localName === 'abstractNumId') {
+                const aid = ch.getAttribute('w:val') || ch.getAttribute('val');
+                if (nid !== null && aid !== null) numIdToAbs[String(nid)] = String(aid);
+              }
+            }
+          }
+        }
+      } catch (e) {}
+    }
+
+    const listCounters = {};
     const blocks = [];
+
+    function getAttrByLocal(node, name) {
+      if (!node || !node.attributes) return null;
+      for (let a = 0; a < node.attributes.length; a++) {
+        const attr = node.attributes[a];
+        if (attr.localName === name || attr.name === name || attr.name.endsWith(':' + name)) {
+          return attr.value;
+        }
+      }
+      return null;
+    }
 
     async function walkParagraph(pEl) {
       let textChunks = [];
       const foundRids = [];
+      let numId = null;
+      let ilvl = '0';
+      let hasHighlight = false;
 
       function scanNode(node) {
         if (!node || node.nodeType !== 1) return;
         const ln = node.localName;
-        if (ln === 't') {
+        if (ln === 'numId') {
+          numId = getAttrByLocal(node, 'val');
+        } else if (ln === 'ilvl') {
+          const lv = getAttrByLocal(node, 'val');
+          if (lv !== null) ilvl = String(lv);
+        } else if (ln === 'highlight') {
+          const hv = String(getAttrByLocal(node, 'val') || '').toLowerCase();
+          if (hv && hv !== 'none') hasHighlight = true;
+        } else if (ln === 't') {
           if (node.textContent) textChunks.push(node.textContent);
         } else if (ln === 'tab') {
           textChunks.push(' ');
         } else if (ln === 'br') {
           const joined = textChunks.join('').trim();
           if (joined) {
-            blocks.push({ type: 'text', text: joined });
+            blocks.push({ type: 'text', text: joined, highlighted: hasHighlight });
             textChunks = [];
           }
         } else if (ln === 'blip') {
@@ -485,8 +691,28 @@ window.DocClientParser = (function () {
       }
 
       scanNode(pEl);
-      const finalTxt = textChunks.join('').trim();
-      if (finalTxt) blocks.push({ type: 'text', text: finalTxt });
+      let finalTxt = textChunks.join('').trim();
+      if (finalTxt && numId && numId !== '0') {
+        const aid = numIdToAbs[String(numId)];
+        const lvlCfg = (aid && absLvlFmt[aid] && absLvlFmt[aid][String(ilvl)])
+          ? absLvlFmt[aid][String(ilvl)]
+          : { fmt: ilvl === '0' ? 'decimal' : 'upperLetter', startVal: 1 };
+        if (lvlCfg.fmt !== 'bullet') {
+          const cMap = listCounters[String(numId)] || (listCounters[String(numId)] = {});
+          const lvlI = /^\d+$/.test(ilvl) ? Number(ilvl) : 0;
+          Object.keys(cMap).forEach(k => {
+            if (Number(k) > lvlI) delete cMap[k];
+          });
+          const nextVal = (cMap[lvlI] !== undefined ? cMap[lvlI] : (lvlCfg.startVal - 1)) + 1;
+          cMap[lvlI] = nextVal;
+          if (lvlCfg.fmt === 'decimal' && !/^(?:(?:no|soal)\.?\s*)?\d+\s*[.):\-]/i.test(finalTxt)) {
+            finalTxt = `${nextVal}. ${finalTxt}`;
+          } else if ((lvlCfg.fmt === 'upperLetter' || lvlCfg.fmt === 'lowerLetter') && nextVal >= 1 && nextVal <= 5 && !/^(?:[A-Ea-e][.)]|\([A-Ea-e]\))\s+/.test(finalTxt)) {
+            finalTxt = `${String.fromCharCode(64 + nextVal)}. ${finalTxt}`;
+          }
+        }
+      }
+      if (finalTxt) blocks.push({ type: 'text', text: finalTxt, highlighted: hasHighlight });
 
       for (const rid of foundRids) {
         const url = await getImageDataUrl(rid);
@@ -530,7 +756,9 @@ window.DocClientParser = (function () {
     const parsed = parseBlocksToQuestions(blocks);
     return {
       questions: parsed.questions,
-      warnings: warnings.concat(parsed.warnings)
+      warnings: warnings.concat(parsed.warnings),
+      answerKeys: parsed.answerKeys || {},
+      matchedKeysCount: parsed.matchedKeysCount || 0
     };
   }
 
@@ -609,6 +837,7 @@ window.DocClientParser = (function () {
     if (h0.includes('soal') || h0.includes('pertanyaan') || h0.includes('kunci')) startIdx = 1;
 
     const questions = [];
+    const answerKeys = {};
     for (let i = startIdx; i < rows.length; i++) {
       const r = rows[i];
       if (r.length < 5) continue;
@@ -621,9 +850,11 @@ window.DocClientParser = (function () {
       else if (/^\d+$/.test(rawAns)) answer = Math.max(0, Math.min(options.length - 1, Number(rawAns)));
       const images = [];
       if (r[6] && r[6].trim().startsWith('data:image/')) images.push(r[6].trim());
-      questions.push({ q, options, answer, images });
+      const qNo = questions.length + 1;
+      answerKeys[String(qNo)] = answer;
+      questions.push({ q, options, answer, images, questionNumber: qNo });
     }
-    return { questions, warnings: [] };
+    return { questions, warnings: [], answerKeys, matchedKeysCount: questions.length };
   }
 
   async function inflatePdfStream(compressedBytes) {
@@ -873,7 +1104,12 @@ window.DocClientParser = (function () {
         'PDF ini berupa gambar scan atau memakai font khusus tanpa teks. Disarankan salin teks soal ke Impor Banyak Soal atau gunakan Word (.docx) / Teks (.txt).'
       );
     }
-    return { questions: parsed.questions, warnings };
+    return {
+      questions: parsed.questions,
+      warnings,
+      answerKeys: parsed.answerKeys || {},
+      matchedKeysCount: parsed.matchedKeysCount || 0
+    };
   }
 
   function parseRtfText(rawStr) {

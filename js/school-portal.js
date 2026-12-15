@@ -2364,34 +2364,58 @@ window.SchoolPortal = (function () {
           res = null;
         }
       }
-      if (!res || ((res.questions || []).length === 0 && file.size <= 3.1 * 1024 * 1024)) {
-        if (file.size > 3.1 * 1024 * 1024 && !res) {
-          throw new Error('Ukuran file terlalu besar untuk diproses server (> 3 MB). Gunakan browser modern atau perkecil file.');
+      const hasClientOutput = Boolean(
+        res && ((res.questions || []).length > 0 || Object.keys(res.answerKeys || {}).length > 0)
+      );
+      if (!hasClientOutput && file.size <= 3.1 * 1024 * 1024) {
+        let uploadName = String(file.name || 'dokumen').trim() || 'dokumen';
+        if (!uploadName.includes('.') && window.DocClientParser && window.DocClientParser.inferExtensionFromMime) {
+          const inf = window.DocClientParser.inferExtensionFromMime(file.type);
+          if (inf) uploadName += inf;
         }
-        if (file.size <= 3.1 * 1024 * 1024) {
-          let uploadName = String(file.name || 'dokumen').trim() || 'dokumen';
-          if (!uploadName.includes('.') && window.DocClientParser && window.DocClientParser.inferExtensionFromMime) {
-            const inf = window.DocClientParser.inferExtensionFromMime(file.type);
-            if (inf) uploadName += inf;
+        const dataUrl = await readFileAsDataUrl(file);
+        const serverRes = await apiJson('/api/portal/guru-parse-file', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            schoolCode,
+            guruName,
+            nip: guruNip,
+            fileName: uploadName,
+            fileBase64: dataUrl
+          })
+        });
+        const hasServerOutput = serverRes && ((serverRes.questions || []).length > 0 || Object.keys(serverRes.answerKeys || {}).length > 0);
+        if (!res || hasServerOutput) {
+          res = serverRes;
+        }
+      } else if (!hasClientOutput && file.size > 3.1 * 1024 * 1024 && !res) {
+        throw new Error('Ukuran file terlalu besar untuk diproses server (> 3 MB). Gunakan browser modern atau perkecil file.');
+      }
+      const answerKeys = (res && res.answerKeys) || {};
+      const hasAnswerKeys = Object.keys(answerKeys).length > 0;
+      const parsed = (res && res.questions) || [];
+
+      if (parsed.length === 0 && hasAnswerKeys && currentQuestions.length > 0) {
+        let appliedCount = 0;
+        currentQuestions.forEach((qObj, idx) => {
+          const qKeyNum = String(qObj.questionNumber || (idx + 1));
+          const keyIdx = answerKeys[qKeyNum] !== undefined ? answerKeys[qKeyNum] : answerKeys[String(idx + 1)];
+          if (typeof keyIdx === 'number' && keyIdx >= 0 && keyIdx < (qObj.options || []).length) {
+            qObj.answer = keyIdx;
+            appliedCount += 1;
           }
-          const dataUrl = await readFileAsDataUrl(file);
-          const serverRes = await apiJson('/api/portal/guru-parse-file', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              schoolCode,
-              guruName,
-              nip: guruNip,
-              fileName: uploadName,
-              fileBase64: dataUrl
-            })
-          });
-          if (!res || (serverRes.questions && serverRes.questions.length > 0)) {
-            res = serverRes;
-          }
+        });
+        if (appliedCount > 0) {
+          hasUnsavedChanges = true;
+          renderGuruQuestionsList();
+          el.tFileFeedback.textContent = `✅ Kunci jawaban untuk ${appliedCount} dari ${currentQuestions.length} soal berhasil diisi otomatis sesuai nomor soal! Klik "Simpan Soal ke Server Sekolah" di bawah agar tersimpan.`;
+          el.tFileFeedback.style.color = '#059669';
+          el.tFileInput.value = '';
+          return;
         }
       }
-      const parsed = (res && res.questions) || [];
+
       if (parsed.length === 0) {
         el.tFileFeedback.textContent = (res && res.warnings ? res.warnings.join(' ') : '') || 'Tidak ditemukan soal valid di file.';
         el.tFileFeedback.style.color = '#d97706';
@@ -2410,8 +2434,10 @@ window.SchoolPortal = (function () {
       hasUnsavedChanges = true;
       renderGuruQuestionsList();
       const imgCount = parsed.reduce((acc, q) => acc + (q.images ? q.images.length : 0), 0);
+      const matchedKeys = Number((res && res.matchedKeysCount) || 0);
+      const keyMsg = matchedKeys > 0 ? ` (${matchedKeys} kunci jawaban otomatis terisi sesuai nomor soal)` : '';
       const warnMsg = (res.warnings || []).length > 0 ? ' Catatan: ' + res.warnings.join(' ') : '';
-      el.tFileFeedback.textContent = `✅ Berhasil memuat ${parsed.length} soal` + (imgCount > 0 ? ` beserta ${imgCount} gambar` : '') + `. Klik "Simpan Soal ke Server Sekolah" di bawah agar tersimpan.${warnMsg}`;
+      el.tFileFeedback.textContent = `✅ Berhasil memuat ${parsed.length} soal` + (imgCount > 0 ? ` beserta ${imgCount} gambar` : '') + keyMsg + `. Klik "Simpan Soal ke Server Sekolah" di bawah agar tersimpan.${warnMsg}`;
       el.tFileFeedback.style.color = '#059669';
       el.tFileInput.value = '';
     } catch (err) {

@@ -72,29 +72,113 @@ def _detect_format(file_name: str, raw_bytes: bytes) -> str:
 
 
 def _split_inline_options(line: str) -> list:
-    """Memecah baris yang memuat beberapa opsi sekaligus, mis: 'A. 10   B. 20   C. 30   D. 40'."""
-    parts = re.split(r"(?=\s+(?:[A-Ea-e][.)]|\([A-Ea-e]\))\s+)", line.strip())
-    if len(parts) <= 1:
+    """Memecah baris yang memuat beberapa opsi sekaligus atau pertanyaan + opsi dalam 1 baris."""
+    s = str(line or "").strip()
+    if not s:
         return [line]
-    # Pastikan bagian pertama memang diawali huruf opsi sebelum memecah
-    if not re.match(r"^(?:\*?\s*)?(?:[A-Ea-e][.)]|\([A-Ea-e]\))\s+", parts[0].strip()):
-        return [line]
-    return [p.strip() for p in parts if p.strip()]
+    # Kasus 1: diawali opsi (mis: 'A. 10   B. 20   C. 30   D. 40')
+    if re.match(r"^(?:\*?\s*)?(?:[A-Ea-e][.)]|\([A-Ea-e]\))\s+", s):
+        parts = re.split(r"(?=\s+(?:\*?\s*)?(?:[A-Ea-e][.)]|\([A-Ea-e]\))\s+)", s)
+        return [p.strip() for p in parts if p.strip()] or [line]
+    # Kasus 2: pertanyaan + opsi sebaris (mis: '1. Ibu kota? A. Bandung B. Jakarta C. Medan D. Bali')
+    if re.search(r"\s+\*?(?:A[.)]|\(A\))\s+\S+", s, re.I) and re.search(r"\s+\*?(?:B[.)]|\(B\))\s+\S+", s, re.I):
+        parts = re.split(r"(?=\s+\*?(?:[A-Ea-e][.)]|\([A-Ea-e]\))\s+)", s)
+        return [p.strip() for p in parts if p.strip()] or [line]
+    return [line]
+
+
+def _extract_key_pairs_from_line(text: str, out_map: dict, pending_num_ref: list, table_nums: list):
+    """Mengekstrak pasangan nomor soal -> indeks jawaban dari berbagai format kunci jawaban & tabel Word."""
+    clean = str(text or "").strip()
+    if not clean:
+        return
+
+    # Format eksplisit berpasangan: "1. B", "1) B", "1: B", "1 = B", "(1) B", "No. 1: B", "Soal 1 = B"
+    explicit_pairs = re.findall(
+        r"(?:^|[\s,;|/])(?:(?:no|nomor|soal)\.?\s*)?\(?(\d{1,3})\)?\s*(?:[.):=\-]+|\s)\s*\(?([A-Ea-e])\)?(?=\s|[.,;)|/]|$)",
+        clean,
+        re.I,
+    )
+    if explicit_pairs:
+        for num_s, let in explicit_pairs:
+            qn = int(num_s)
+            if 1 <= qn <= 300:
+                out_map[qn] = OPT_INDEX[let.upper()]
+        pending_num_ref[0] = None
+        table_nums.clear()
+        return
+
+    # Sel tabel berisi angka berdiri sendiri ("1" atau "1.") diikuti sel huruf berdiri sendiri ("B" atau "B.")
+    m_only_num = re.match(r"^(?:(?:no|nomor|soal)\.?\s*)?(\d{1,3})\s*[.):\-]?$", clean, re.I)
+    if m_only_num:
+        qn = int(m_only_num.group(1))
+        if 1 <= qn <= 300:
+            pending_num_ref[0] = qn
+            table_nums.append(qn)
+        return
+
+    m_only_let = re.match(r"^\(?([A-Ea-e])\)?\s*[.)]?$", clean, re.I)
+    if m_only_let:
+        let_idx = OPT_INDEX[m_only_let.group(1).upper()]
+        if pending_num_ref[0] is not None and len(table_nums) <= 1:
+            out_map[pending_num_ref[0]] = let_idx
+            pending_num_ref[0] = None
+            table_nums.clear()
+            return
+        if table_nums:
+            # Baris horizontal tabel: baris angka [1, 2, 3, ...] diikuti baris huruf [B, D, A, ...]
+            matched_n = table_nums.pop(0)
+            out_map[matched_n] = let_idx
+            pending_num_ref[0] = None
+            return
+
+    # Beberapa huruf dipisah spasi/koma setelah baris angka tabel ("B  D  A  C")
+    tokens = [t.strip(".,;()") for t in re.split(r"[\s,;|]+", clean) if t.strip(".,;()")]
+    if table_nums and tokens and all(len(t) == 1 and t.upper() in OPT_INDEX for t in tokens):
+        for t in tokens:
+            if not table_nums:
+                break
+            out_map[table_nums.pop(0)] = OPT_INDEX[t.upper()]
+        pending_num_ref[0] = None
+
+
+def _strip_option_key_markers(opt_text: str):
+    """Mengecek penanda kunci jawaban langsung di teks opsi (*, (benar), ✓, atau '... Kunci: B')."""
+    txt = str(opt_text or "").strip()
+    inline_key = None
+    m_tail_key = re.search(
+        r"(?:\s*[(\[|]?\s*(?:kunci(?:\s+jawaban)?|jawaban|kj)\s*[:=\-]\s*\(?([A-Ea-e])\)?[)\]]?\.?\s*)$",
+        txt,
+        re.I,
+    )
+    if m_tail_key:
+        inline_key = OPT_INDEX[m_tail_key.group(1).upper()]
+        txt = txt[:m_tail_key.start()].strip()
+
+    is_marked = False
+    if re.search(r"(?:\s*\*|\s*\(benar\)|\s*\[benar\]|\s*\[x\]|\s*[✔✓])$", txt, re.I):
+        is_marked = True
+        txt = re.sub(r"(?:\s*\*|\s*\(benar\)|\s*\[benar\]|\s*\[x\]|\s*[✔✓])$", "", txt, flags=re.I).strip()
+
+    return txt, is_marked, inline_key
 
 
 def _parse_blocks_to_questions(blocks: list) -> tuple:
     """
     Mengubah daftar blok berurutan [{'type': 'text', 'text': ...} | {'type': 'image', 'dataUrl': ...}]
-    menjadi daftar soal terstruktur: [{ q, options, answer, images }].
+    menjadi daftar soal terstruktur: [{ q, options, answer, images, questionNumber }].
     """
     questions = []
     warnings = []
     pending_images = []
     bottom_keys = {}
     in_key_section = False
+    pending_key_num = [None]
+    table_key_nums = []
     cur = None
 
     pending_q_num = None
+    pending_q_delim = "."
     pending_opt_mark = False
 
     def flush_current():
@@ -122,6 +206,7 @@ def _parse_blocks_to_questions(blocks: list) -> tuple:
         raw_text = str(blk.get("text") or "").strip()
         if not raw_text:
             continue
+        is_highlighted = bool(blk.get("highlighted"))
 
         # Deteksi baris gambar markdown atau placeholder data URL
         md_img = re.match(r"^!\[[^\]]*\]\((data:image/[^)]+)\)$", raw_text)
@@ -131,19 +216,33 @@ def _parse_blocks_to_questions(blocks: list) -> tuple:
                 target_imgs.append(md_img.group(1))
             continue
 
-        # Cek apakah memasuki bagian Kunci Jawaban di akhir dokumen
-        if re.match(r"^(?:kunci\s+jawaban|daftar\s+kunci|jawaban\s+benar)\s*[:\-]?\s*$", raw_text, re.I):
+        # Cek apakah memasuki bagian Kunci Jawaban (bisa disertai judul tambahan atau daftar kunci di baris yg sama)
+        key_hdr = re.match(
+            r"^(?:(?:[A-Za-z]|[IVXivx]+)\.\s+)?(?:kunci\s+jawaban|daftar\s+kunci(?:\s+jawaban)?|kunci\s+soal|jawaban\s+benar)\b(.*)$",
+            raw_text,
+            re.I,
+        )
+        if key_hdr and not re.match(r"^(?:[A-Ea-e][.)]|\([A-Ea-e]\))\s+", raw_text):
+            tail_after_hdr = (key_hdr.group(1) or "").lstrip(" :-\t")
+            # Pastikan bukan pertanyaan seperti "Kunci jawaban yang tepat adalah..." bila sedang di tengah opsi/soal?
             flush_current()
             pending_q_num = None
             in_key_section = True
+            pending_key_num[0] = None
+            table_key_nums.clear()
+            if tail_after_hdr:
+                _extract_key_pairs_from_line(tail_after_hdr, bottom_keys, pending_key_num, table_key_nums)
             continue
 
         if in_key_section:
-            # Format: "1. B  2. A  3. C" atau "1) B"
-            pairs = re.findall(r"(\d+)\s*[.):\-]\s*([A-Ea-e])\b", raw_text)
-            for num_s, let in pairs:
-                bottom_keys[int(num_s)] = OPT_INDEX[let.upper()]
-            continue
+            # Jika setelah bagian kunci ternyata masih ada judul bagian soal baru atau teks soal lengkap
+            if re.match(r"^(?:(?:bagian|section)\s+[A-Z0-9]+|soal\s+pilihan\s+ganda|pertanyaan)\b", raw_text, re.I):
+                in_key_section = False
+            elif re.match(r"^(?:(?:no|soal)\.?\s*)?\d{1,3}\s*[.):\-]\s+\S.{10,}$", raw_text, re.I) and not re.match(r"^\d{1,3}\s*[.):=\-]\s*[A-Ea-e]\b", raw_text, re.I):
+                in_key_section = False
+            else:
+                _extract_key_pairs_from_line(raw_text, bottom_keys, pending_key_num, table_key_nums)
+                continue
 
         for line in _split_inline_options(raw_text):
             # Jika baris sebelumnya berupa nomor soal berdiri sendiri ("1." atau "No. 1")
@@ -152,6 +251,7 @@ def _parse_blocks_to_questions(blocks: list) -> tuple:
                     flush_current()
                     cur = {
                         "num": pending_q_num,
+                        "delim": pending_q_delim,
                         "q": line,
                         "options": [],
                         "answer": -1,
@@ -165,39 +265,70 @@ def _parse_blocks_to_questions(blocks: list) -> tuple:
             # Jika baris sebelumnya berupa huruf opsi berdiri sendiri ("A." / "B)")
             if pending_opt_mark and cur is not None:
                 pending_opt_mark = False
-                opt_text = line
-                is_marked_correct = False
-                if re.search(r"(?:\s*\*|\s*\(benar\)|\s*\[benar\])$", opt_text, re.I):
-                    is_marked_correct = True
-                    opt_text = re.sub(r"(?:\s*\*|\s*\(benar\)|\s*\[benar\])$", "", opt_text, flags=re.I).strip()
+                opt_text, is_marked_correct, tail_key = _strip_option_key_markers(line)
                 idx_pos = len(cur["options"])
                 cur["options"].append(opt_text)
-                if is_marked_correct:
+                if is_marked_correct or is_highlighted:
                     cur["answer"] = idx_pos
+                elif tail_key is not None:
+                    cur["answer"] = tail_key
                 continue
 
             # 1. Baris Kunci Jawaban untuk soal aktif
-            key_match = re.match(r"^(?:kunci(?:\s+jawaban)?|jawaban|kj)\s*[:=\-]\s*([A-Ea-e])\b", line, re.I)
+            key_match = re.match(
+                r"^(?:kunci(?:\s+jawaban(?:\s+benar)?)?|jawaban(?:\s+benar)?|kj|answer)\s*[:=\-]?\s*(?:pilihan|opsi|huruf)?\s*\(?([A-Ea-e])\)?(?:\s*[.)])?(?:\b|$)",
+                line,
+                re.I,
+            )
             if key_match and cur is not None:
-                cur["answer"] = OPT_INDEX[key_match[1].upper()]
+                cur["answer"] = OPT_INDEX[key_match.group(1).upper()]
                 continue
 
             # Nomor soal berdiri sendiri pada tabel Word / PDF ("1." atau "1)" atau "No. 1")
-            bare_q = re.match(r"^(?:(?:no|soal)\.?\s*)?(\d+)\s*[.):\-]\s*$", line, re.I)
-            if bare_q and len(line) <= 12:
-                pending_q_num = int(bare_q.group(1))
-                continue
+            bare_q = re.match(r"^((?:no|soal)\.?\s*)?(\d+)\s*([.):\-])\s*$", line, re.I)
+            if bare_q and len(line) <= 14:
+                bq_num = int(bare_q.group(2))
+                if bare_q.group(1) or (1 <= bq_num <= 300):
+                    pending_q_num = bq_num
+                    pending_q_delim = bare_q.group(3)
+                    continue
 
             # 2. Baris Nomor Soal Baru: "1. ...", "1) ...", "No. 1 ...", "Soal 1: ..."
-            q_match = re.match(r"^(?:(?:no|soal)\.?\s*)?(\d+)\s*[.):\-]\s+(.+)$", line, re.I)
+            q_match = re.match(r"^((?:no|soal)\.?\s*)?(\d+)\s*([.):\-])\s+(.+)$", line, re.I)
             if q_match and not re.match(r"^[A-Ea-e][.)]\s+", line):
-                q_body = q_match.group(2).strip()
-                if len(q_body) == 1 and q_body.upper() in OPT_INDEX and cur is None and len(questions) > 0:
-                    bottom_keys[int(q_match.group(1))] = OPT_INDEX[q_body.upper()]
+                has_explicit_prefix = bool(q_match.group(1))
+                q_num = int(q_match.group(2))
+                q_delim = q_match.group(3)
+                q_body = q_match.group(4).strip()
+
+                # Abaikan angka besar seperti tahun ("1945 - Proklamasi") kecuali memakai awalan "No." / "Soal"
+                if not has_explicit_prefix and (q_num < 1 or q_num > 300):
+                    if cur is not None and len(cur["options"]) == 0:
+                        cur["q"] = (cur["q"] + "\n" + line).strip()
                     continue
+
+                if len(q_body) == 1 and q_body.upper() in OPT_INDEX and cur is None:
+                    bottom_keys[q_num] = OPT_INDEX[q_body.upper()]
+                    continue
+
+                # Lindungi daftar bernomor di dalam batang soal sebelum pilihan A..D muncul (mis. "4. Perhatikan: 1) ... 2) ...")
+                if (
+                    cur is not None
+                    and len(cur["options"]) == 0
+                    and not has_explicit_prefix
+                    and (
+                        (q_num == 1 and cur["num"] >= 1)
+                        or (q_delim != cur.get("delim") and q_num <= 10)
+                        or q_num < cur["num"]
+                    )
+                ):
+                    cur["q"] = (cur["q"] + "\n" + line).strip()
+                    continue
+
                 flush_current()
                 cur = {
-                    "num": int(q_match.group(1)),
+                    "num": q_num,
+                    "delim": q_delim,
                     "q": q_body,
                     "options": [],
                     "answer": -1,
@@ -216,46 +347,60 @@ def _parse_blocks_to_questions(blocks: list) -> tuple:
             opt_match = re.match(r"^(\*?)\s*(?:([A-Ea-e])[.)]|\(([A-Ea-e])\))\s+(.+)$", line)
             if opt_match and cur is not None:
                 star_prefix = bool(opt_match.group(1))
-                opt_text = opt_match.group(4).strip()
-                is_marked_correct = star_prefix
-                if re.search(r"(?:\s*\*|\s*\(benar\)|\s*\[benar\])$", opt_text, re.I):
-                    is_marked_correct = True
-                    opt_text = re.sub(r"(?:\s*\*|\s*\(benar\)|\s*\[benar\])$", "", opt_text, flags=re.I).strip()
+                opt_text, is_marked_correct, tail_key = _strip_option_key_markers(opt_match.group(4))
                 idx_pos = len(cur["options"])
                 cur["options"].append(opt_text)
-                if is_marked_correct:
+                if star_prefix or is_marked_correct or is_highlighted:
                     cur["answer"] = idx_pos
+                elif tail_key is not None:
+                    cur["answer"] = tail_key
                 continue
 
-            # 4. Lanjutan teks pertanyaan (multi-paragraf sebelum opsi muncul)
+            # 4. Lanjutan teks pertanyaan / opsi
             if cur is not None and len(cur["options"]) == 0:
                 cur["q"] = (cur["q"] + "\n" + line).strip()
             elif cur is not None and len(cur["options"]) > 0:
-                cur["options"][-1] = (cur["options"][-1] + " " + line).strip()
+                cont_txt, is_marked_correct, tail_key = _strip_option_key_markers(line)
+                cur["options"][-1] = (cur["options"][-1] + " " + cont_txt).strip()
+                if is_marked_correct:
+                    cur["answer"] = len(cur["options"]) - 1
+                elif tail_key is not None:
+                    cur["answer"] = tail_key
 
     flush_current()
 
-    # Terapkan kunci jawaban dari bagian akhir dokumen jika ada
+    # Terapkan kunci jawaban berdasarkan nomor soal yang sesuai
     missing_key_nums = []
+    matched_keys_count = 0
     for idx, q_obj in enumerate(questions):
         q_num = q_obj.pop("num", idx + 1)
+        q_obj.pop("delim", None)
+        q_obj["questionNumber"] = q_num
         if q_obj["answer"] < 0 and q_num in bottom_keys:
             q_obj["answer"] = bottom_keys[q_num]
-        if q_obj["answer"] < 0 or q_obj["answer"] >= len(q_obj["options"]):
+        if 0 <= q_obj["answer"] < len(q_obj["options"]):
+            matched_keys_count += 1
+        else:
             q_obj["answer"] = 0
-            missing_key_nums.append(idx + 1)
-        # Pastikan minimal/maksimal 4 opsi bila memungkinkan, atau pertahankan 2..5 opsi
+            missing_key_nums.append(q_num)
         if len(q_obj["options"]) > 5:
             q_obj["options"] = q_obj["options"][:5]
 
-    if missing_key_nums:
+    if questions and missing_key_nums:
         sample = ", ".join(str(n) for n in missing_key_nums[:10])
         suffix = "..." if len(missing_key_nums) > 10 else ""
         warnings.append(
             f"Soal nomor {sample}{suffix} belum memiliki keterangan Kunci Jawaban di file sehingga disetel default ke Pilihan A. Silakan periksa/ubah kunci jawabannya."
         )
 
-    return questions, warnings
+    answer_keys_out = {str(k): v for k, v in sorted(bottom_keys.items())}
+    for q_obj in questions:
+        qn = str(q_obj.get("questionNumber") or "")
+        if qn and qn not in answer_keys_out and 0 <= q_obj.get("answer", -1) < len(q_obj.get("options") or []):
+            if int(qn) not in missing_key_nums:
+                answer_keys_out[qn] = q_obj["answer"]
+
+    return questions, warnings, answer_keys_out, matched_keys_count
 
 
 def _extract_docx_blocks(raw_bytes: bytes) -> tuple:
@@ -309,22 +454,82 @@ def _extract_docx_blocks(raw_bytes: bytes) -> tuple:
 
         doc_root = ET.fromstring(zf.read("word/document.xml"))
 
+        # Baca penomoran otomatis Word (word/numbering.xml) bila guru memakai list numbering 1./a.
+        num_id_to_abs = {}
+        abs_lvl_fmt = {}
+        num_path = "word/numbering.xml"
+        if num_path in zf.namelist():
+            try:
+                num_root = ET.fromstring(zf.read(num_path))
+                for node in num_root:
+                    ln = node.tag.split("}", 1)[-1]
+                    if ln == "abstractNum":
+                        aid = node.attrib.get("{http://schemas.openxmlformats.org/wordprocessingml/2006/main}abstractNumId") or node.attrib.get("abstractNumId")
+                        lvl_map = {}
+                        for ch in node:
+                            if ch.tag.split("}", 1)[-1] == "lvl":
+                                ilvl = ch.attrib.get("{http://schemas.openxmlformats.org/wordprocessingml/2006/main}ilvl") or ch.attrib.get("ilvl") or "0"
+                                fmt = "decimal"
+                                start_val = 1
+                                for sub in ch:
+                                    sln = sub.tag.split("}", 1)[-1]
+                                    if sln == "numFmt":
+                                        fmt = sub.attrib.get("{http://schemas.openxmlformats.org/wordprocessingml/2006/main}val") or sub.attrib.get("val") or fmt
+                                    elif sln == "start":
+                                        try:
+                                            start_val = int(sub.attrib.get("{http://schemas.openxmlformats.org/wordprocessingml/2006/main}val") or sub.attrib.get("val") or 1)
+                                        except Exception:
+                                            start_val = 1
+                                lvl_map[str(ilvl)] = (fmt, start_val)
+                        if aid is not None:
+                            abs_lvl_fmt[str(aid)] = lvl_map
+                    elif ln == "num":
+                        nid = node.attrib.get("{http://schemas.openxmlformats.org/wordprocessingml/2006/main}numId") or node.attrib.get("numId")
+                        for ch in node:
+                            if ch.tag.split("}", 1)[-1] == "abstractNumId":
+                                aid = ch.attrib.get("{http://schemas.openxmlformats.org/wordprocessingml/2006/main}val") or ch.attrib.get("val")
+                                if nid is not None and aid is not None:
+                                    num_id_to_abs[str(nid)] = str(aid)
+            except Exception:
+                pass
+
+        list_counters = {}
+
         def local_name(tag: str) -> str:
             return tag.split("}", 1)[-1] if "}" in tag else tag
+
+        def get_attr_val(elem, suffix):
+            for k, v in elem.attrib.items():
+                if k == suffix or k.endswith("}" + suffix):
+                    return v
+            return None
 
         def walk_paragraph(p_el):
             text_chunks = []
             found_images = []
+            num_id = None
+            ilvl = "0"
+            has_highlight = False
             for elem in p_el.iter():
                 lname = local_name(elem.tag)
-                if lname == "t" and elem.text:
+                if lname == "numId":
+                    num_id = get_attr_val(elem, "val")
+                elif lname == "ilvl":
+                    val_lvl = get_attr_val(elem, "val")
+                    if val_lvl is not None:
+                        ilvl = str(val_lvl)
+                elif lname == "highlight":
+                    hv = str(get_attr_val(elem, "val") or "").lower()
+                    if hv and hv != "none":
+                        has_highlight = True
+                elif lname == "t" and elem.text:
                     text_chunks.append(elem.text)
                 elif lname == "tab":
                     text_chunks.append(" ")
                 elif lname == "br":
                     txt_joined = "".join(text_chunks).strip()
                     if txt_joined:
-                        blocks.append({"type": "text", "text": txt_joined})
+                        blocks.append({"type": "text", "text": txt_joined, "highlighted": has_highlight})
                         text_chunks = []
                 elif lname == "blip":
                     for attr_k, attr_v in elem.attrib.items():
@@ -340,8 +545,24 @@ def _extract_docx_blocks(raw_bytes: bytes) -> tuple:
                                 found_images.append(url)
 
             final_txt = "".join(text_chunks).strip()
+            if final_txt and num_id and num_id != "0":
+                aid = num_id_to_abs.get(str(num_id))
+                fmt, start_v = (abs_lvl_fmt.get(aid, {}).get(str(ilvl), ("decimal", 1))) if aid else ("decimal" if ilvl == "0" else "upperLetter", 1)
+                if fmt != "bullet":
+                    c_map = list_counters.setdefault(str(num_id), {})
+                    lvl_i = int(ilvl) if str(ilvl).isdigit() else 0
+                    for deeper in list(c_map.keys()):
+                        if deeper > lvl_i:
+                            del c_map[deeper]
+                    next_val = c_map.get(lvl_i, start_v - 1) + 1
+                    c_map[lvl_i] = next_val
+                    if fmt == "decimal" and not re.match(r"^(?:(?:no|soal)\.?\s*)?\d+\s*[.):\-]", final_txt, re.I):
+                        final_txt = f"{next_val}. {final_txt}"
+                    elif fmt in ("upperLetter", "lowerLetter") and 1 <= next_val <= 5 and not re.match(r"^(?:[A-Ea-e][.)]|\([A-Ea-e]\))\s+", final_txt):
+                        letter = chr(64 + next_val)
+                        final_txt = f"{letter}. {final_txt}"
             if final_txt:
-                blocks.append({"type": "text", "text": final_txt})
+                blocks.append({"type": "text", "text": final_txt, "highlighted": has_highlight})
             for img_url in found_images:
                 blocks.append({"type": "image", "dataUrl": img_url})
 
@@ -730,31 +951,31 @@ def parse_document_file(file_name: str, file_base64: str) -> dict:
     if ext == ".docx":
         blocks, doc_warnings = _extract_docx_blocks(raw_bytes)
         warnings.extend(doc_warnings)
-        questions, parse_warnings = _parse_blocks_to_questions(blocks)
+        questions, parse_warnings, answer_keys, matched_keys = _parse_blocks_to_questions(blocks)
         warnings.extend(parse_warnings)
-        return {"questions": questions, "warnings": warnings}
+        return {"questions": questions, "warnings": warnings, "answerKeys": answer_keys, "matchedKeysCount": matched_keys}
 
     if ext == ".doc":
         blocks, doc_warnings = _extract_legacy_doc_blocks(raw_bytes)
         warnings.extend(doc_warnings)
-        questions, parse_warnings = _parse_blocks_to_questions(blocks)
+        questions, parse_warnings, answer_keys, matched_keys = _parse_blocks_to_questions(blocks)
         warnings.extend(parse_warnings)
-        return {"questions": questions, "warnings": warnings}
+        return {"questions": questions, "warnings": warnings, "answerKeys": answer_keys, "matchedKeysCount": matched_keys}
 
     if ext == ".rtf":
         blocks = _extract_rtf_blocks(raw_bytes)
-        questions, parse_warnings = _parse_blocks_to_questions(blocks)
+        questions, parse_warnings, answer_keys, matched_keys = _parse_blocks_to_questions(blocks)
         warnings.extend(parse_warnings)
-        return {"questions": questions, "warnings": warnings}
+        return {"questions": questions, "warnings": warnings, "answerKeys": answer_keys, "matchedKeysCount": matched_keys}
 
     if ext in (".html", ".htm"):
         text = raw_bytes.decode("utf-8", errors="replace")
         extractor = _HTMLBlockExtractor()
         extractor.feed(text)
         extractor.close()
-        questions, parse_warnings = _parse_blocks_to_questions(extractor.blocks)
+        questions, parse_warnings, answer_keys, matched_keys = _parse_blocks_to_questions(extractor.blocks)
         warnings.extend(parse_warnings)
-        return {"questions": questions, "warnings": warnings}
+        return {"questions": questions, "warnings": warnings, "answerKeys": answer_keys, "matchedKeysCount": matched_keys}
 
     if ext == ".json":
         data = json.loads(raw_bytes.decode("utf-8", errors="replace"))
@@ -762,43 +983,57 @@ def parse_document_file(file_name: str, file_base64: str) -> dict:
         if not isinstance(arr, list):
             raise ValueError("Format JSON harus berupa array soal.")
         questions = []
-        for item in arr:
+        answer_keys = {}
+        for idx_j, item in enumerate(arr):
             if not isinstance(item, dict):
                 continue
             qt = str(item.get("q") or "").strip()
             opts = [str(o).strip() for o in (item.get("options") or []) if str(o).strip()]
-            ans = int(item.get("answer", 0)) if str(item.get("answer", "")).lstrip("-").isdigit() else 0
+            raw_ans_j = str(item.get("answer", "")).strip()
+            if raw_ans_j.upper() in OPT_INDEX:
+                ans = OPT_INDEX[raw_ans_j.upper()]
+            elif raw_ans_j.lstrip("-").isdigit():
+                ans = int(raw_ans_j)
+            else:
+                ans = 0
             imgs = item.get("images") if isinstance(item.get("images"), list) else []
             if item.get("image") and not imgs:
                 imgs = [str(item.get("image"))]
             if qt and len(opts) >= 2:
+                q_no = int(item.get("questionNumber") or item.get("no") or (len(questions) + 1))
+                clamped_ans = max(0, min(len(opts) - 1, ans))
+                answer_keys[str(q_no)] = clamped_ans
                 questions.append({
                     "q": qt,
                     "options": opts[:5],
-                    "answer": max(0, min(len(opts) - 1, ans)),
+                    "answer": clamped_ans,
                     "images": [str(u) for u in imgs if str(u).startswith("data:image/")][:4],
+                    "questionNumber": q_no,
                 })
-        return {"questions": questions, "warnings": warnings}
+        return {"questions": questions, "warnings": warnings, "answerKeys": answer_keys, "matchedKeysCount": len(questions)}
 
     if ext == ".csv":
         text = raw_bytes.decode("utf-8", errors="replace")
         questions, csv_warnings = _parse_csv_questions(text)
         warnings.extend(csv_warnings)
-        return {"questions": questions, "warnings": warnings}
+        answer_keys = {str(idx + 1): q["answer"] for idx, q in enumerate(questions)}
+        for idx, q in enumerate(questions):
+            q["questionNumber"] = idx + 1
+        return {"questions": questions, "warnings": warnings, "answerKeys": answer_keys, "matchedKeysCount": len(questions)}
 
     if ext == ".pdf":
         blocks, pdf_warnings = _extract_pdf_blocks(raw_bytes)
         warnings.extend(pdf_warnings)
-        questions, parse_warnings = _parse_blocks_to_questions(blocks)
+        questions, parse_warnings, answer_keys, matched_keys = _parse_blocks_to_questions(blocks)
         warnings.extend(parse_warnings)
-        return {"questions": questions, "warnings": warnings}
+        return {"questions": questions, "warnings": warnings, "answerKeys": answer_keys, "matchedKeysCount": matched_keys}
 
     if ext in (".txt", ".md"):
         text = raw_bytes.decode("utf-8", errors="replace")
         blocks = [{"type": "text", "text": ln.strip()} for ln in text.splitlines() if ln.strip()]
-        questions, parse_warnings = _parse_blocks_to_questions(blocks)
+        questions, parse_warnings, answer_keys, matched_keys = _parse_blocks_to_questions(blocks)
         warnings.extend(parse_warnings)
-        return {"questions": questions, "warnings": warnings}
+        return {"questions": questions, "warnings": warnings, "answerKeys": answer_keys, "matchedKeysCount": matched_keys}
 
     raise ValueError(
         f"Format file '{ext}' belum didukung. Gunakan file Word (.docx), Teks (.txt), HTML (.html), CSV (.csv), JSON (.json), atau PDF (.pdf)."

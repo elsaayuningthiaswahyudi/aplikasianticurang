@@ -1609,7 +1609,13 @@ def handle_portal_post(route: str, headers, body: dict, deps: dict):
             file_b64 = str(body.get("fileBase64") or "").strip()
             try:
                 parsed = parse_document_file(file_name, file_b64)
-                return 200, {"ok": True, "questions": parsed["questions"], "warnings": parsed["warnings"]}, None
+                return 200, {
+                    "ok": True,
+                    "questions": parsed["questions"],
+                    "warnings": parsed["warnings"],
+                    "answerKeys": parsed.get("answerKeys", {}),
+                    "matchedKeysCount": parsed.get("matchedKeysCount", 0),
+                }, None
             except ValueError as exc:
                 return 400, {"error": str(exc)}, None
             except Exception as exc:
